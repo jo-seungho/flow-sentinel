@@ -8,11 +8,13 @@
 뽑는 종류(kind)
     won       금액. "15만원", "15만 원", "150,000원", "5천원", "18만"
     percent   비율. "30%", "30프로", "30퍼센트"
-    fraction  분수. "3분의1", "1/3", "절반", "반 지나면"
+    fraction  분수. "3분의1", "1/3", "절반", "반 지나면"  (빗금은 아래 '날짜' 규칙에 안 걸릴 때만 분수)
     hours     시간 길이. "24시간", "2시간"
     km        거리. "3키로", "3km"
     count     수량. "2개", "4다발", "10송이"
-    date      날짜. "12월 15일" → "12-15"
+    date      날짜. "12월 15일" → "12-15". 빗금 "12/15", "1/20(수)" 도 날짜로 본다.
+              빗금 a/b 는 진분수 모양(a < b ≤ 12)이고 뒤에 요일이 안 붙으면 분수("1/3", "3/8"), 아니면 날짜.
+              (실제 실행에서 "12/15" 가 80%로 잘못 읽혀 정상 초안이 막혔던 것을 고침)
 """
 
 from __future__ import annotations
@@ -47,6 +49,14 @@ _HOURS = re.compile(r"(\d+)\s*시간")
 _KM = re.compile(r"(\d+(?:\.\d+)?)\s*(?:km|키로|킬로)", re.IGNORECASE)
 _COUNT = re.compile(r"(\d+)\s*(?:개|다발|송이)")
 _DATE = re.compile(r"(\d{1,2})\s*월\s*(\d{1,2})\s*일")
+_WEEKDAY_AFTER = re.compile(r"\s*\(?\s*[월화수목금토일](?:요일)?\s*\)?")
+
+
+def _slash_is_date(a: int, b: int, after: str) -> bool:
+    if not (1 <= a <= 12 and 1 <= b <= 31):
+        return False
+    proper_small = a < b <= 12  # 1/3, 2/3, 1/2, 3/8 같은 비율 모양
+    return (not proper_small) or bool(_WEEKDAY_AFTER.match(after))
 
 
 def _money(text: str) -> set[int]:
@@ -72,8 +82,11 @@ def extract(text: str) -> set[Num]:
     for m in _FRAC_KO.finditer(plain):
         nums.add(Num("fraction", Fraction(int(m.group(2)), int(m.group(1)))))
     for m in _FRAC_SLASH.finditer(plain):
-        if int(m.group(2)):
-            nums.add(Num("fraction", Fraction(int(m.group(1)), int(m.group(2)))))
+        a, b = int(m.group(1)), int(m.group(2))
+        if _slash_is_date(a, b, plain[m.end():m.end() + 6]):
+            nums.add(Num("date", f"{a:02d}-{b:02d}"))
+        elif b:
+            nums.add(Num("fraction", Fraction(a, b)))
     if _HALF.search(plain):
         nums.add(Num("fraction", Fraction(1, 2)))
     for m in _HOURS.finditer(plain):

@@ -204,3 +204,15 @@ def test_hidden_gaps_never_shown_to_agent(tmp_path):
     _, tools = session_and_tools(owner, state, ev["F1"])
     assert "없음" in tools["lookup"].invoke({"name": "hidden_gaps"})
     assert "hidden_gaps" not in tools["lookup"].invoke({"name": "nope"})
+
+
+def test_f3_correction_draft_may_repeat_the_case_date(tmp_path):
+    """실제 실행: 정정 메시지엔 날짜가 없어서 초안의 '내일(12/15) 그대로' 가 막혔던 것."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    quote = {**F1_QUOTE, "items": [{"name": "꽃바구니", "qty": 2}]}
+    s, _ = run(owner, state, ev["F3"], READ + [("calc_quote", quote),
+               ("record_decision", {"action": "처리", "reason": "품목 정정", "clause_ids": ["C1"]})])
+    draft = ("꽃다발 4개 대신 꽃바구니 2개로 변경해 드렸어요. 꽃바구니 1개 6만원씩 총 12만원이고, "
+             "7만원 이상이라 배달비는 무료예요. 배달은 내일(12/15) 오후 3시 그대로예요.")
+    assert s.send_problems(draft, ["C1", "C3"], check_approval=False) == []

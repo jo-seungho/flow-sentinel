@@ -35,7 +35,7 @@ class _JsonFile:
 
 class HistoryStore:
     def __init__(self, state_dir: Path, owner_id: str):
-        self.file = _JsonFile(state_dir / owner_id / "history.json", {"cases": {}, "decisions": [], "sent": []})
+        self.file = _JsonFile(state_dir / owner_id / "history.json", {"cases": {}, "decisions": [], "sent": [], "processed": []})
 
     def load(self) -> dict[str, Any]:
         return self.file.load()
@@ -56,7 +56,7 @@ class HistoryStore:
         self.file.save(h)
 
     def revise_case(self, case_id: str, facts: dict, event_id: str) -> int:
-        """정정: 사실을 바꾸고 버전을 올린다. 새 버전 번호를 돌려준다."""
+        """정정·취소: 사실을 바꾸고(취소면 그대로) 버전을 올린다. 새 버전 번호를 돌려준다."""
         h = self.load()
         c = h["cases"][case_id]
         c["version"] += 1
@@ -80,6 +80,17 @@ class HistoryStore:
         h["decisions"].append({**record, "at": _now()})
         self.file.save(h)
 
+    # --- 다 처리한 이벤트 (run 을 다시 돌리면 건너뛴다) ---
+    def processed(self) -> list[str]:
+        return self.load().get("processed", [])
+
+    def mark_processed(self, event_id: str) -> None:
+        h = self.load()
+        done = h.setdefault("processed", [])
+        if event_id not in done:
+            done.append(event_id)
+        self.file.save(h)
+
     # --- 보낸 메시지 (멱등키) ---
     def was_sent(self, key: str) -> bool:
         return key in self.load()["sent"]
@@ -98,7 +109,7 @@ class PrecedentStore:
         return self.file.load()
 
     def add(self, *, customer: str, case_id: str, situation: str, decision: str, reason: str) -> str:
-        """사장님 판정 하나를 판례로 남긴다 (3단계 의 거절·취소 처리에서 부른다)."""
+        """사장님 판정 하나를 판례로 남긴다 (runner.py 의 승인 화면에서 거절·취소를 누르면 부른다)."""
         items = self.all()
         pid = f"P{len(items) + 1}"
         items.append(

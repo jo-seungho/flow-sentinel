@@ -49,7 +49,16 @@ FACTS = {
     "A3": MessageFacts(kind="새 요청", summary="응급실 때문에 오늘 결석, 보강 요청", target_at="2026-12-21T17:00",
                        person="김하늘", notes="응급실"),
     "A4": MessageFacts(kind="새 요청", summary="이번 달까지 다니고 그만둠, 환불 문의", person="김하늘"),
+    # 3단계: 단골 수진 님 주문 → 당일 취소 → 다음 달 주문 → 또 당일 취소
+    "F4a": MessageFacts(kind="새 요청", summary="근조화환 2개 내일 오후 3시", items=[{"name": "근조화환", "qty": 2}],
+                        target_at="2026-12-15T15:00", distance_km=1),
+    "F4": MessageFacts(kind="취소", summary="오늘 받을 화환 취소, 선금 환불 문의"),
+    "F5a": MessageFacts(kind="새 요청", summary="꽃다발 4개 내일 오후 2시", items=[{"name": "꽃다발", "qty": 4}],
+                        target_at="2027-01-20T14:00", distance_km=1),
+    "F5": MessageFacts(kind="취소", summary="오늘 받을 꽃다발 취소"),
+    "A2": MessageFacts(kind="새 요청", summary="내일 수업 결석, 보강 요청", target_at="2026-12-16T17:00", person="김하늘"),
 }
+FACTS["A2b"] = FACTS["A2"]  # 취소된 보강 요청을 똑같이 다시 보낸 경우 (테스트용 가짜 이벤트)
 
 
 def fake_classifier(event, item_names):

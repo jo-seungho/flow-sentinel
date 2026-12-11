@@ -210,7 +210,7 @@ def run_plan(
         for intr in result.interrupts:
             value = intr.value
             if isinstance(value, dict) and value.get("kind") == "cases":
-                say("\n[사례 질문] 계획서 초안을 보고 아래 사례에 답해줘.")
+                say("\n[사례 질문] 계획서 초안을 보시고 아래 사례에 답해 주세요.")
                 resumes[intr.id] = reviewer.answer_cases(value["draft"], value["cases"])
                 continue
 
@@ -250,7 +250,7 @@ def run_plan(
             resumes[intr.id] = {"decisions": decisions}
 
         if reviews > MAX_REVIEWS:
-            say("\n[거절이 너무 많아 멈춘다. 문장을 고치고 다시 해줘.]")
+            say("\n[거절이 너무 많아 멈췄어요. 문장을 고치고 다시 실행해 주세요.]")
             break
         # 멈춘 곳이 하나면 값만, 여러 개면 {interrupt id: 값} 으로 넘긴다.
         resume = next(iter(resumes.values())) if len(resumes) == 1 else resumes

@@ -1,0 +1,348 @@
+"""이벤트 재생(`run`)과 사장님 승인 화면 (3단계).
+
+꽃집 장면으로 보면
+------------------
+`run --owner flower` 를 치면 data/owners/flower/events/ 의 고객 메시지가 파일 이름 순서대로 하나씩 들어온다.
+메시지마다 판단 에이전트(judge_agent.py)를 새로 만들어 돌린다. 이력·판례는 state/flower/ 파일에 남아서
+다음 메시지가 그걸 읽는다.
+
+AI가 고객에게 보내려고(send_message) 하면 deepagents 가 거기서 멈춘다(interrupt_on). 그 순간 이 파일이
+- 먼저 코드 가드레일을 돌려 걸리는 초안은 사장님께 보여주지도 않고 돌려보내고,
+- 통과한 초안만 승인 화면에 띄워 사장님 답을 받는다.
+
+| 사장님 답 | 코드가 하는 일 | AI에게 돌려주는 말 |
+|---|---|---|
+| 승인 | 이 발송의 멱등키를 '사장님 승인'에 넣는다 → send_message 가 실제로 보낸다(모의: outbox.jsonl) | 승인 |
+| 거절 | 사유를 판례(precedents.json)로 남긴다. 이번 메시지에선 더 못 보낸다 | 거절 + "다시 보내지 말고 끝내라" |
+| 취소 | 사유를 판례로 남기고, 건 상태를 '취소'로 바꾼다(이후 그 건엔 못 보냄). 이번 메시지에선 더 못 보낸다 | 거절 + 취소 사유 |
+
+deepagents 의 답은 승인/거절 두 가지뿐이라 '취소'는 거절에 취소 사유를 담아 넘긴다.
+건이 끝났다는 기록은 AI 말에 맡기지 않고 여기 코드가 남긴다 (spikes/hitl/NOTES.md).
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+from langchain_core.language_models import BaseChatModel
+from langgraph.types import Command
+
+from . import guardrails
+from .history import HistoryStore
+from .judge_agent import (
+    Classifier,
+    Event,
+    JudgeSession,
+    build_judge_agent,
+    kickoff_message,
+    load_events,
+    new_session,
+)
+from .storage import Owner
+
+SAY = Callable[[str], None]
+INPUT = Callable[[str], str]
+
+# 사장님 답: approve(승인) / reject(거절) / cancel(취소) / hold(답 파일에 답이 없어 보류)
+DECISIONS = ("approve", "reject", "cancel")
+LABEL = {"approve": "승인", "reject": "거절", "cancel": "취소", "hold": "보류"}
+
+
+# ---------------------------------------------------------------- 승인 화면
+
+
+@dataclass
+class SendRequest:
+    """승인 화면 한 장에 보여줄 것. 숫자·승인 필요 여부는 전부 코드가 채운다."""
+
+    event: Event
+    case_id: str
+    version: int
+    text: str
+    clause_lines: list[str]  # "C4. 당일 취소 → ..."
+    approval_clauses: list[str]  # 인용 조항 중 계획서가 '사장님 승인'으로 정한 것 (코드 계산)
+    action: str  # AI 판단: 처리 / 승인 요청
+    reason: str
+    precedents: list[dict]  # AI가 근거로 댄 판례
+
+
+def render_request(req: SendRequest) -> str:
+    lines = [
+        "",
+        f"┌─ 승인 화면 · {req.event.id} · {req.event.customer} · 건 {req.case_id}(v{req.version})",
+        f"│ 고객 메시지: {req.event.text}",
+        f"│ AI 판단: {req.action} ({req.reason})",
+    ]
+    for cl in req.clause_lines:
+        lines.append(f"│ 근거 조항: {cl}")
+    for p in req.precedents:
+        lines.append(f"│ 근거 판례: {p['id']} {p['customer']} · 사장님 {p['decision']}: {p['reason']}")
+    need = ", ".join(req.approval_clauses) if req.approval_clauses else "없음(그래도 밖으로 나가는 문자라 확인받음)"
+    lines.append(f"│ 계획서상 사장님 승인 조항: {need}")
+    lines.append("│ 보낼 초안:")
+    lines += [f"│   {t}" for t in req.text.splitlines() or [""]]
+    lines.append("└─ [y] 승인(보낸다)  [n] 거절(안 보내고 사유를 판례로)  [c] 취소(이 건을 끝낸다)")
+    return "\n".join(lines)
+
+
+class Approver(Protocol):
+    def decide(self, req: SendRequest) -> tuple[str, str]: ...  # (approve|reject|cancel|hold, 사유)
+
+
+class InteractiveApprover:
+    """터미널에서 사장님(사람)이 직접 누른다. 영상의 '거절' 장면은 이쪽."""
+
+    def __init__(self, ask: INPUT = input, say: SAY = print):
+        self.ask = ask
+        self.say = say
+
+    def decide(self, req: SendRequest) -> tuple[str, str]:
+        self.say(render_request(req))
+        while True:
+            d = self.ask("어떻게 할까요? [y 승인 / n 거절 / c 취소] > ").strip().lower()
+            if d in ("y", "yes", "승인", "ㅇ"):
+                return "approve", ""
+            if d in ("n", "no", "거절", "ㄴ"):
+                return "reject", self._reason("보내지 않는 이유를 적어 주세요. 고객에게 보낼 문장이 아니라 이유예요. 다음 건의 판례가 돼요 (예: 단골이라 이번만 반액 환불)> ")
+            if d in ("c", "cancel", "취소", "ㅊ"):
+                return "cancel", self._reason("이 건을 끝내는 이유를 적어 주세요 (예: 그 주는 휴강이라 보강 안 잡음)> ")
+
+    def _reason(self, prompt: str) -> str:
+        r = ""
+        while not r.strip():
+            r = self.ask(prompt)
+        return r.strip()
+
+
+class ScriptedApprover:
+    """answers.run.json 으로 답한다(사람 없이 재현). --ask 로 고른 이벤트만 사람에게 묻는다.
+
+    파일 모양:
+        {"approvals": {"F1": [{"decision": "approve"}],
+                       "F4": [{"decision": "reject", "message": "단골이라 이번만 반액"}]}}
+    한 메시지에서 여러 번 보내려 하면 목록에서 순서대로 꺼낸다. 답이 없는 발송은 보내지 않고 '보류'로
+    기록한다(판례는 안 남긴다. 사람이 판정한 게 아니니까).
+    """
+
+    def __init__(self, data: dict, ask_ids: set[str] | None = None,
+                 interactive: InteractiveApprover | None = None, say: SAY = print):
+        self.approvals = {k: list(v) for k, v in data.get("approvals", {}).items()}
+        self.ask_ids = ask_ids or set()
+        self.interactive = interactive
+        self.say = say
+        for eid, answers in self.approvals.items():
+            for a in answers:
+                if a.get("decision") not in DECISIONS:
+                    raise SystemExit(f"answers 파일 {eid}: decision 은 approve / reject / cancel 중 하나여야 해요")
+                if a["decision"] != "approve" and not a.get("message"):
+                    raise SystemExit(f"answers 파일 {eid}: 거절·취소엔 message(사유)가 필요해요")
+
+    @classmethod
+    def from_file(cls, path: Path, **kw) -> ScriptedApprover:
+        return cls(json.loads(Path(path).read_text(encoding="utf-8")), **kw)
+
+    def decide(self, req: SendRequest) -> tuple[str, str]:
+        if req.event.id in self.ask_ids:
+            if self.interactive is None:
+                raise SystemExit("--ask 는 터미널에서 직접 실행할 때만 쓸 수 있어요.")
+            return self.interactive.decide(req)
+        queue = self.approvals.get(req.event.id, [])
+        self.say(render_request(req))
+        if not queue:
+            self.say("→ 보류: 답 파일에 이 발송에 대한 답이 없어서 보내지 않았어요")
+            return "hold", "답 파일에 답이 없음"
+        a = queue.pop(0)
+        msg = a.get("message", "")
+        self.say(f"→ {LABEL[a['decision']]}{': ' + msg if msg else ''}  (파일 답)")
+        return a["decision"], msg
+
+
+def make_approver(answers: Path | None, ask_ids: list[str], say: SAY = print) -> Approver:
+    interactive = InteractiveApprover(say=say) if sys.stdin.isatty() else None
+    if answers is None:
+        if interactive is None:
+            raise SystemExit("터미널이 아니면 --answers 파일이 필요해요.")
+        return interactive
+    if ask_ids and interactive is None:
+        raise SystemExit("--ask 는 터미널에서 직접 실행할 때만 쓸 수 있어요.")
+    return ScriptedApprover.from_file(answers, ask_ids=set(ask_ids), interactive=interactive, say=say)
+
+
+# ---------------------------------------------------------------- 메시지 한 통
+
+
+@dataclass
+class EventOutcome:
+    event_id: str
+    action: str  # 처리 / 침묵 / 물음 / 승인 요청
+    reason: str
+    case_id: str | None
+    owner: list[str] = field(default_factory=list)  # 사장님 답: "승인", "거절: ..." 등
+    blocked: list[str] = field(default_factory=list)  # 코드가 사장님께 보여주기 전에 막은 발송
+    sent: int = 0
+    thread_id: str = ""
+
+
+class _Gate:
+    """멈춘 send_message 한 건에 답을 정한다: 코드 가드레일 → 승인 화면 → 사장님 답 기록."""
+
+    def __init__(self, s: JudgeSession, approver: Approver, out: EventOutcome, say: SAY):
+        self.s, self.approver, self.out, self.say = s, approver, out, say
+
+    def answer(self, req: dict) -> dict:
+        s = self.s
+        if req["name"] != "send_message":
+            return {"type": "reject", "message": "이 도구는 쓰지 않는다."}
+        args = req.get("args", {})
+        text, clause_ids = args.get("text", ""), list(args.get("clause_ids", []))
+
+        # 1) 사장님이 이번 메시지에서 이미 거절·취소했으면 다시 묻지도 않는다 (거절되면 재시도 안 함)
+        if s.owner_stopped:
+            return self._block([f"사장님이 이번 메시지에서 이미 {s.owner_stopped}했다. 다시 보내지 않는다"], text)
+        # 2) 코드 가드레일: 걸리는 초안은 사장님께 보여주지도 않는다
+        problems = s.send_problems(text, clause_ids, check_approval=False)
+        if problems:
+            return self._block(problems, text)
+
+        cid, case = s.current_case()  # type: ignore[misc]  # send_problems 가 건이 있는지 확인했다
+        plan = s.plan_record()["plan"]  # type: ignore[index]
+        by_id = {c["id"]: c for c in plan["clauses"]}
+        cited_p = {p["id"]: p for p in s.precedents.all()}
+        dec = s.decision or {}
+        sr = SendRequest(
+            event=s.event, case_id=cid, version=case["version"], text=text,
+            clause_lines=[f"{c}. {by_id[c]['when']} → {by_id[c]['then']}" for c in clause_ids if c in by_id],
+            approval_clauses=guardrails.approval_clauses(plan, clause_ids),
+            action=dec.get("action", ""), reason=dec.get("reason", ""),
+            precedents=[cited_p[p] for p in dec.get("precedent_ids", []) if p in cited_p],
+        )
+        decision, reason = self.approver.decide(sr)
+        self.out.owner.append(LABEL[decision] + (f": {reason}" if reason else ""))
+        key = s.send_key()
+
+        if decision == "approve":
+            s.owner_approved.add(key)  # type: ignore[arg-type]
+            return {"type": "approve"}
+
+        base = {"event_id": s.event.id, "customer": s.event.customer, "case_id": cid, "reason": reason, "draft": text}
+        if decision == "hold":
+            s.history.add_decision({**base, "action": "사장님 답 없음"})
+            s.owner_stopped = "보류"
+            return {"type": "reject", "message": "사장님 답을 못 받아 보내지 않았다. 다시 보내지 말고 여기서 끝내라."}
+
+        word = "거절" if decision == "reject" else "취소"
+        pid = s.precedents.add(customer=case["customer"], case_id=cid,
+                               situation=f"고객: {s.event.text} / 보내려던 초안: {text}", decision=word, reason=reason)
+        if decision == "cancel":
+            s.history.set_status(cid, "취소")
+        s.history.add_decision({**base, "action": f"사장님 {word}", "precedent_ids": [pid]})
+        s.owner_stopped = word
+        self.say(f"[사장님 {word} → 판례 {pid}로 기록" + (f", 건 {cid} 종료" if decision == "cancel" else "") + "]")
+        if decision == "cancel":
+            msg = f"사장님 취소: {reason}. 건 {cid} 는 끝났다(코드가 기록함). 아무것도 보내지 말고 여기서 끝내라."
+        else:
+            msg = f"사장님 거절: {reason}. 이 초안은 보내지 않았고 판례 {pid} 로 남겼다. 고쳐서 다시 보내지도 말고 여기서 끝내라."
+        return {"type": "reject", "message": msg}
+
+    def _block(self, problems: list[str], text: str) -> dict:
+        msg = "코드 거부: " + "; ".join(problems)
+        self.out.blocked.append(msg)
+        self.say(f"[{msg}]\n  막힌 초안: {text}")
+        # 막힌 초안도 기록한다. 왜 막혔는지 나중에 원문으로 확인할 수 있게.
+        s = self.s
+        s.history.add_decision({"event_id": s.event.id, "customer": s.event.customer, "action": "코드 거부",
+                                "case_id": (s.decision or {}).get("case_id"), "reason": msg, "draft": text})
+        return {"type": "reject", "message": msg + ". 같은 내용을 다시 보내지 않는다."}
+
+
+def handle_event(
+    owner: Owner, state_dir: Path, model: BaseChatModel, classifier: Classifier, approver: Approver,
+    event: Event, *, say: SAY = print,
+) -> EventOutcome:
+    """고객 메시지 한 통을 끝까지 처리한다."""
+    s = new_session(owner, state_dir, classifier, event)
+    agent = build_judge_agent(model, s)
+    thread_id = f"run-{owner.id}-{event.id}-{uuid.uuid4().hex[:8]}"
+    # LangSmith 에서 run:<가게>:<이벤트> 이름으로 찾는다. 승인 대기 전·후가 같은 thread 로 묶인다.
+    config: dict[str, Any] = {
+        "configurable": {"thread_id": thread_id},
+        "run_name": f"run:{owner.id}:{event.id}",
+        "tags": ["run", owner.id, event.id],
+        "metadata": {"owner": owner.id, "event": event.id, "procedure_hash": owner.current_hash()},
+        "recursion_limit": 60,
+    }
+    out = EventOutcome(event_id=event.id, action="", reason="", case_id=None, thread_id=thread_id)
+    gate = _Gate(s, approver, out, say)
+    shown = 0
+
+    def show_tools() -> None:
+        nonlocal shown
+        if len(s.events) > shown:
+            say("  AI 도구: " + " → ".join(s.events[shown:]))
+            shown = len(s.events)
+
+    say(f"\n━━ {event.id} · {event.customer} · {event.received_at[:16].replace('T', ' ')}")
+    say(f"고객: {event.text}")
+    result = agent.invoke({"messages": [{"role": "user", "content": kickoff_message(event)}]}, config, version="v2")
+    while result.interrupts:
+        show_tools()
+        resumes: dict[str, Any] = {}
+        for intr in result.interrupts:
+            resumes[intr.id] = {"decisions": [gate.answer(r) for r in intr.value["action_requests"]]}
+        # 멈춘 곳이 하나면 값만, 여러 개면 {interrupt id: 값} 으로 넘긴다 (plan_agent.py 와 같은 방식)
+        resume = next(iter(resumes.values())) if len(resumes) == 1 else resumes
+        result = agent.invoke(Command(resume=resume), config, version="v2")
+    show_tools()
+
+    if s.decision is None:
+        # 침묵도 물음도 기록이다. AI가 기록 없이 끝내면 코드가 '물음'으로 남겨 사장님 눈에 띄게 한다.
+        s.decision = {"event_id": event.id, "customer": event.customer, "action": "물음",
+                      "reason": "[코드] AI가 판단을 기록하지 않고 끝났다. 사장님이 직접 봐야 한다",
+                      "clause_ids": [], "precedent_ids": [], "case_id": None}
+        s.history.add_decision(s.decision)
+    s.history.mark_processed(event.id)
+
+    out.action, out.reason, out.case_id = s.decision["action"], s.decision["reason"], s.decision.get("case_id")
+    out.sent = s.events.count("send:ok")
+    if out.action == "물음":
+        say(f"→ 사장님께 물음: {out.reason}")
+    else:
+        say(f"→ {out.action}" + (f" (건 {out.case_id})" if out.case_id else "") + f": {out.reason}")
+    if out.sent:
+        say(f"→ 보냄 {out.sent}통 (모의 발송: state/{owner.id}/outbox.jsonl)")
+    return out
+
+
+# ---------------------------------------------------------------- 여러 통 재생
+
+
+@dataclass
+class RunResult:
+    outcomes: list[EventOutcome]
+    skipped: list[str]  # 이미 처리해서 건너뛴 이벤트
+
+
+def run_events(
+    owner: Owner, state_dir: Path, model: BaseChatModel, classifier: Classifier, approver: Approver,
+    *, events: list[Event] | None = None, until: str | None = None, say: SAY = print,
+) -> RunResult:
+    """이벤트를 순서대로 재생한다. 이미 처리한 건 건너뛰고(이어서 돌리기), until 까지만 돈다."""
+    evs = load_events(owner) if events is None else events
+    if until and until not in {e.id for e in evs}:
+        raise SystemExit(f"--until {until}: 그런 이벤트가 없어요. 있는 것: {', '.join(e.id for e in evs)}")
+    done = set(HistoryStore(state_dir, owner.id).processed())
+    outcomes, skipped = [], []
+    for ev in evs:
+        if ev.id in done:
+            skipped.append(ev.id)
+        else:
+            outcomes.append(handle_event(owner, state_dir, model, classifier, approver, ev, say=say))
+        if until and ev.id == until:
+            break
+    return RunResult(outcomes=outcomes, skipped=skipped)

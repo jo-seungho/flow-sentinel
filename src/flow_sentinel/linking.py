@@ -26,6 +26,10 @@ def find_duplicate(history: dict, customer: str, facts: dict) -> str | None:
     """같은 고객이 같은 내용으로 다시 보낸 '새 요청'이면 그 건 번호. 종료된 건도 포함(종료 후 재전송은 침묵)."""
     if facts.get("kind") != "새 요청":
         return None
+    if not facts.get("items") and not facts.get("target_at"):
+        # 품목도 날짜도 없으면 사람 이름만 남아 '같은 학생의 다른 일'(보강 vs 환불)까지 중복으로 묶인다.
+        # 실제 실행에서 A4 환불 문의가 A2 보강 건의 중복으로 붙었던 것을 고침. 이럴 땐 중복이라 하지 않는다.
+        return None
     key = fact_key(facts)
     for cid, c in history["cases"].items():
         if c["customer"] != customer:

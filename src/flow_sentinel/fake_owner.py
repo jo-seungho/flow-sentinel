@@ -75,7 +75,7 @@ def make_owner_answer_fn(model_name: str = DEFAULT_OWNER_MODEL):
     from langchain_anthropic import ChatAnthropic
 
     # with_structured_output: Claude 답을 OwnerAnswers 모양으로 받는다 (자유 글 파싱 불필요)
-    llm = ChatAnthropic(model=model_name).with_structured_output(OwnerAnswers)
+    llm = ChatAnthropic(model=model_name).with_structured_output(OwnerAnswers, method="json_schema")
 
     def answer(memo: list[str], draft: dict, cases: list[dict]) -> list[str]:
         result = llm.invoke(
