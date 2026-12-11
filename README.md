@@ -5,7 +5,7 @@
 직원 없는 사장님에게, 말로 만드는 부서. 사장님이 자기 일을 몇 문장으로 적으면 AI가 계획서를 만들고,
 사장님이 승인한 계획서대로만 움직인다. 목표는 [`plan/GOAL.md`](plan/GOAL.md), 구현 계획은 [`plan/PLAN.md`](plan/PLAN.md).
 
-> 지금 단계: 2단계 (이벤트 판단 도구 + 가드레일). 명령은 아직 `plan`·`status`·`reset` 뿐이고, 이벤트를 순서대로 재생하는 `run` 은 3단계에서 붙는다. 2단계 기능은 지금 테스트(`uv run pytest`)로만 돌아간다.
+> 지금 단계: 3단계 (이벤트 재생 `run` + 사장님 승인 화면). 명령은 `plan`·`run`·`status`·`reset`.
 
 ## 설치
 
@@ -29,7 +29,16 @@ uv run flow-sentinel plan --owner flower
 # 사람 없이 끝까지 돌리기 (재현용, 가짜 사장님이 답함)
 uv run flow-sentinel plan --owner academy --answers data/owners/academy/answers.plan.json
 
-# 계획서 버전과 낡음(stale) 여부 보기
+# 고객 메시지 재생: 보낼 문자마다 승인 화면이 뜨고 터미널에서 답한다 (plan 으로 계획서 승인이 먼저)
+uv run flow-sentinel run --owner flower
+
+# 사람 없이 끝까지 재생 (재현용, 사장님 답은 파일대로)
+uv run flow-sentinel run --owner flower --answers data/owners/flower/answers.run.json
+
+# 영상용: 다른 건 파일대로, F4 만 직접 누른다
+uv run flow-sentinel run --owner flower --answers data/owners/flower/answers.run.json --ask F4
+
+# 계획서 버전과 낡음(stale) 여부, 처리한 이벤트·판례 수 보기
 uv run flow-sentinel status
 
 # 실행 기록(state/) 지우고 처음부터
@@ -54,9 +63,34 @@ uv run flow-sentinel reset
 순서는 코드가 지킨다. 사례 질문 없이 제출하거나 사례가 3개가 아니면 사장님께 보여주지도 않고 돌려보낸다.
 승인하는 사이 사장님 문장이 바뀌면 저장하지 않는다.
 
+### `run` 이 하는 일
+
+1. `data/owners/<가게>/events/` 의 고객 메시지를 파일 이름 순서대로 하나씩 넣는다. 메시지마다 판단 AI(Deep Agent)가
+   계획서·이력·판례를 읽고 **처리 / 침묵 / 물음 / 승인 요청** 중 하나를 기록한다.
+2. AI가 고객에게 문자를 보내려 하면 거기서 멈춘다. 코드 가드레일(숫자 대조, 계약 지문, 중복 발송, 취소된 건)에
+   걸리는 초안은 사장님께 보여주지도 않고 돌려보낸다. 통과한 초안만 **승인 화면**에 뜬다.
+3. 승인 화면에서 사장님이 고른다.
+
+   | 키 | 답 | 무슨 일이 생기나 |
+   |---|---|---|
+   | `y` | 승인 | 보낸다(모의 발송, `state/<가게>/outbox.jsonl`) |
+   | `n` | 거절 | 안 보낸다. 사유가 판례(`state/<가게>/precedents.json`)로 남고, 그 메시지에선 다시 보내지 못한다 |
+   | `c` | 취소 | 안 보낸다. 건을 '취소'로 닫고(코드가 기록) 사유를 판례로 남긴다. 같은 요청이 다시 오면 침묵 |
+
+4. 다음 메시지부터 AI는 판례를 읽는다. 같은 고객 판례가 있는데 안 읽고 판단하면 코드가 거부한다.
+   판례가 계획서와 다르면 AI는 스스로 고르지 않고 '물음'으로 남긴다.
+5. '물음'은 화면에 "사장님께 물음: …" 으로 보이고 기록만 된다. 그 자리에서 답을 받지는 않는다.
+
+이미 처리한 메시지는 다시 돌려도 건너뛴다. `--until F4` 를 주면 F4 까지만 돌고 멈추고, 다시 `run` 하면 이어서 돈다.
+처음부터 다시 하려면 `reset` 후 `plan` 부터.
+
+**`answers.run.json`** 은 이벤트 번호별 사장님 답이다. `approve` / `reject` / `cancel`, 거절·취소엔 `message`(사유).
+파일에 답이 없는 발송은 보내지 않고 '보류'로 기록한다(사람이 판정한 게 아니라 판례는 안 남긴다). AI는 이 파일을 못 본다.
+
 ### LangSmith 에서 보기
 
-smith.langchain.com → Tracing Projects → `flow-sentinel` → 실행 이름 `plan:flower` / `plan:academy`.
+smith.langchain.com → Tracing Projects → `flow-sentinel` → 실행 이름 `plan:flower` / `plan:academy`,
+이벤트 재생은 `run:flower:F4` 처럼 `run:<가게>:<이벤트 번호>`.
 사람 답을 기다릴 때마다 기록이 나뉘어 남고, 같은 thread 로 묶인다.
 
 ## 테스트
@@ -72,7 +106,8 @@ uv run pytest
 | 위치 | 내용 |
 |---|---|
 | `src/flow_sentinel/` | 코드. `plan_agent.py`(계획서 에이전트), `storage.py`(버전·해시), `review.py`(사장님 답 받기), `cli.py` |
-| | 2단계: `judge_agent.py`(이벤트 판단 에이전트와 도구), `calc.py`(금액·환불액·시간 계산), `numbers.py`(한국어 숫자 뽑기), `linking.py`(중복·정정 연결), `guardrails.py`(가드레일 5종), `history.py`(이력·판례) |
+| | 2단계: `judge_agent.py`(이벤트 판단 에이전트와 도구), `calc.py`(금액·환불액·시간 계산), `numbers.py`(한국어 숫자 뽑기), `linking.py`(중복·정정 연결), `guardrails.py`(가드레일), `history.py`(이력·판례) |
+| | 3단계: `runner.py`(이벤트 재생, 승인 화면, 거절·취소 기록) |
 | `data/owners/` | 두 사장님 예제 데이터 ([설명](data/README.md)) |
 | `tests/` | LLM 없이 도는 테스트 |
 | `spikes/hitl/` | 승인 대기 동작을 확인한 실험 (제품 코드 아님) |

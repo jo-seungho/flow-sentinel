@@ -25,16 +25,25 @@ from __future__ import annotations
 import json
 import sys
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 
 from langchain_core.language_models import BaseChatModel
 from langgraph.types import Command
 
 from . import guardrails
 from .history import HistoryStore
-from .judge_agent import Classifier, Event, JudgeSession, build_judge_agent, kickoff_message, load_events, new_session
+from .judge_agent import (
+    Classifier,
+    Event,
+    JudgeSession,
+    build_judge_agent,
+    kickoff_message,
+    load_events,
+    new_session,
+)
 from .storage import Owner
 
 SAY = Callable[[str], None]
@@ -135,7 +144,7 @@ class ScriptedApprover:
                     raise SystemExit(f"answers 파일 {eid}: 거절·취소엔 message(사유)가 필요해")
 
     @classmethod
-    def from_file(cls, path: Path, **kw) -> "ScriptedApprover":
+    def from_file(cls, path: Path, **kw) -> ScriptedApprover:
         return cls(json.loads(Path(path).read_text(encoding="utf-8")), **kw)
 
     def decide(self, req: SendRequest) -> tuple[str, str]:

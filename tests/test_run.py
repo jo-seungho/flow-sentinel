@@ -6,14 +6,13 @@
 
 import json
 
+from conftest import call, scripted
+from judge_fixtures import REPO, fake_classifier, session_and_tools, setup_shop
 from langchain_core.messages import AIMessage
 
 from flow_sentinel.judge_agent import Event, load_events
 from flow_sentinel.runner import InteractiveApprover, ScriptedApprover, run_events
 from flow_sentinel.storage import load_owner
-
-from conftest import call, scripted
-from judge_fixtures import REPO, fake_classifier, session_and_tools, setup_shop
 
 READ = [("read_plan", {}), ("read_history", {}), ("read_precedents", {}), ("classify_message", {}), ("link_message", {})]
 
