@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# flow-sentinel
+# 실행하면 생기는 계획서 버전·이력 (예제 데이터는 data/ 에 있고 이건 각자 PC 결과물)
+state/
+# 윈도우 데스크톱 앱에서 uv 파이썬 설치 위치를 옮길 때 쓰는 폴더
+.uv-python/

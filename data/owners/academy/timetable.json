@@ -1,0 +1,9 @@
+{
+  "_note": "시연용 고정값. 강사 두 명의 시간표가 다르다(사장님 문장). 실제 학원 데이터가 아니다.",
+  "consult_hours": {"days": ["월", "화", "수", "목", "금"], "time": "14:00-18:00"},
+  "classes": [
+    {"name": "중2 수학", "teacher": "박쌤", "days": ["월", "수"], "time": "17:00-18:30", "capacity": 8, "enrolled": 6},
+    {"name": "중1 영어", "teacher": "이쌤", "days": ["화", "금"], "time": "16:00-17:30", "capacity": 10, "enrolled": 7},
+    {"name": "초6 수학", "teacher": "박쌤", "days": ["화", "목"], "time": "15:00-16:30", "capacity": 8, "enrolled": 8}
+  ]
+}

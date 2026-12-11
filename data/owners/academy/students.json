@@ -1,0 +1,6 @@
+{
+  "_note": "시연용 고정값. 환불 기준은 사장님 문장을 옮긴 예제 값이며 법률 해석이 아니다.",
+  "students": [
+    {"name": "김하늘", "class": "중2 수학", "period": "2026-12-01~2026-12-31", "paid": 320000, "sessions_total": 8, "sessions_attended": 3}
+  ]
+}
