@@ -1,0 +1,72 @@
+"""중복·정정 연결과 바뀐 점 계산 (LLM 없이).
+
+AI(분류 도구)는 메시지가 '새 요청인지 정정인지'까지만 말한다.
+어느 건과 같은지, 무엇이 바뀌었는지는 여기서 사실 비교로 정한다.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+
+def _norm(s: Any) -> Any:
+    if isinstance(s, str):
+        return re.sub(r"\s+", "", s).lower()
+    return s
+
+
+def fact_key(facts: dict) -> tuple:
+    """같은 요청인지 볼 때 쓰는 열쇠. 말투·띄어쓰기·요약 문장은 안 본다."""
+    items = tuple(sorted((_norm(i["name"]), int(i["qty"])) for i in facts.get("items", [])))
+    return (items, _norm(facts.get("target_at")), _norm(facts.get("person")), facts.get("distance_km"))
+
+
+def find_duplicate(history: dict, customer: str, facts: dict) -> str | None:
+    """같은 고객이 같은 내용으로 다시 보낸 '새 요청'이면 그 건 번호. 종료된 건도 포함(종료 후 재전송은 침묵)."""
+    if facts.get("kind") != "새 요청":
+        return None
+    key = fact_key(facts)
+    for cid, c in history["cases"].items():
+        if c["customer"] != customer:
+            continue
+        if any(fact_key(f) == key for f in c["facts_history"]):
+            return cid
+    return None
+
+
+def correction_target(history: dict, customer: str) -> str | None:
+    """정정이 이어질 건: 같은 고객의 가장 최근 '열림' 건."""
+    open_cases = [cid for cid, c in history["cases"].items() if c["customer"] == customer and c["status"] == "열림"]
+    return open_cases[-1] if open_cases else None
+
+
+def merge_facts(old: dict, correction: dict) -> dict:
+    """정정 메시지에 나온 칸만 덮어쓴다. 품목이 나오면 품목 목록 전체를 바꾼다("A 말고 B로")."""
+    new = dict(old)
+    for k in ("items", "target_at", "person", "distance_km"):
+        v = correction.get(k)
+        if v not in (None, [], ""):
+            new[k] = v
+    new["kind"] = old.get("kind", "새 요청")
+    if correction.get("notes"):
+        new["notes"] = correction["notes"]
+    return new
+
+
+def diff_facts(old: dict, new: dict) -> list[str]:
+    """바뀐 점만 사람 말로."""
+    out = []
+    o = {i["name"]: int(i["qty"]) for i in old.get("items", [])}
+    n = {i["name"]: int(i["qty"]) for i in new.get("items", [])}
+    for name in o.keys() - n.keys():
+        out.append(f"{name} {o[name]}개 → 빠짐")
+    for name in n.keys() - o.keys():
+        out.append(f"{name} → {n[name]}개 새로")
+    for name in o.keys() & n.keys():
+        if o[name] != n[name]:
+            out.append(f"{name} {o[name]}개 → {n[name]}개")
+    for k, label in (("target_at", "날짜·시각"), ("person", "대상"), ("distance_km", "거리")):
+        if old.get(k) != new.get(k):
+            out.append(f"{label} {old.get(k)} → {new.get(k)}")
+    return out

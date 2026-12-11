@@ -5,7 +5,7 @@
 직원 없는 사장님에게, 말로 만드는 부서. 사장님이 자기 일을 몇 문장으로 적으면 AI가 계획서를 만들고,
 사장님이 승인한 계획서대로만 움직인다. 목표는 [`plan/GOAL.md`](plan/GOAL.md), 구현 계획은 [`plan/PLAN.md`](plan/PLAN.md).
 
-> 지금 단계: PR1 (뼈대 + 계획서 만들기·승인). 이벤트 판단(`run`)은 다음 PR에서 붙는다.
+> 지금 단계: PR2 (이벤트 판단 도구 + 가드레일). 명령은 아직 `plan`·`status`·`reset` 뿐이고, 이벤트를 순서대로 재생하는 `run` 은 PR3에서 붙는다. PR2 기능은 지금 테스트(`uv run pytest`)로만 돌아간다.
 
 ## 설치
 
@@ -72,6 +72,7 @@ uv run pytest
 | 위치 | 내용 |
 |---|---|
 | `src/flow_sentinel/` | 코드. `plan_agent.py`(계획서 에이전트), `storage.py`(버전·해시), `review.py`(사장님 답 받기), `cli.py` |
+| | PR2: `judge_agent.py`(이벤트 판단 에이전트와 도구), `calc.py`(금액·환불액·시간 계산), `numbers.py`(한국어 숫자 뽑기), `linking.py`(중복·정정 연결), `guardrails.py`(가드레일 5종), `history.py`(이력·판례) |
 | `data/owners/` | 두 사장님 예제 데이터 ([설명](data/README.md)) |
 | `tests/` | LLM 없이 도는 테스트 |
 | `spikes/hitl/` | 승인 대기 동작을 확인한 실험 (제품 코드 아님) |
