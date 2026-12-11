@@ -98,7 +98,7 @@ class PrecedentStore:
         return self.file.load()
 
     def add(self, *, customer: str, case_id: str, situation: str, decision: str, reason: str) -> str:
-        """사장님 판정 하나를 판례로 남긴다 (PR3 의 거절·취소 처리에서 부른다)."""
+        """사장님 판정 하나를 판례로 남긴다 (3단계 의 거절·취소 처리에서 부른다)."""
         items = self.all()
         pid = f"P{len(items) + 1}"
         items.append(

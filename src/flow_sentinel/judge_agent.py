@@ -12,7 +12,7 @@
   넷 중 무슨 행동인지, 초안 문장을 정한다.
 - 가드레일(guardrails.py)은 도구 안에서 돈다. 어기면 도구가 "거부: ..." 를 돌려주고 아무것도 바꾸지 않는다.
 
-이 PR(PR2)은 도구와 가드레일까지다. 이벤트를 순서대로 재생하는 `run` 명령, 승인 화면, 거절 시 판례 기록은 PR3.
+이 PR(2단계)은 도구와 가드레일까지다. 이벤트를 순서대로 재생하는 `run` 명령, 승인 화면, 거절 시 판례 기록은 3단계.
 """
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ class JudgeSession:
     decision: dict | None = None  # record_decision 결과
     # 초안에 나와도 되는 숫자: 계산 도구가 낸 값. kind → 값 집합 (guardrails.CHECKED_KINDS)
     ledger: dict[str, set] = field(default_factory=lambda: {k: set() for k in guardrails.CHECKED_KINDS})
-    # 사장님이 승인 화면에서 승인한 발송의 멱등키. PR3 의 run 이 승인 순간에 넣는다.
+    # 사장님이 승인 화면에서 승인한 발송의 멱등키. 3단계 의 run 이 승인 순간에 넣는다.
     owner_approved: set[str] = field(default_factory=set)
     events: list[str] = field(default_factory=list)  # 테스트·화면용 도구 호출 기록
 
@@ -158,7 +158,7 @@ class JudgeSession:
         return (cid, c) if c else None
 
     def send_problems(self, text: str, clause_ids: list[str], *, check_approval: bool) -> list[str]:
-        """send_message 의 가드레일 전부. PR3 승인 화면은 check_approval=False 로 먼저 불러,
+        """send_message 의 가드레일 전부. 3단계 승인 화면은 check_approval=False 로 먼저 불러,
         걸리는 초안은 사장님께 보여주지도 않는다."""
         if self.decision is None or self.decision["action"] not in ("처리", "승인 요청"):
             return ["record_decision 으로 처리나 승인 요청을 먼저 기록해야 보낼 수 있다"]
@@ -453,7 +453,7 @@ def make_tools(s: JudgeSession) -> list:
 
 
 def build_judge_agent(model: BaseChatModel, session: JudgeSession):
-    """send_message 는 승인/거절 두 답만 받는다 (거절에 '취소' 사유를 담는 건 PR3)."""
+    """send_message 는 승인/거절 두 답만 받는다 (거절에 '취소' 사유를 담는 건 3단계)."""
     return create_deep_agent(
         model=model,
         tools=make_tools(session),

@@ -43,7 +43,7 @@ class Case(BaseModel):
     why: str = Field(description="사장님 문장만으로는 왜 답이 안 나오는지 한 줄.")
 
 
-# ---------- PR2: 이벤트 판단용 ----------
+# ---------- 2단계: 이벤트 판단용 ----------
 
 MessageKind = Literal["새 요청", "정정", "취소", "감사·잡담", "기타"]
 Action = Literal["처리", "침묵", "물음", "승인 요청"]

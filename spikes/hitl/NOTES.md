@@ -30,7 +30,7 @@ deepagents 에 "취소" 답은 없다. 두 방법 다 동작했다.
 
 추천 방식: 취소는 `reject` 로 재개하고, "건 종료"는 LLM 말에 맡기지 말고 코드가 `history.json` 에 직접 적는다. 같은 건이 다시 오면 그 기록을 보고 침묵한다.
 
-## PR1 이 그대로 쓸 최소 패턴
+## 1단계가 그대로 쓸 최소 패턴
 
 ```python
 agent = create_deep_agent(
@@ -66,7 +66,7 @@ smith.langchain.com → Tracing Projects → `flow-sentinel`. 실행 이름 `hit
 ## 아직 안 본 것
 
 - `InMemorySaver` 는 프로그램이 끝나면 사라진다. `run` 이 한 번 실행 안에서 `--answers` 로 바로 답하면 충분하다. 승인을 다음 실행으로 미루려면 `SqliteSaver` 가 필요하다(미시험).
-- langsmith 0.16 의 `Client.list_runs()` 는 2027-02-15 에 없어진다는 경고가 나온다. PR4 평가 코드에서 `client.runs.query()` 로 쓸 것.
+- langsmith 0.16 의 `Client.list_runs()` 는 2027-02-15 에 없어진다는 경고가 나온다. 4단계 평가 코드에서 `client.runs.query()` 로 쓸 것.
 
 ## 다시 돌리는 법
 
