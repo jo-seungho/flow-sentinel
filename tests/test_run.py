@@ -208,3 +208,14 @@ def test_answer_files_match_events_and_stay_hidden_from_agent(tmp_path):
     _, tools = session_and_tools(owner, state, ev["F1"])
     assert "없음" in tools["lookup"].invoke({"name": "answers.run"})
     assert "answers" not in tools["lookup"].invoke({"name": "nope"})
+
+
+def test_send_before_decision_can_retry_after_recording(tmp_path):
+    """실제 실행 F3: 판단 기록 전에 보내려다 막힌 뒤, 기록하고 다시 보내면 승인 화면까지 간다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    early = F1_SEND[:-2] + [F1_SEND[-1], F1_SEND[-2], F1_SEND[-1]]  # 발송 → 기록 → 다시 발송
+    boss = Owner({"F1": [("approve", "")]})
+    res = run_events(owner, state, script(early), fake_classifier, boss, events=[ev["F1"]], say=lambda _: None)
+    o = res.outcomes[0]
+    assert len(o.blocked) == 1 and "아직 판단을 기록하지 않았어요" in o.blocked[0]
+    assert len(boss.seen) == 1 and o.sent == 1
