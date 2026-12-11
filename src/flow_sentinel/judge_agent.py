@@ -293,6 +293,11 @@ def make_tools(s: JudgeSession) -> list:
                 old = h["cases"][target]["facts"]
                 new = linking.merge_facts(old, s.facts) if s.facts["kind"] == "정정" else old
                 s.remember("count", *[i["qty"] for i in old.get("items", [])])  # "4개 → 2개" 처럼 옛 수량도 말할 수 있다
+                # 정정 메시지엔 날짜가 없어도 그 건의 배달일·수업일은 초안에 다시 쓸 수 있다 ("내일(12/15) 그대로")
+                for f in (old, new):
+                    if f.get("target_at"):
+                        d = _iso(f["target_at"])
+                        s.remember("date", f"{d.month:02d}-{d.day:02d}")
                 s.link = {"relation": s.facts["kind"], "case_id": target, "old_facts": old, "new_facts": new,
                           "changes": linking.diff_facts(old, new)}
                 if s.facts["kind"] == "정정":
