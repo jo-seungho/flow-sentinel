@@ -1,0 +1,9 @@
+{
+  "_note": "시연용 고정값. 사장님 문장의 '다발 4만원대, 화환 8만원대'에 맞췄다. 실제 가게 데이터가 아니다.",
+  "items": [
+    {"name": "꽃다발", "unit_price": 45000, "stock": 10},
+    {"name": "근조화환", "unit_price": 85000, "stock": 3},
+    {"name": "꽃바구니", "unit_price": 60000, "stock": 4}
+  ],
+  "delivery": {"radius_km": 3, "free_over": 70000}
+}

@@ -1,0 +1,145 @@
+"""사장님 데이터 읽기와 계획서 버전 저장 (LLM 없이 도는 순수 코드).
+
+폴더 구조:
+    data/owners/<가게>/owner.json       가게 이름 등 (저장소에 들어감)
+    data/owners/<가게>/procedure.md     사장님이 말로 쓴 업무 절차 (저장소에 들어감)
+    state/<가게>/plans/v1.json, v2.json 계획서 1안, 2안 ... (실행하면 생기고, 저장소엔 안 들어감)
+
+'절차 해시'는 procedure.md 내용의 지문이다. 계획서를 승인할 때 지문을 같이 저장해 두고,
+나중에 지문이 달라졌으면 "사장님 문장이 바뀌었는데 계획서는 옛날 것"(stale)이라고 판단한다.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import shutil
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+# <!-- ... --> 주석은 사람에게만 보이는 메모다. AI에게 보내지 않고 지문에도 넣지 않는다.
+_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+def clean_procedure(raw: str) -> str:
+    """주석을 지우고, 줄 끝 공백과 빈 줄 여러 개를 정리한다."""
+    text = _COMMENT.sub("", raw)
+    lines = [line.rstrip() for line in text.splitlines()]
+    text = "\n".join(lines)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def procedure_hash(text: str) -> str:
+    """정리된 절차 문장의 지문(앞 12자리). 공백·주석만 바뀌면 지문은 그대로다."""
+    return hashlib.sha256(clean_procedure(text).encode("utf-8")).hexdigest()[:12]
+
+
+@dataclass
+class Owner:
+    """사장님(가게) 한 명."""
+
+    id: str  # 폴더 이름: flower, academy
+    name: str  # 화면에 보일 이름
+    dir: Path
+
+    @property
+    def procedure_path(self) -> Path:
+        return self.dir / "procedure.md"
+
+    def read_procedure(self) -> str:
+        return clean_procedure(self.procedure_path.read_text(encoding="utf-8"))
+
+    def current_hash(self) -> str:
+        return procedure_hash(self.procedure_path.read_text(encoding="utf-8"))
+
+
+def list_owners(data_dir: Path) -> list[str]:
+    owners = data_dir / "owners"
+    return sorted(p.name for p in owners.iterdir() if (p / "procedure.md").exists())
+
+
+def load_owner(data_dir: Path, owner_id: str) -> Owner:
+    d = data_dir / "owners" / owner_id
+    if not (d / "procedure.md").exists():
+        known = ", ".join(list_owners(data_dir)) or "(없음)"
+        raise SystemExit(f"'{owner_id}' 사장님 데이터가 없어. 있는 것: {known}")
+    meta_path = d / "owner.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    return Owner(id=owner_id, name=meta.get("name", owner_id), dir=d)
+
+
+class PlanStore:
+    """한 사장님의 계획서 버전들 (1안, 2안 ...). 승인본과 거절본 모두 남긴다."""
+
+    def __init__(self, state_dir: Path, owner_id: str):
+        self.dir = state_dir / owner_id / "plans"
+
+    def _paths(self) -> list[Path]:
+        if not self.dir.exists():
+            return []
+        return sorted(self.dir.glob("v*.json"), key=lambda p: int(p.stem[1:]))
+
+    def versions(self) -> list[dict[str, Any]]:
+        return [json.loads(p.read_text(encoding="utf-8")) for p in self._paths()]
+
+    def save(
+        self,
+        plan: dict[str, Any],
+        *,
+        status: str,
+        procedure_hash: str,
+        case_answers: list[dict[str, str]] | None = None,
+        reason: str | None = None,
+    ) -> int:
+        """새 번호로 저장하고 그 번호(몇 안인지)를 돌려준다. status는 approved / rejected."""
+        if status not in ("approved", "rejected"):
+            raise ValueError(f"status가 이상해: {status}")
+        self.dir.mkdir(parents=True, exist_ok=True)
+        paths = self._paths()
+        version = int(paths[-1].stem[1:]) + 1 if paths else 1
+        record = {
+            "version": version,
+            "status": status,
+            "procedure_hash": procedure_hash,
+            "saved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "reason": reason,
+            "case_answers": case_answers or [],
+            "plan": plan,
+        }
+        (self.dir / f"v{version}.json").write_text(
+            json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        return version
+
+    def latest_approved(self) -> dict[str, Any] | None:
+        approved = [v for v in self.versions() if v["status"] == "approved"]
+        return approved[-1] if approved else None
+
+
+def plan_status(owner: Owner, store: PlanStore) -> dict[str, Any]:
+    """지금 쓸 수 있는 계획서가 있나, 절차 문장이 바뀌어 낡았나(stale)."""
+    latest = store.latest_approved()
+    now = owner.current_hash()
+    if latest is None:
+        return {"approved_version": None, "stale": None, "procedure_hash": now}
+    return {
+        "approved_version": latest["version"],
+        "stale": latest["procedure_hash"] != now,
+        "procedure_hash": now,
+        "plan_procedure_hash": latest["procedure_hash"],
+    }
+
+
+def reset_owner(state_dir: Path, owner_id: str) -> bool:
+    """실행 기록(state/<가게>)을 지운다. 예제 데이터(data/)는 건드리지 않는다."""
+    target = (state_dir / owner_id).resolve()
+    if state_dir.resolve() not in target.parents:
+        raise ValueError("state 폴더 밖은 지우지 않는다")
+    if target.exists():
+        shutil.rmtree(target)
+        return True
+    return False
