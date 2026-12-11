@@ -41,6 +41,7 @@ def make_model(name: str):
 
 def cmd_plan(args, root: Path) -> int:
     from .plan_agent import run_plan
+    from .fake_owner import DEFAULT_OWNER_MODEL, make_owner_answer_fn
     from .review import make_reviewer
 
     data_dir, state_dir = root / "data", root / "state"
@@ -50,7 +51,13 @@ def cmd_plan(args, root: Path) -> int:
     tracing = os.getenv("LANGSMITH_TRACING", "").lower() == "true" and os.getenv("LANGSMITH_API_KEY")
     print(f"[{owner.name}] 계획서 만들기 시작 (모델 {args.model}, LangSmith trace {'켜짐' if tracing else '꺼짐'})")
 
-    result = run_plan(owner, store, model, make_reviewer(args.answers))
+    # --answers 로 돌릴 때만 가짜 사장님(작은 Claude)이 메모를 보고 사례 질문에 답한다
+    answer_fn = None
+    if args.answers:
+        owner_model = os.getenv("FLOW_SENTINEL_OWNER_MODEL", DEFAULT_OWNER_MODEL)
+        answer_fn = make_owner_answer_fn(owner_model)
+        print(f"사례 답: 가짜 사장님({owner_model})이 {args.answers} 의 메모를 보고 답함")
+    result = run_plan(owner, store, model, make_reviewer(args.answers, answer_fn))
     print()
     if result.approved_version:
         print(f"완료: {result.approved_version}안 승인. 저장 위치 {store.dir}")

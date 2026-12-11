@@ -26,7 +26,7 @@
 # 꽃집 사장님 계획서 만들기 (터미널에서 직접 답한다)
 uv run flow-sentinel plan --owner flower
 
-# 미리 적어둔 답으로 똑같이 돌리기 (데모 재현용)
+# 사람 없이 끝까지 돌리기 (재현용, 가짜 사장님이 답함)
 uv run flow-sentinel plan --owner academy --answers data/owners/academy/answers.plan.json
 
 # 계획서 버전과 낡음(stale) 여부 보기
@@ -35,6 +35,11 @@ uv run flow-sentinel status
 # 실행 기록(state/) 지우고 처음부터
 uv run flow-sentinel reset
 ```
+
+**`--answers` 는 어떻게 답하나.** AI는 사례 질문을 매번 새로 만든다. 그래서 답 파일에는 질문별 답이 아니라
+사장님 머릿속 메모(`owner_memo`)를 적는다. 질문이 오면 가짜 사장님(작은 Claude 호출, 기본 `claude-haiku-5-5`,
+`FLOW_SENTINEL_OWNER_MODEL` 로 변경)이 메모에서 맞는 답만 골라 답하고, 메모에 없으면 "정해둔 게 없어"라고 답한다.
+가짜 사장님은 사람 역할 대역일 뿐 에이전트가 아니다. 승인/거절(`reviews`)은 파일 순서대로 쓴다.
 
 윈도우 터미널에서 한글이 깨지면 `$env:PYTHONIOENCODING = "utf-8"` 를 먼저 실행한다.
 

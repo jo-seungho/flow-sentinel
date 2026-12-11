@@ -9,8 +9,14 @@ from flow_sentinel.storage import PlanStore, load_owner
 from conftest import CASES, PLAN_V1, PLAN_V2, call, scripted
 
 
-def reviewer(reviews, cases=("배달비 포함", "받는 날 기준", "물어봐")):
-    return ScriptedReviewer({"cases": list(cases), "reviews": reviews}, fallback=None, say=lambda s: None)
+def reviewer(reviews, answers=("배달비 포함", "받는 날 기준", "물어봐")):
+    """가짜 사장님 자리에 고정 답을 내는 함수를 끼운다 (Claude 호출 없음)."""
+    return ScriptedReviewer(
+        {"owner_memo": ["메모"], "reviews": reviews},
+        answer_fn=lambda memo, draft, cases: list(answers),
+        fallback=None,
+        say=lambda s: None,
+    )
 
 
 def test_reject_then_revised_plan_approved(data_dir, tmp_path):
