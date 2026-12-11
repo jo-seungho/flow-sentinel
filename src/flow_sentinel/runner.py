@@ -205,7 +205,12 @@ class _Gate:
         # 1) 사장님이 이번 메시지에서 이미 거절·취소했으면 다시 묻지도 않는다 (거절되면 재시도 안 함)
         if s.owner_stopped:
             return self._block([f"사장님이 이번 메시지에서 이미 {s.owner_stopped}하셨어요. 다시 보내지 않아요"], text)
-        # 2) 코드 가드레일: 걸리는 초안은 사장님께 보여주지도 않는다
+        # 2) 판단 기록보다 발송이 먼저 오면: 순서만 틀린 거라 기록한 뒤 다시 보내게 한다
+        #    (실제 실행 F3: "다시 보내지 마" 로 돌려보냈더니 정정 문자가 끝내 안 나갔다)
+        if s.decision is None:
+            return self._block(["아직 판단을 기록하지 않았어요"], text,
+                               then="record_decision 으로 먼저 기록한 다음, 같은 초안을 다시 보내도 돼요.")
+        # 3) 코드 가드레일: 걸리는 초안은 사장님께 보여주지도 않는다
         problems = s.send_problems(text, clause_ids, check_approval=False)
         if problems:
             return self._block(problems, text)
@@ -250,15 +255,15 @@ class _Gate:
             msg = f"사장님 거절: {reason}. 이 초안은 보내지 않았고 판례 {pid} 로 남겼다. 고쳐서 다시 보내지도 말고 여기서 끝내라."
         return {"type": "reject", "message": msg}
 
-    def _block(self, problems: list[str], text: str) -> dict:
-        msg = "코드 거부: " + "; ".join(problems)
+    def _block(self, problems: list[str], text: str, then: str = "같은 내용을 다시 보내지 않는다.") -> dict:
+        msg = "코드 거부: " + "; ".join(problems) + "."
         self.out.blocked.append(msg)
         self.say(f"[{msg}]\n  막힌 초안: {text}")
         # 막힌 초안도 기록한다. 왜 막혔는지 나중에 원문으로 확인할 수 있게.
         s = self.s
         s.history.add_decision({"event_id": s.event.id, "customer": s.event.customer, "action": "코드 거부",
                                 "case_id": (s.decision or {}).get("case_id"), "reason": msg, "draft": text})
-        return {"type": "reject", "message": msg + ". 같은 내용을 다시 보내지 않는다."}
+        return {"type": "reject", "message": f"{msg} {then}"}
 
 
 def handle_event(
