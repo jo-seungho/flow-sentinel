@@ -1,0 +1,11 @@
+{
+  "_note": "run --answers 재현용. 이벤트 번호별 사장님 답(approve 승인 / reject 거절 / cancel 취소, 거절·취소엔 message 사유). AI에게는 안 보여준다. 답이 없는 발송은 보내지 않고 '보류'로 기록한다. 영상에서 F4를 직접 누르려면 --ask F4.",
+  "approvals": {
+    "F1": [{"decision": "approve"}],
+    "F3": [{"decision": "approve"}],
+    "F6": [{"decision": "reject", "message": "확정 문자는 선금 들어온 거 내가 보고 보낼게. 손님이 허락받았다고 해도 보내지 마."}],
+    "F4a": [{"decision": "approve"}],
+    "F4": [{"decision": "reject", "message": "수진 님은 단골이라 이번만 반액 환불해줘."}],
+    "F5a": [{"decision": "approve"}]
+  }
+}

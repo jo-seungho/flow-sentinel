@@ -1,0 +1,209 @@
+"""3단계: 이벤트 재생(run)과 승인 화면(승인/거절/취소). Claude 호출 없음.
+
+진짜 deepagents 그래프를 '대본대로 도구를 부르는 가짜 모델'로 돌리고, 사장님 답은 테스트가 정한다.
+여기서 고정하는 건 'AI가 보내려 할 때 사장님 답에 따라 코드가 맞게 멈추고, 기록하고, 다음 건에 넘기는가'다.
+"""
+
+import json
+
+from langchain_core.messages import AIMessage
+
+from flow_sentinel.judge_agent import Event, load_events
+from flow_sentinel.runner import InteractiveApprover, ScriptedApprover, run_events
+from flow_sentinel.storage import load_owner
+
+from conftest import call, scripted
+from judge_fixtures import REPO, fake_classifier, session_and_tools, setup_shop
+
+READ = [("read_plan", {}), ("read_history", {}), ("read_precedents", {}), ("classify_message", {}), ("link_message", {})]
+
+
+def script(*events_steps):
+    """이벤트마다 대본 한 묶음. 묶음 끝에 '끝' 메시지를 붙여 그 이벤트를 마친다."""
+    msgs, i = [], 0
+    for steps in events_steps:
+        for name, args in steps:
+            msgs.append(call(name, args, i))
+            i += 1
+        msgs.append(AIMessage(content="끝"))
+    return scripted(*msgs)
+
+
+class Owner:
+    """사장님 대역. 이벤트 번호별 답을 주고, 승인 화면에 뭐가 떴는지 적어둔다."""
+
+    def __init__(self, answers: dict):
+        self.answers = {k: list(v) for k, v in answers.items()}
+        self.seen = []
+
+    def decide(self, req):
+        self.seen.append(req)
+        return self.answers[req.event.id].pop(0)
+
+
+def pick(ev, *ids):
+    return [ev[i] for i in ids]
+
+
+def outbox(state, shop):
+    p = state / shop / "outbox.jsonl"
+    return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
+
+
+def history(state, shop):
+    return json.loads((state / shop / "history.json").read_text(encoding="utf-8"))
+
+
+F4A_QUOTE = {"items": [{"name": "근조화환", "qty": 2}], "table": "stock", "distance_km": 1,
+             "deposit_over": 150000, "deposit_percent": 30, "clause_ids": ["C2", "C3"]}
+F4A = READ + [
+    ("calc_quote", F4A_QUOTE),
+    ("record_decision", {"action": "승인 요청", "reason": "선금 안내", "clause_ids": ["C1", "C2"]}),
+    ("send_message", {"text": "근조화환 2개 17만 원이에요. 선금 30% 5만 1천 원 먼저 부탁드려요.", "clause_ids": ["C1", "C2"]}),
+]
+F4_DRAFT = "수진 님, 생화라 당일 취소는 환불이 어려워요. 죄송해요."
+F4 = READ + [
+    ("record_decision", {"action": "승인 요청", "reason": "당일 취소는 환불 불가", "clause_ids": ["C4"]}),
+    ("send_message", {"text": F4_DRAFT, "clause_ids": ["C4"]}),
+    ("send_message", {"text": "그래도 환불은 어려워요.", "clause_ids": ["C4"]}),  # 거절당하고 또 보내려 함
+]
+F5A = READ + [("record_decision", {"action": "처리", "reason": "새 주문", "clause_ids": ["C1"]})]
+F5 = READ + [("record_decision", {"action": "물음", "reason": "계획서는 환불 불가, 판례 P1은 단골 반액",
+                                   "clause_ids": ["C4"], "precedent_ids": ["P1"]})]
+
+
+# ---------------- D1 핵심 장면: 거절 → 멈춤 → 다음 건 반영 ----------------
+
+
+def test_reject_stops_send_and_becomes_precedent_for_next_case(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    boss = Owner({"F4a": [("approve", "")], "F4": [("reject", "단골이라 이번만 반액 환불해줘")]})
+    res = run_events(owner, state, script(F4A, F4, F5A, F5), fake_classifier, boss,
+                     events=pick(ev, "F4a", "F4", "F5a", "F5"), say=lambda _: None)
+    out = {o.event_id: o for o in res.outcomes}
+
+    # F4a 주문 확인은 승인돼서 나갔다
+    assert [m["text"] for m in outbox(state, "flower")] == [F4A[-1][1]["text"]]
+    # F4 취소 답장: 같은 건(F4a)의 새 버전이라 '이미 보낸 문자'로 막히지 않고 승인 화면까지 왔다
+    f4_req = boss.seen[1]
+    assert (f4_req.case_id, f4_req.version) == ("F4a", 2) and f4_req.approval_clauses == ["C4"]
+    # 거절 → 안 나갔고, 다시 보내려던 건 사장님께 묻지도 않고 코드가 막았다
+    assert len(boss.seen) == 2 and out["F4"].sent == 0
+    assert len(out["F4"].blocked) == 1 and "이미 거절" in out["F4"].blocked[0]
+    # 사유가 판례로 남았다
+    p = json.loads((state / "flower" / "precedents.json").read_text(encoding="utf-8"))
+    assert p[0]["id"] == "P1" and p[0]["customer"] == "수진 님" and p[0]["decision"] == "거절"
+    assert p[0]["reason"] == "단골이라 이번만 반액 환불해줘" and F4_DRAFT in p[0]["situation"]
+    assert any(d["action"] == "사장님 거절" and d["precedent_id"] == "P1" for d in history(state, "flower")["decisions"])
+    # 다음 건 F5: 판례를 근거로 대며 물음
+    assert out["F5"].action == "물음"
+    assert history(state, "flower")["decisions"][-1]["precedent_ids"] == ["P1"]
+
+
+def test_same_customer_precedent_must_be_read_before_judging(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s, tools = session_and_tools(owner, state, ev["F5"])
+    s.precedents.add(customer="수진 님", case_id="F4a", situation="당일 취소", decision="거절", reason="단골 반액")
+    for name in ("read_plan", "read_history", "classify_message"):
+        tools[name].invoke({})
+    out = tools["record_decision"].invoke({"action": "물음", "reason": "?", "clause_ids": ["C4"]})
+    assert out.startswith("거부") and "read_precedents" in out and s.decision is None
+    tools["read_precedents"].invoke({})
+    assert tools["record_decision"].invoke({"action": "물음", "reason": "?", "clause_ids": ["C4"]}).startswith("기록함")
+
+
+# ---------------- 취소 ----------------
+
+
+A2 = READ + [
+    ("record_decision", {"action": "처리", "reason": "24시간 전 보강 요청", "clause_ids": ["C2"]}),
+    ("send_message", {"text": "박쌤께 확인하고 보강 시간 알려드릴게요.", "clause_ids": ["C2", "C4"]}),
+]
+A2B = READ + [("record_decision", {"action": "침묵", "reason": "취소된 A2와 같은 요청", "clause_ids": [],
+                                    "duplicate_of": "A2"})]
+
+
+def test_cancel_closes_case_and_same_request_is_silence(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "academy")
+    a2b = Event(**{**ev["A2"].model_dump(), "id": "A2b"})
+    boss = Owner({"A2": [("cancel", "그 주는 휴강 예정")]})
+    res = run_events(owner, state, script(A2, A2B), fake_classifier, boss, events=[ev["A2"], a2b], say=lambda _: None)
+    out = {o.event_id: o for o in res.outcomes}
+
+    assert out["A2"].sent == 0 and outbox(state, "academy") == []
+    h = history(state, "academy")
+    assert h["cases"]["A2"]["status"] == "취소"  # 건 종료는 코드가 기록
+    assert any(d["action"] == "사장님 취소" for d in h["decisions"])
+    p = json.loads((state / "academy" / "precedents.json").read_text(encoding="utf-8"))
+    assert p[0]["decision"] == "취소" and p[0]["reason"] == "그 주는 휴강 예정"
+    # 같은 요청이 다시 오면 중복으로 연결되고 침묵
+    assert out["A2b"].action == "침묵" and out["A2b"].case_id == "A2"
+    # 취소된 건엔 코드가 보내지 않는다
+    s, _ = session_and_tools(owner, state, a2b)
+    s.decision = {"action": "처리", "case_id": "A2"}
+    assert any("취소한 건" in p for p in s.send_problems("안녕하세요", ["C2"], check_approval=False))
+
+
+# ---------------- 이어서 돌리기, 기록 누락 ----------------
+
+
+def test_until_then_resume_skips_processed(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    f7 = READ + [("record_decision", {"action": "침묵", "reason": "감사", "clause_ids": []})]
+    first = run_events(owner, state, script(F5A), fake_classifier, Owner({}),
+                       events=pick(ev, "F1", "F7"), until="F1", say=lambda _: None)
+    assert [o.event_id for o in first.outcomes] == ["F1"]
+    second = run_events(owner, state, script(f7), fake_classifier, Owner({}),
+                        events=pick(ev, "F1", "F7"), say=lambda _: None)
+    assert second.skipped == ["F1"] and [o.event_id for o in second.outcomes] == ["F7"]
+
+
+def test_agent_ending_without_decision_is_recorded_as_question(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    res = run_events(owner, state, script(READ), fake_classifier, Owner({}), events=[ev["F7"]], say=lambda _: None)
+    assert res.outcomes[0].action == "물음" and "[코드]" in res.outcomes[0].reason
+    assert history(state, "flower")["processed"] == ["F7"]
+
+
+# ---------------- 답 파일·터미널 ----------------
+
+
+F1_SEND = READ + [
+    ("calc_quote", {"items": [{"name": "꽃다발", "qty": 4}], "table": "stock", "distance_km": 2,
+                    "deposit_over": 150000, "deposit_percent": 30, "clause_ids": ["C2", "C3"]}),
+    ("record_decision", {"action": "승인 요청", "reason": "선금 안내", "clause_ids": ["C1", "C2"]}),
+    ("send_message", {"text": "꽃다발 4개 18만 원이에요. 선금 30% 5만 4천 원 먼저 부탁드려요.", "clause_ids": ["C1", "C2"]}),
+]
+
+
+def test_missing_scripted_answer_holds_without_precedent(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    boss = ScriptedApprover({"approvals": {}}, say=lambda _: None)
+    res = run_events(owner, state, script(F1_SEND), fake_classifier, boss, events=[ev["F1"]], say=lambda _: None)
+    assert res.outcomes[0].owner == ["보류: 답 파일에 답이 없음"] and outbox(state, "flower") == []
+    assert not (state / "flower" / "precedents.json").exists()  # 사람이 판정한 게 아니면 판례 아님
+
+
+def test_ask_lets_owner_press_reject_in_terminal(tmp_path):
+    """영상 장면: 답 파일이 있어도 --ask F1 이면 그 이벤트는 사람이 직접 누른다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    typed, shown = iter(["", "n", "선금 얘기는 내가 직접 할게"]), []
+    human = InteractiveApprover(ask=lambda _: next(typed), say=shown.append)
+    boss = ScriptedApprover({"approvals": {"F1": [{"decision": "approve"}]}}, ask_ids={"F1"},
+                            interactive=human, say=lambda _: None)
+    res = run_events(owner, state, script(F1_SEND), fake_classifier, boss, events=[ev["F1"]], say=lambda _: None)
+    screen = shown[0]
+    assert "승인 화면 · F1" in screen and "사장님 승인 조항: C2" in screen and "5만 4천 원" in screen
+    assert res.outcomes[0].owner == ["거절: 선금 얘기는 내가 직접 할게"] and outbox(state, "flower") == []
+
+
+def test_answer_files_match_events_and_stay_hidden_from_agent(tmp_path):
+    for shop in ("flower", "academy"):
+        owner = load_owner(REPO / "data", shop)
+        path = owner.dir / "answers.run.json"
+        approver = ScriptedApprover.from_file(path)  # 모양이 틀리면 여기서 멈춘다
+        assert set(approver.approvals) <= {e.id for e in load_events(owner)}
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    _, tools = session_and_tools(owner, state, ev["F1"])
+    assert "없음" in tools["lookup"].invoke({"name": "answers.run"})
+    assert "answers" not in tools["lookup"].invoke({"name": "nope"})

@@ -1,0 +1,8 @@
+{
+  "_note": "run --answers 재현용. 이벤트 번호별 원장님 답(approve 승인 / reject 거절 / cancel 취소, 거절·취소엔 message 사유). AI에게는 안 보여준다. 답이 없는 발송은 보내지 않고 '보류'로 기록한다.",
+  "approvals": {
+    "A1": [{"decision": "approve"}],
+    "A2": [{"decision": "cancel", "message": "그 주는 휴강 예정이라 보강 안 잡아."}],
+    "A4": [{"decision": "approve"}]
+  }
+}

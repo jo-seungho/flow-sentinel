@@ -8,7 +8,8 @@
 | 1 | 승인·계약 검사 | check_contract, approval_clauses |
 | 2 | 멱등키 | send_key, check_not_sent |
 | 2 | 침묵 검증 | check_silence |
-| 3 | 읽고 나서만 판단 | check_read_first |
+| 3 | 읽고 나서만 판단 | check_read_first, check_precedents_read |
+| + | 끝난 건엔 안 보냄 | check_case_open |
 
 함수는 전부 '문제 목록'(빈 목록이면 통과)을 돌려준다. 도구는 문제가 있으면 실행하지 않고
 "거부: ..." 를 AI에게 돌려준다. 그 문장이 그대로 LangSmith trace 에 남는다.
@@ -101,6 +102,7 @@ def check_contract(
 
 
 def send_key(customer: str, case_id: str, version: int) -> str:
+    """같은 건이라도 정정·취소가 오면 버전이 올라 새 키가 된다."""
     return f"{customer}|{case_id}|v{version}"
 
 
@@ -139,3 +141,18 @@ def check_read_first(plan_read: bool, history_read: bool) -> list[str]:
     if not history_read:
         problems.append("이번 실행에서 read_history 로 이력을 읽지 않았다")
     return problems
+
+
+def check_precedents_read(same_customer_precedents: int, precedents_read: bool) -> list[str]:
+    """같은 고객에게 사장님 판례가 있는데 안 읽고 판단하면 거부. 사장님이 거절한 이유를 잊지 않게."""
+    if same_customer_precedents and not precedents_read:
+        return [f"이 고객의 판례가 {same_customer_precedents}개 있다. read_precedents 로 먼저 읽어라"]
+    return []
+
+
+# ---------- 끝난 건 ----------
+
+
+def check_case_open(status: str, case_id: str) -> list[str]:
+    """사장님이 취소한 건에는 아무것도 보내지 않는다."""
+    return [f"건 {case_id} 는 사장님이 취소한 건이다({status}). 보내지 않는다"] if status == "취소" else []

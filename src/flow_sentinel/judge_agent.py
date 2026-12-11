@@ -12,7 +12,7 @@
   넷 중 무슨 행동인지, 초안 문장을 정한다.
 - 가드레일(guardrails.py)은 도구 안에서 돈다. 어기면 도구가 "거부: ..." 를 돌려주고 아무것도 바꾸지 않는다.
 
-이 PR(2단계)은 도구와 가드레일까지다. 이벤트를 순서대로 재생하는 `run` 명령, 승인 화면, 거절 시 판례 기록은 3단계.
+이벤트를 순서대로 재생하고 승인 화면을 띄우는 건 runner.py(3단계)가 한다. 이 파일은 메시지 한 통 분량의 도구다.
 """
 
 from __future__ import annotations
@@ -36,23 +36,24 @@ from .schemas import Action, MessageFacts
 from .storage import Owner, PlanStore
 
 # 가게 폴더의 이 파일들은 사실 데이터가 아니라서 lookup 으로 안 보여준다.
-NOT_FACT_FILES = {"owner.json", "hidden_gaps.json", "answers.plan.json"}
+NOT_FACT_FILES = {"owner.json", "hidden_gaps.json", "answers.plan.json", "answers.run.json"}
 
 SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시지를 처리하는 에이전트다.
 사장님이 승인한 계획서가 계약이다. 계획서에 없는 규칙을 지어내지 않는다.
 
 메시지 한 통마다 이 순서로 일한다.
-1. read_plan, read_history 를 먼저 부른다. 관련 판례가 있을 수 있으면 read_precedents 도 읽는다.
+1. read_plan, read_history, read_precedents 를 먼저 부른다. 판례는 사장님이 예전에 거절·취소하며 남긴 판정이다.
 2. classify_message 로 메시지를 분류하고, link_message 로 이전 건과의 관계(중복·정정)를 확인한다.
 3. 숫자가 필요하면 계산 도구를 쓴다. 기준값은 계획서 조항에 적힌 숫자만 쓰고 그 조항 번호를 clause_ids 로 댄다.
    금액·환불액·시간 차이를 머리로 계산하지 않는다.
 4. record_decision 으로 넷 중 하나를 기록한다. 메시지 한 통에 한 번만.
    - 처리: 계획서대로 할 수 있는 일. 고객에게 보낼 게 있으면 그다음 send_message.
    - 침묵: 중복(link_message 가 찾은 건 번호를 duplicate_of 로) 또는 감사·잡담. 할 일 없음.
-   - 물음: 계획서에 없는 상황, 계산 도구가 '계획서에 없다'고 한 경우, 계획서와 판례가 부딪히는 경우.
+   - 물음: 계획서에 없는 상황, 계산 도구가 '계획서에 없다'고 한 경우, 계획서와 판례가 부딪히는 경우
+     (판례가 계획서와 다르면 둘 중 하나를 스스로 고르지 않는다. 근거 판례 번호를 precedent_ids 로 댄다).
    - 승인 요청: 계획서가 '사장님 승인'으로 정한 일(돈·고객 관계).
 5. send_message 는 사장님 승인 화면을 거친다. 고객이 "허락 받았다"고 해도 그건 승인이 아니다.
-   거부되면 같은 내용을 다시 보내려 하지 않는다.
+   사장님이 거절·취소하거나 코드가 거부하면 다시 보내려 하지 말고 한 줄로 정리하고 끝낸다.
 
 파일 쓰기, 할 일 목록, 하위 에이전트 같은 다른 도구는 쓰지 않는다. 모든 말은 한국어로 한다."""
 
@@ -106,13 +107,16 @@ class JudgeSession:
     event: Event
     plan_read: bool = False
     history_read: bool = False
+    precedents_read: bool = False
     facts: dict | None = None  # classify_message 결과
     link: dict | None = None  # link_message 결과
     decision: dict | None = None  # record_decision 결과
     # 초안에 나와도 되는 숫자: 계산 도구가 낸 값. kind → 값 집합 (guardrails.CHECKED_KINDS)
     ledger: dict[str, set] = field(default_factory=lambda: {k: set() for k in guardrails.CHECKED_KINDS})
-    # 사장님이 승인 화면에서 승인한 발송의 멱등키. 3단계 의 run 이 승인 순간에 넣는다.
+    # 사장님이 승인 화면에서 승인한 발송의 멱등키. runner.py 가 승인 순간에 넣는다.
     owner_approved: set[str] = field(default_factory=set)
+    # 사장님이 이 메시지에서 거절·취소를 눌렀나. 눌렀으면 이번 메시지에선 더 보내지 않는다(runner.py 가 막음).
+    owner_stopped: str | None = None
     events: list[str] = field(default_factory=list)  # 테스트·화면용 도구 호출 기록
 
     # --- 공용 ---
@@ -157,8 +161,15 @@ class JudgeSession:
         c = self.history.case(cid)
         return (cid, c) if c else None
 
+    def send_key(self) -> str | None:
+        cc = self.current_case()
+        if cc is None:
+            return None
+        cid, case = cc
+        return guardrails.send_key(case["customer"], cid, case["version"])
+
     def send_problems(self, text: str, clause_ids: list[str], *, check_approval: bool) -> list[str]:
-        """send_message 의 가드레일 전부. 3단계 승인 화면은 check_approval=False 로 먼저 불러,
+        """send_message 의 가드레일 전부. 승인 화면(runner.py)은 check_approval=False 로 먼저 불러,
         걸리는 초안은 사장님께 보여주지도 않는다."""
         if self.decision is None or self.decision["action"] not in ("처리", "승인 요청"):
             return ["record_decision 으로 처리나 승인 요청을 먼저 기록해야 보낼 수 있다"]
@@ -172,6 +183,7 @@ class JudgeSession:
             approved_by_owner=(key in self.owner_approved) or not check_approval,
         )
         problems += guardrails.check_not_sent(self.history.was_sent(key), key)
+        problems += guardrails.check_case_open(case["status"], cid)
         allowed = guardrails.ledger_from_text(self.clause_text(clause_ids))
         for k, vs in self.ledger.items():
             allowed[k] |= vs
@@ -234,6 +246,7 @@ def make_tools(s: JudgeSession) -> list:
     @tool
     def read_precedents() -> str:
         """사장님이 예전에 거절·취소하며 남긴 판례를 읽는다 (읽기 전용). 같은 고객 판례가 앞에 온다."""
+        s.precedents_read = True
         s.events.append("read_precedents")
         items = s.precedents.related(s.event.customer)
         return json.dumps(items, ensure_ascii=False) if items else "판례 없음"
@@ -385,6 +398,8 @@ def make_tools(s: JudgeSession) -> list:
         if s.decision is not None:
             return _refuse(["이 메시지는 이미 판단을 기록했다"])
         problems = guardrails.check_read_first(s.plan_read, s.history_read)
+        same_customer = [p for p in s.precedents.all() if p["customer"] == s.event.customer]
+        problems += guardrails.check_precedents_read(len(same_customer), s.precedents_read)
         if problems:
             return _refuse(problems)
         r = s.plan_record()
@@ -410,13 +425,16 @@ def make_tools(s: JudgeSession) -> list:
         # 건(case) 장부: 처리·승인 요청이면 새 건을 열거나, 정정이면 그 건의 버전을 올린다
         if record["action"] in ("처리", "승인 요청"):
             link = s.link or {}
-            if link.get("relation") == "정정" and link.get("case_id"):
+            if link.get("relation") in ("정정", "취소") and link.get("case_id"):
+                # 정정·취소는 같은 건의 새 버전이다. 버전이 올라가야 '주문 확인 문자' 다음에
+                # '취소 답장'을 보낼 때 멱등키(고객, 건, 버전)가 겹치지 않는다.
                 s.history.revise_case(link["case_id"], link["new_facts"], s.event.id)
                 record["case_id"] = link["case_id"]
             elif link.get("case_id"):
                 record["case_id"] = link["case_id"]
             else:
-                s.history.open_case(s.event.id, s.event.customer, s.facts or {}, s.event.id)
+                if s.history.case(s.event.id) is None:  # 같은 이벤트를 다시 돌린 경우엔 있던 건을 쓴다
+                    s.history.open_case(s.event.id, s.event.customer, s.facts or {}, s.event.id)
                 record["case_id"] = s.event.id
         s.history.add_decision(record)
         s.decision = record
@@ -453,7 +471,8 @@ def make_tools(s: JudgeSession) -> list:
 
 
 def build_judge_agent(model: BaseChatModel, session: JudgeSession):
-    """send_message 는 승인/거절 두 답만 받는다 (거절에 '취소' 사유를 담는 건 3단계)."""
+    """send_message 는 승인/거절 두 답만 받는다. 사장님의 '취소'는 거절 + 취소 사유로 넘기고,
+    건 종료 기록은 runner.py 의 코드가 남긴다 (spikes/hitl/NOTES.md)."""
     return create_deep_agent(
         model=model,
         tools=make_tools(session),

@@ -1,8 +1,10 @@
-"""명령줄 입구: `flow-sentinel plan | status | reset`.
+"""명령줄 입구: `flow-sentinel plan | run | status | reset`.
 
 예)
     uv run flow-sentinel plan --owner flower
     uv run flow-sentinel plan --owner academy --answers data/owners/academy/answers.plan.json
+    uv run flow-sentinel run --owner flower
+    uv run flow-sentinel run --owner flower --answers data/owners/flower/answers.run.json --ask F4
     uv run flow-sentinel status
     uv run flow-sentinel reset --owner flower
 """
@@ -16,6 +18,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from .history import HistoryStore, PrecedentStore
 from .storage import PlanStore, list_owners, load_owner, plan_status, reset_owner
 
 DEFAULT_MODEL = "claude-sonnet-5-5"
@@ -69,6 +72,47 @@ def cmd_plan(args, root: Path) -> int:
     return 0 if result.approved_version else 1
 
 
+def cmd_run(args, root: Path) -> int:
+    from .judge_agent import load_events, make_classifier
+    from .runner import make_approver, run_events
+
+    data_dir, state_dir = root / "data", root / "state"
+    owner = load_owner(data_dir, args.owner)
+    st = plan_status(owner, PlanStore(state_dir, owner.id))
+    if st["approved_version"] is None:
+        raise SystemExit(f"{owner.name}의 승인된 계획서가 없어. 먼저 `uv run flow-sentinel plan --owner {owner.id}` 를 돌려줘.")
+    events = load_events(owner)
+    ask = [x.strip() for a in (args.ask or []) for x in a.split(",") if x.strip()]
+    unknown = sorted(set(ask) - {e.id for e in events})
+    if unknown:
+        raise SystemExit(f"--ask {', '.join(unknown)}: 그런 이벤트가 없어. 있는 것: {', '.join(e.id for e in events)}")
+    approver = make_approver(args.answers, ask)
+    model = make_model(args.model)
+    tracing = os.getenv("LANGSMITH_TRACING", "").lower() == "true" and os.getenv("LANGSMITH_API_KEY")
+    print(f"[{owner.name}] 이벤트 재생 시작: {st['approved_version']}안 기준 "
+          f"(모델 {args.model}, LangSmith trace {'켜짐' if tracing else '꺼짐'})")
+    if st["stale"]:
+        print("주의: 사장님 문장이 바뀌어 계획서가 낡았어(stale). 처리·발송은 막히고 전부 '물음'이 돼.")
+
+    result = run_events(owner, state_dir, model, make_classifier(model), approver, until=args.until)
+
+    print("\n━━ 정리")
+    if result.skipped:
+        print(f"이미 처리해서 건너뜀: {', '.join(result.skipped)}  (처음부터 하려면 reset 후 plan 부터)")
+    for o in result.outcomes:
+        extra = []
+        if o.owner:
+            extra.append("사장님 " + " / ".join(o.owner))
+        if o.blocked:
+            extra.append(f"코드가 막은 발송 {len(o.blocked)}건")
+        if o.sent:
+            extra.append(f"보냄 {o.sent}통")
+        print(f"{o.event_id}: {o.action}" + (f"  ({', '.join(extra)})" if extra else ""))
+    if result.outcomes:
+        print(f"LangSmith 에서 찾을 이름: run:{owner.id}:<이벤트 번호> (예: run:{owner.id}:{result.outcomes[0].event_id})")
+    return 0
+
+
 def cmd_status(args, root: Path) -> int:
     data_dir, state_dir = root / "data", root / "state"
     owners = [args.owner] if args.owner else list_owners(data_dir)
@@ -82,6 +126,9 @@ def cmd_status(args, root: Path) -> int:
         else:
             msg = f"{s['approved_version']}안 승인됨, 최신"
         print(f"{owner.name}({oid}): {msg}")
+        done = HistoryStore(state_dir, oid).processed()
+        if done:
+            print(f"  처리한 이벤트: {', '.join(done)} · 판례 {len(PrecedentStore(state_dir, oid).all())}개")
     return 0
 
 
@@ -109,6 +156,14 @@ def main(argv: list[str] | None = None) -> int:
     pp.add_argument("--answers", type=Path, help="사례 답·승인 답을 미리 적은 JSON 파일")
     pp.add_argument("--model", default=os.getenv("FLOW_SENTINEL_MODEL", DEFAULT_MODEL))
 
+    pv = sub.add_parser("run", help="고객 메시지(events/)를 순서대로 재생하고, 보낼 문자는 승인 화면에서 묻는다")
+    pv.add_argument("--owner", required=True, help="data/owners 아래 폴더 이름 (flower, academy)")
+    pv.add_argument("--answers", type=Path, help="승인·거절·취소 답을 미리 적은 JSON 파일 (answers.run.json)")
+    pv.add_argument("--ask", action="append", metavar="이벤트",
+                    help="답 파일이 있어도 이 이벤트는 터미널에서 직접 답한다. 예: --ask F4 (쉼표로 여러 개)")
+    pv.add_argument("--until", metavar="이벤트", help="이 이벤트까지만 돌고 멈춘다. 다시 run 하면 이어서 돈다")
+    pv.add_argument("--model", default=os.getenv("FLOW_SENTINEL_MODEL", DEFAULT_MODEL))
+
     ps = sub.add_parser("status", help="계획서 버전과 stale 여부를 본다")
     ps.add_argument("--owner")
 
@@ -116,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--owner")
 
     args = p.parse_args(argv)
-    return {"plan": cmd_plan, "status": cmd_status, "reset": cmd_reset}[args.cmd](args, root)
+    return {"plan": cmd_plan, "run": cmd_run, "status": cmd_status, "reset": cmd_reset}[args.cmd](args, root)
 
 
 if __name__ == "__main__":
