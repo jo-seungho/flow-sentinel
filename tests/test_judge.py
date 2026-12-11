@@ -196,7 +196,7 @@ def test_guard_stale_plan_blocks_processing_and_send(tmp_path):
     s.history.open_case("F1", "민지 님", {}, "F1")
     s.decision["case_id"] = "F1"
     probs = s.send_problems("안녕하세요", ["C1"], check_approval=False)
-    assert any("사장님 문장이 바뀌었다" in p for p in probs)
+    assert any("사장님 문장이 바뀌었어요" in p for p in probs)
 
 
 def test_hidden_gaps_never_shown_to_agent(tmp_path):
@@ -216,3 +216,22 @@ def test_f3_correction_draft_may_repeat_the_case_date(tmp_path):
     draft = ("꽃다발 4개 대신 꽃바구니 2개로 변경해 드렸어요. 꽃바구니 1개 6만원씩 총 12만원이고, "
              "7만원 이상이라 배달비는 무료예요. 배달은 내일(12/15) 오후 3시 그대로예요.")
     assert s.send_problems(draft, ["C1", "C3"], check_approval=False) == []
+
+
+def test_guard_messages_shown_to_owner_are_polite():
+    """코드 거부 문구는 사장님 화면에도 뜬다. 해요체로 끝나야 한다(12/11 자기 지적: 사장님은 반말 싫어함)."""
+    plan = {"procedure_hash": "a", "plan": {"clauses": [{"id": "C1"}]}}
+    msgs = (
+        guardrails.check_draft_numbers("5만 원", {"won": set()})
+        + guardrails.check_contract(None, "b", [], False)
+        + guardrails.check_contract(plan, "b", ["C9"], False)
+        + guardrails.check_not_sent(True, "k")
+        + guardrails.check_silence(None, "F9", {"cases": {}}, None)
+        + guardrails.check_silence(None, None, {"cases": {}}, None)
+        + guardrails.check_read_first(False, False)
+        + guardrails.check_precedents_read(1, False)
+        + guardrails.check_case_open("취소", "A2")
+    )
+    assert len(msgs) == 12
+    for m in msgs:
+        assert not m.rstrip(")").endswith("다"), m

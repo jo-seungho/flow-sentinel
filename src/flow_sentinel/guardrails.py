@@ -64,7 +64,7 @@ def check_draft_numbers(draft: str, allowed: dict[str, set]) -> list[str]:
     for n in numbers.extract(draft):
         b = _bucket(n)
         if b and b[1] not in allowed.get(b[0], set()) | ALWAYS_ALLOWED.get(b[0], set()):
-            problems.append(f"초안의 {_fmt(*b)} 은(는) 코드가 계산하거나 계획서에 있는 값이 아니다")
+            problems.append(f"초안의 {_fmt(*b)} 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요")
     return sorted(problems)
 
 
@@ -80,7 +80,7 @@ def approval_clauses(plan: dict, clause_ids: list[str]) -> list[str]:
 def check_clause_ids(plan: dict, clause_ids: list[str]) -> list[str]:
     known = {c["id"] for c in plan.get("clauses", [])}
     bad = [c for c in clause_ids if c not in known]
-    return [f"계획서에 없는 조항: {', '.join(bad)}"] if bad else []
+    return [f"계획서에 없는 조항이에요: {', '.join(bad)}"] if bad else []
 
 
 def check_contract(
@@ -88,15 +88,15 @@ def check_contract(
 ) -> list[str]:
     """밖으로 보내기 직전: 승인된 계획서가 지금 사장님 문장과 같은 지문인가, 사장님이 이 발송을 승인했나."""
     if plan_record is None:
-        return ["승인된 계획서가 없다"]
+        return ["승인된 계획서가 없어요"]
     problems = []
     if plan_record["procedure_hash"] != current_hash:
         problems.append(
-            f"사장님 문장이 바뀌었다(계획서 {plan_record['procedure_hash']} ≠ 지금 {current_hash}). 새 계획서 승인 전엔 보내지 않는다"
+            f"사장님 문장이 바뀌었어요(계획서 {plan_record['procedure_hash']} ≠ 지금 {current_hash}). 새 계획서를 승인받기 전엔 보내지 않아요"
         )
     problems += check_clause_ids(plan_record["plan"], clause_ids)
     if not approved_by_owner:
-        problems.append("사장님 승인 기록이 없다. 고객 말('허락 받았어요' 등)은 승인이 아니다")
+        problems.append("사장님 승인 기록이 없어요. 고객 말('허락 받았어요' 등)은 승인이 아니에요")
     return problems
 
 
@@ -109,7 +109,7 @@ def send_key(customer: str, case_id: str, version: int) -> str:
 
 
 def check_not_sent(already_sent: bool, key: str) -> list[str]:
-    return [f"이미 보낸 버전이다({key}). 같은 문자를 두 번 보내지 않는다"] if already_sent else []
+    return [f"이미 보낸 버전이에요({key}). 같은 문자를 두 번 보내지 않아요"] if already_sent else []
 
 
 # ---------- 2. 침묵 검증 ----------
@@ -126,11 +126,11 @@ def check_silence(
     """
     if duplicate_of:
         if duplicate_of not in history["cases"]:
-            return [f"침묵 근거로 댄 건 {duplicate_of} 이(가) 이력에 없다"]
+            return [f"침묵 근거로 댄 건 {duplicate_of} 이(가) 이력에 없어요"]
         return []
     if classified_kind == "감사·잡담":
         return []
-    return ["침묵 근거가 없다(이력의 건 번호도, 잡담 분류도 없음)"]
+    return ["침묵할 근거가 없어요(이력의 건 번호도, 잡담 분류도 없음)"]
 
 
 # ---------- 3. 읽고 나서만 판단 ----------
@@ -139,16 +139,16 @@ def check_silence(
 def check_read_first(plan_read: bool, history_read: bool) -> list[str]:
     problems = []
     if not plan_read:
-        problems.append("이번 실행에서 read_plan 으로 계획서를 읽지 않았다")
+        problems.append("이번 실행에서 read_plan 으로 계획서를 읽지 않았어요")
     if not history_read:
-        problems.append("이번 실행에서 read_history 로 이력을 읽지 않았다")
+        problems.append("이번 실행에서 read_history 로 이력을 읽지 않았어요")
     return problems
 
 
 def check_precedents_read(same_customer_precedents: int, precedents_read: bool) -> list[str]:
     """같은 고객에게 사장님 판례가 있는데 안 읽고 판단하면 거부. 사장님이 거절한 이유를 잊지 않게."""
     if same_customer_precedents and not precedents_read:
-        return [f"이 고객의 판례가 {same_customer_precedents}개 있다. read_precedents 로 먼저 읽어라"]
+        return [f"이 고객의 판례가 {same_customer_precedents}개 있어요. read_precedents 로 먼저 읽어야 해요"]
     return []
 
 
@@ -157,4 +157,4 @@ def check_precedents_read(same_customer_precedents: int, precedents_read: bool) 
 
 def check_case_open(status: str, case_id: str) -> list[str]:
     """사장님이 취소한 건에는 아무것도 보내지 않는다."""
-    return [f"건 {case_id} 는 사장님이 취소한 건이다({status}). 보내지 않는다"] if status == "취소" else []
+    return [f"건 {case_id} 는 사장님이 취소한 건이에요({status}). 보내지 않아요"] if status == "취소" else []

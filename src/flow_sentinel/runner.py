@@ -204,7 +204,7 @@ class _Gate:
 
         # 1) 사장님이 이번 메시지에서 이미 거절·취소했으면 다시 묻지도 않는다 (거절되면 재시도 안 함)
         if s.owner_stopped:
-            return self._block([f"사장님이 이번 메시지에서 이미 {s.owner_stopped}했다. 다시 보내지 않는다"], text)
+            return self._block([f"사장님이 이번 메시지에서 이미 {s.owner_stopped}하셨어요. 다시 보내지 않아요"], text)
         # 2) 코드 가드레일: 걸리는 초안은 사장님께 보여주지도 않는다
         problems = s.send_problems(text, clause_ids, check_approval=False)
         if problems:
@@ -303,7 +303,7 @@ def handle_event(
     if s.decision is None:
         # 침묵도 물음도 기록이다. AI가 기록 없이 끝내면 코드가 '물음'으로 남겨 사장님 눈에 띄게 한다.
         s.decision = {"event_id": event.id, "customer": event.customer, "action": "물음",
-                      "reason": "[코드] AI가 판단을 기록하지 않고 끝났다. 사장님이 직접 봐야 한다",
+                      "reason": "[코드] AI가 판단을 기록하지 않고 끝났어요. 사장님이 직접 봐 주세요",
                       "clause_ids": [], "precedent_ids": [], "case_id": None}
         s.history.add_decision(s.decision)
     s.history.mark_processed(event.id)
