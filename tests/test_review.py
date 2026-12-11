@@ -48,7 +48,7 @@ def test_scripted_falls_back_to_interactive():
 
 def test_fake_owner_prompt_has_memo_questions_and_no_invention_rule():
     p = build_prompt(["3키로 밖은 퀵 착불"], PLAN_V1, CASES)
-    assert "3키로 밖은 퀵 착불" in p and "Q3. 사례 3?" in p and NO_MEMO_ANSWER in p
+    assert "1. 3키로 밖은 퀵 착불" in p and "Q3. 사례 3?" in p and NO_MEMO_ANSWER in p
 
 
 def test_example_answer_files_are_valid():
@@ -65,3 +65,14 @@ def test_example_answer_files_are_valid():
 def test_render_marks_owner_approval():
     out = render_plan({**PLAN_V1, "clauses": [{**PLAN_V1["clauses"][0], "owner_approval": True}]})
     assert "[사장님 승인]" in out
+
+
+def test_fake_owner_answer_without_memo_id_becomes_no_memo():
+    from flow_sentinel.fake_owner import OwnerAnswer, OwnerAnswers, finalize
+
+    r = OwnerAnswers(answers=[
+        OwnerAnswer(memo_ids=[2], answer="절반 돌려줘"),
+        OwnerAnswer(memo_ids=[], answer="지어낸 규칙"),
+        OwnerAnswer(memo_ids=[9], answer="없는 번호"),
+    ])
+    assert finalize(r, memo_count=3) == ["절반 돌려줘 (메모 2)", NO_MEMO_ANSWER, NO_MEMO_ANSWER]

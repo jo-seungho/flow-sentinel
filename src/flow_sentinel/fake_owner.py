@@ -17,7 +17,8 @@ import json
 
 from pydantic import BaseModel, Field
 
-DEFAULT_OWNER_MODEL = "claude-haiku-5-5"
+# 처음엔 haiku 로 했는데 메모에 있는 답을 "정해둔 게 없어"로 놓친 일이 있어(12/11 실행) 에이전트와 같은 모델을 쓴다.
+DEFAULT_OWNER_MODEL = "claude-sonnet-5-5"
 
 NO_MEMO_ANSWER = "그건 따로 정해둔 게 없어. 그런 경우는 나한테 먼저 물어봐."
 
@@ -25,9 +26,12 @@ OWNER_PROMPT = """너는 작은 가게 사장님 역할이다. 직원(AI)이 계
 아래 '사장님 메모'에 적힌 내용만 근거로, 질문마다 짧게(한두 문장) 사장님 말투로 답한다.
 
 규칙
-- 메모에서 그 질문에 해당하는 내용을 찾아 답한다. 질문과 상관없는 메모는 끌어오지 않는다.
-- 메모에 답이 없으면 지어내지 말고 정확히 이렇게 답한다: "{no_memo}"
-- 질문 순서대로, 질문 수만큼 답한다.
+- 질문마다 메모 번호를 하나씩 전부 훑어보고, 그 질문에 답이 되는 메모 번호를 memo_ids 에 적는다.
+  질문의 표현이 메모와 달라도(예: "12일째", "40% 지난 시점") 뜻이 같으면 해당한다.
+- 답은 그 메모 내용만으로 쓴다. 메모에 없는 숫자·조건을 덧붙이지 않는다.
+- 질문 하나에 여러 가지를 물으면, 메모에 있는 부분은 답하고 없는 부분만 "{no_memo}"라고 답한다.
+- 해당 메모가 하나도 없으면 memo_ids 를 비우고 정확히 이렇게 답한다: "{no_memo}"
+- 사장님이 직원에게 하는 반말로, 질문 순서대로, 질문 수만큼 답한다.
 
 사장님 메모:
 {memo}
@@ -39,14 +43,28 @@ OWNER_PROMPT = """너는 작은 가게 사장님 역할이다. 직원(AI)이 계
 {questions}"""
 
 
+class OwnerAnswer(BaseModel):
+    memo_ids: list[int] = Field(description="이 답의 근거가 된 메모 번호. 없으면 빈 목록")
+    answer: str = Field(description="사장님 답")
+
+
 class OwnerAnswers(BaseModel):
-    answers: list[str] = Field(description="질문 순서대로 사장님 답 한 줄씩")
+    answers: list[OwnerAnswer] = Field(description="질문 순서대로 하나씩")
+
+
+def finalize(result: OwnerAnswers, memo_count: int) -> list[str]:
+    """근거 메모가 없는(또는 없는 번호를 댄) 답은 코드가 '정해둔 게 없어'로 바꾼다. 지어낸 답 차단."""
+    out = []
+    for a in result.answers:
+        ids = [i for i in a.memo_ids if 1 <= i <= memo_count]
+        out.append(f"{a.answer} (메모 {', '.join(map(str, ids))})" if ids else NO_MEMO_ANSWER)
+    return out
 
 
 def build_prompt(memo: list[str], draft: dict, cases: list[dict]) -> str:
     return OWNER_PROMPT.format(
         no_memo=NO_MEMO_ANSWER,
-        memo="\n".join(f"- {m}" for m in memo),
+        memo="\n".join(f"{i}. {m}" for i, m in enumerate(memo, 1)),
         draft=json.dumps(draft, ensure_ascii=False),
         questions="\n".join(f"Q{i}. {c['question']}" for i, c in enumerate(cases, 1)),
     )
@@ -64,6 +82,6 @@ def make_owner_answer_fn(model_name: str = DEFAULT_OWNER_MODEL):
             build_prompt(memo, draft, cases),
             config={"run_name": "fake-owner", "tags": ["fake-owner"]},
         )
-        return list(result.answers)
+        return finalize(result, len(memo))
 
     return answer
