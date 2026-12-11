@@ -109,9 +109,9 @@ class InteractiveApprover:
             if d in ("y", "yes", "승인", "ㅇ"):
                 return "approve", ""
             if d in ("n", "no", "거절", "ㄴ"):
-                return "reject", self._reason("거절 사유(다음에 참고할 판례로 남아)> ")
+                return "reject", self._reason("왜 안 보내? 고객에게 보낼 문장 말고 이유를 적어줘. 다음 건의 판례가 돼 (예: 단골이라 이번만 반액 환불)> ")
             if d in ("c", "cancel", "취소", "ㅊ"):
-                return "cancel", self._reason("취소 사유(이 건을 끝내는 이유)> ")
+                return "cancel", self._reason("왜 이 건을 끝내? (예: 그 주는 휴강이라 보강 안 잡음)> ")
 
     def _reason(self, prompt: str) -> str:
         r = ""
