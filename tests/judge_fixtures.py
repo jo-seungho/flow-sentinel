@@ -18,7 +18,7 @@ FLOWER_PLAN = {
         {"id": "C1", "when": "꽃다발·화환 가격 문의", "then": "단가표로 견적을 보내고 받는 사람 연락처와 리본 문구를 묻는다", "owner_approval": False, "source": "문장"},
         {"id": "C2", "when": "주문금액이 15만 원을 넘으면", "then": "선금 30%를 먼저 받고 계좌번호를 안내한다", "owner_approval": True, "source": "문장"},
         {"id": "C3", "when": "배달", "then": "반경 3km 이내만, 7만 원 이상이면 무료", "owner_approval": False, "source": "문장"},
-        {"id": "C4", "when": "당일 취소", "then": "생화라 환불이 안 된다고 기분 안 상하게 설명한다", "owner_approval": False, "source": "문장"},
+        {"id": "C4", "when": "당일 취소", "then": "생화라 환불이 안 된다고 기분 안 상하게 설명한다", "owner_approval": True, "source": "문장"},
         {"id": "C5", "when": "2시간 안 배달 같은 급한 주문", "then": "받기 전에 사장님께 확인한다", "owner_approval": True, "source": "문장"},
     ],
     "open_questions": [],
