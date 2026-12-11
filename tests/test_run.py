@@ -89,11 +89,13 @@ def test_reject_stops_send_and_becomes_precedent_for_next_case(tmp_path):
     # 거절 → 안 나갔고, 다시 보내려던 건 사장님께 묻지도 않고 코드가 막았다
     assert len(boss.seen) == 2 and out["F4"].sent == 0
     assert len(out["F4"].blocked) == 1 and "이미 거절" in out["F4"].blocked[0]
+    blocked = [d for d in history(state, "flower")["decisions"] if d["action"] == "코드 거부"]
+    assert blocked[0]["draft"] == "그래도 환불은 어려워요."  # 막힌 초안 원문도 남는다
     # 사유가 판례로 남았다
     p = json.loads((state / "flower" / "precedents.json").read_text(encoding="utf-8"))
     assert p[0]["id"] == "P1" and p[0]["customer"] == "수진 님" and p[0]["decision"] == "거절"
     assert p[0]["reason"] == "단골이라 이번만 반액 환불해줘" and F4_DRAFT in p[0]["situation"]
-    assert any(d["action"] == "사장님 거절" and d["precedent_id"] == "P1" for d in history(state, "flower")["decisions"])
+    assert any(d["action"] == "사장님 거절" and d["precedent_ids"] == ["P1"] for d in history(state, "flower")["decisions"])
     # 다음 건 F5: 판례를 근거로 대며 물음
     assert out["F5"].action == "물음"
     assert history(state, "flower")["decisions"][-1]["precedent_ids"] == ["P1"]

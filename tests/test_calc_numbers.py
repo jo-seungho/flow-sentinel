@@ -51,3 +51,21 @@ def test_duplicate_ignores_wording_but_not_content():
     assert linking.find_duplicate(h, "민지", {**f, "summary": "다른 말"}) == "F1"
     assert linking.find_duplicate(h, "민지", {**f, "items": [{"name": "꽃다발", "qty": 5}]}) is None
     assert linking.find_duplicate(h, "수진", f) is None
+
+
+# ---------- 실제 실행에서 나온 오탐 (3단계) ----------
+
+
+def test_slash_dates_are_dates_not_ratios():
+    got = extract("12/15(화) 오후 3시에 배달해 드릴게요. 1/20 수요일, 1/3(토)도 돼요")
+    assert {n.value for n in got if n.kind == "date"} == {"12-15", "01-20", "01-03"}
+    assert not [n for n in got if n.kind == "fraction"]
+    fr = extract("1/3 지나기 전엔 2/3 환불, 진도 3/8")
+    assert {n.value for n in fr if n.kind == "fraction"} == {F(1, 3), F(2, 3), F(3, 8)}
+
+
+def test_sparse_requests_from_same_person_are_not_duplicates():
+    h = {"cases": {"A2": {"customer": "김하늘 어머님", "facts_history": [
+        {"kind": "새 요청", "items": [], "target_at": None, "person": "김하늘", "distance_km": None}]}}}
+    refund = {"kind": "새 요청", "items": [], "target_at": None, "person": "김하늘", "distance_km": None}
+    assert linking.find_duplicate(h, "김하늘 어머님", refund) is None

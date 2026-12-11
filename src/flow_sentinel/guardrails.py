@@ -23,6 +23,8 @@ from . import numbers
 
 # 초안에서 대조하는 숫자 종류. 퍼센트와 분수는 같은 '비율'로 본다.
 CHECKED_KINDS = ("won", "ratio", "count", "date")
+# 계산 없이도 늘 쓸 수 있는 값: "1개당 4만 5천 원" 의 1개
+ALWAYS_ALLOWED = {"count": {1}}
 
 
 def _bucket(n: numbers.Num) -> tuple[str, object] | None:
@@ -61,7 +63,7 @@ def check_draft_numbers(draft: str, allowed: dict[str, set]) -> list[str]:
     problems = []
     for n in numbers.extract(draft):
         b = _bucket(n)
-        if b and b[1] not in allowed.get(b[0], set()):
+        if b and b[1] not in allowed.get(b[0], set()) | ALWAYS_ALLOWED.get(b[0], set()):
             problems.append(f"초안의 {_fmt(*b)} 은(는) 코드가 계산하거나 계획서에 있는 값이 아니다")
     return sorted(problems)
 

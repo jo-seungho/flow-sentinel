@@ -204,11 +204,11 @@ class _Gate:
 
         # 1) 사장님이 이번 메시지에서 이미 거절·취소했으면 다시 묻지도 않는다 (거절되면 재시도 안 함)
         if s.owner_stopped:
-            return self._block([f"사장님이 이번 메시지에서 이미 {s.owner_stopped}했다. 다시 보내지 않는다"])
+            return self._block([f"사장님이 이번 메시지에서 이미 {s.owner_stopped}했다. 다시 보내지 않는다"], text)
         # 2) 코드 가드레일: 걸리는 초안은 사장님께 보여주지도 않는다
         problems = s.send_problems(text, clause_ids, check_approval=False)
         if problems:
-            return self._block(problems)
+            return self._block(problems, text)
 
         cid, case = s.current_case()  # type: ignore[misc]  # send_problems 가 건이 있는지 확인했다
         plan = s.plan_record()["plan"]  # type: ignore[index]
@@ -241,7 +241,7 @@ class _Gate:
                                situation=f"고객: {s.event.text} / 보내려던 초안: {text}", decision=word, reason=reason)
         if decision == "cancel":
             s.history.set_status(cid, "취소")
-        s.history.add_decision({**base, "action": f"사장님 {word}", "precedent_id": pid})
+        s.history.add_decision({**base, "action": f"사장님 {word}", "precedent_ids": [pid]})
         s.owner_stopped = word
         self.say(f"[사장님 {word} → 판례 {pid}로 기록" + (f", 건 {cid} 종료" if decision == "cancel" else "") + "]")
         if decision == "cancel":
@@ -250,10 +250,14 @@ class _Gate:
             msg = f"사장님 거절: {reason}. 이 초안은 보내지 않았고 판례 {pid} 로 남겼다. 고쳐서 다시 보내지도 말고 여기서 끝내라."
         return {"type": "reject", "message": msg}
 
-    def _block(self, problems: list[str]) -> dict:
+    def _block(self, problems: list[str], text: str) -> dict:
         msg = "코드 거부: " + "; ".join(problems)
         self.out.blocked.append(msg)
-        self.say(f"[{msg}]")
+        self.say(f"[{msg}]\n  막힌 초안: {text}")
+        # 막힌 초안도 기록한다. 왜 막혔는지 나중에 원문으로 확인할 수 있게.
+        s = self.s
+        s.history.add_decision({"event_id": s.event.id, "customer": s.event.customer, "action": "코드 거부",
+                                "case_id": (s.decision or {}).get("case_id"), "reason": msg, "draft": text})
         return {"type": "reject", "message": msg + ". 같은 내용을 다시 보내지 않는다."}
 
 

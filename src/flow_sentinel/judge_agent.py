@@ -85,8 +85,9 @@ CLASSIFY_PROMPT = """가게에 온 고객 메시지를 분류하고 사실만 �
 
 
 def make_classifier(model: BaseChatModel) -> Classifier:
-    """진짜 분류기. with_structured_output 은 Claude 답을 MessageFacts 모양으로 받게 해준다."""
-    llm = model.with_structured_output(MessageFacts)
+    """진짜 분류기. with_structured_output 은 Claude 답을 MessageFacts 모양으로 받게 해준다.
+    json_schema 방식: 최신 Claude 는 '도구 호출 강제' 방식의 구조화 출력을 지원하지 않는다는 경고가 떠서 바꿈."""
+    llm = model.with_structured_output(MessageFacts, method="json_schema")
 
     def classify(event: Event, item_names: list[str]) -> MessageFacts:
         prompt = CLASSIFY_PROMPT.format(received_at=event.received_at, items=", ".join(item_names) or "없음", text=event.text)
@@ -291,6 +292,7 @@ def make_tools(s: JudgeSession) -> list:
             else:
                 old = h["cases"][target]["facts"]
                 new = linking.merge_facts(old, s.facts) if s.facts["kind"] == "정정" else old
+                s.remember("count", *[i["qty"] for i in old.get("items", [])])  # "4개 → 2개" 처럼 옛 수량도 말할 수 있다
                 s.link = {"relation": s.facts["kind"], "case_id": target, "old_facts": old, "new_facts": new,
                           "changes": linking.diff_facts(old, new)}
                 if s.facts["kind"] == "정정":
