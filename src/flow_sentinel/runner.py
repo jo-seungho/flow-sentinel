@@ -105,13 +105,13 @@ class InteractiveApprover:
     def decide(self, req: SendRequest) -> tuple[str, str]:
         self.say(render_request(req))
         while True:
-            d = self.ask("사장님 답 [y/n/c] > ").strip().lower()
+            d = self.ask("어떻게 할까요? [y 승인 / n 거절 / c 취소] > ").strip().lower()
             if d in ("y", "yes", "승인", "ㅇ"):
                 return "approve", ""
             if d in ("n", "no", "거절", "ㄴ"):
-                return "reject", self._reason("왜 안 보내? 고객에게 보낼 문장 말고 이유를 적어줘. 다음 건의 판례가 돼 (예: 단골이라 이번만 반액 환불)> ")
+                return "reject", self._reason("보내지 않는 이유를 적어 주세요. 고객에게 보낼 문장이 아니라 이유예요. 다음 건의 판례가 돼요 (예: 단골이라 이번만 반액 환불)> ")
             if d in ("c", "cancel", "취소", "ㅊ"):
-                return "cancel", self._reason("왜 이 건을 끝내? (예: 그 주는 휴강이라 보강 안 잡음)> ")
+                return "cancel", self._reason("이 건을 끝내는 이유를 적어 주세요 (예: 그 주는 휴강이라 보강 안 잡음)> ")
 
     def _reason(self, prompt: str) -> str:
         r = ""
@@ -139,9 +139,9 @@ class ScriptedApprover:
         for eid, answers in self.approvals.items():
             for a in answers:
                 if a.get("decision") not in DECISIONS:
-                    raise SystemExit(f"answers 파일 {eid}: decision 은 approve / reject / cancel 중 하나여야 해")
+                    raise SystemExit(f"answers 파일 {eid}: decision 은 approve / reject / cancel 중 하나여야 해요")
                 if a["decision"] != "approve" and not a.get("message"):
-                    raise SystemExit(f"answers 파일 {eid}: 거절·취소엔 message(사유)가 필요해")
+                    raise SystemExit(f"answers 파일 {eid}: 거절·취소엔 message(사유)가 필요해요")
 
     @classmethod
     def from_file(cls, path: Path, **kw) -> ScriptedApprover:
@@ -150,12 +150,12 @@ class ScriptedApprover:
     def decide(self, req: SendRequest) -> tuple[str, str]:
         if req.event.id in self.ask_ids:
             if self.interactive is None:
-                raise SystemExit("--ask 는 터미널에서 직접 실행할 때만 쓸 수 있어.")
+                raise SystemExit("--ask 는 터미널에서 직접 실행할 때만 쓸 수 있어요.")
             return self.interactive.decide(req)
         queue = self.approvals.get(req.event.id, [])
         self.say(render_request(req))
         if not queue:
-            self.say("→ 보류: 답 파일에 이 발송에 대한 답이 없어 보내지 않음")
+            self.say("→ 보류: 답 파일에 이 발송에 대한 답이 없어서 보내지 않았어요")
             return "hold", "답 파일에 답이 없음"
         a = queue.pop(0)
         msg = a.get("message", "")
@@ -167,10 +167,10 @@ def make_approver(answers: Path | None, ask_ids: list[str], say: SAY = print) ->
     interactive = InteractiveApprover(say=say) if sys.stdin.isatty() else None
     if answers is None:
         if interactive is None:
-            raise SystemExit("터미널이 아니면 --answers 파일이 필요해.")
+            raise SystemExit("터미널이 아니면 --answers 파일이 필요해요.")
         return interactive
     if ask_ids and interactive is None:
-        raise SystemExit("--ask 는 터미널에서 직접 실행할 때만 쓸 수 있어.")
+        raise SystemExit("--ask 는 터미널에서 직접 실행할 때만 쓸 수 있어요.")
     return ScriptedApprover.from_file(answers, ask_ids=set(ask_ids), interactive=interactive, say=say)
 
 
@@ -335,7 +335,7 @@ def run_events(
     """이벤트를 순서대로 재생한다. 이미 처리한 건 건너뛰고(이어서 돌리기), until 까지만 돈다."""
     evs = load_events(owner) if events is None else events
     if until and until not in {e.id for e in evs}:
-        raise SystemExit(f"--until {until}: 그런 이벤트가 없어. 있는 것: {', '.join(e.id for e in evs)}")
+        raise SystemExit(f"--until {until}: 그런 이벤트가 없어요. 있는 것: {', '.join(e.id for e in evs)}")
     done = set(HistoryStore(state_dir, owner.id).processed())
     outcomes, skipped = [], []
     for ev in evs:

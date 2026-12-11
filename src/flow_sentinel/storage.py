@@ -66,7 +66,7 @@ def load_owner(data_dir: Path, owner_id: str) -> Owner:
     d = data_dir / "owners" / owner_id
     if not (d / "procedure.md").exists():
         known = ", ".join(list_owners(data_dir)) or "(없음)"
-        raise SystemExit(f"'{owner_id}' 사장님 데이터가 없어. 있는 것: {known}")
+        raise SystemExit(f"'{owner_id}' 사장님 데이터가 없어요. 있는 것: {known}")
     meta_path = d / "owner.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
     return Owner(id=owner_id, name=meta.get("name", owner_id), dir=d)

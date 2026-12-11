@@ -35,7 +35,7 @@ def find_root() -> Path:
 def make_model(name: str):
     """Claude 모델 객체. 키는 환경변수(ANTHROPIC_API_KEY)에서 langchain-anthropic 이 알아서 읽는다."""
     if not os.getenv("ANTHROPIC_API_KEY"):
-        raise SystemExit("ANTHROPIC_API_KEY 가 없어. 저장소 루트의 .env 에 넣어줘 (README 참고).")
+        raise SystemExit("ANTHROPIC_API_KEY 가 없어요. 저장소 루트의 .env 에 넣어 주세요 (README 참고).")
     from langchain_anthropic import ChatAnthropic
 
     # claude-sonnet-5-5 는 temperature 를 지정하면 오류가 나서 기본값으로 둔다 (spikes/hitl/NOTES.md).
@@ -59,13 +59,13 @@ def cmd_plan(args, root: Path) -> int:
     if args.answers:
         owner_model = os.getenv("FLOW_SENTINEL_OWNER_MODEL", DEFAULT_OWNER_MODEL)
         answer_fn = make_owner_answer_fn(owner_model)
-        print(f"사례 답: 가짜 사장님({owner_model})이 {args.answers} 의 메모를 보고 답함")
+        print(f"사례 답: 가짜 사장님({owner_model})이 {args.answers} 의 메모를 보고 답해요")
     result = run_plan(owner, store, model, make_reviewer(args.answers, answer_fn))
     print()
     if result.approved_version:
         print(f"완료: {result.approved_version}안 승인. 저장 위치 {store.dir}")
     else:
-        print("승인된 계획서 없이 끝났어.")
+        print("승인된 계획서 없이 끝났어요.")
     if result.rejected_versions:
         print("거절된 안: " + ", ".join(f"{v}안" for v in result.rejected_versions))
     print(f"LangSmith 에서 찾을 이름: plan:{owner.id} (thread {result.thread_id})")
@@ -80,25 +80,25 @@ def cmd_run(args, root: Path) -> int:
     owner = load_owner(data_dir, args.owner)
     st = plan_status(owner, PlanStore(state_dir, owner.id))
     if st["approved_version"] is None:
-        raise SystemExit(f"{owner.name}의 승인된 계획서가 없어. 먼저 `uv run flow-sentinel plan --owner {owner.id}` 를 돌려줘.")
+        raise SystemExit(f"{owner.name}의 승인된 계획서가 없어요. 먼저 `uv run flow-sentinel plan --owner {owner.id}` 를 실행해 주세요.")
     events = load_events(owner)
     ask = [x.strip() for a in (args.ask or []) for x in a.split(",") if x.strip()]
     unknown = sorted(set(ask) - {e.id for e in events})
     if unknown:
-        raise SystemExit(f"--ask {', '.join(unknown)}: 그런 이벤트가 없어. 있는 것: {', '.join(e.id for e in events)}")
+        raise SystemExit(f"--ask {', '.join(unknown)}: 그런 이벤트가 없어요. 있는 것: {', '.join(e.id for e in events)}")
     approver = make_approver(args.answers, ask)
     model = make_model(args.model)
     tracing = os.getenv("LANGSMITH_TRACING", "").lower() == "true" and os.getenv("LANGSMITH_API_KEY")
     print(f"[{owner.name}] 이벤트 재생 시작: {st['approved_version']}안 기준 "
           f"(모델 {args.model}, LangSmith trace {'켜짐' if tracing else '꺼짐'})")
     if st["stale"]:
-        print("주의: 사장님 문장이 바뀌어 계획서가 낡았어(stale). 처리·발송은 막히고 전부 '물음'이 돼.")
+        print("주의: 사장님 문장이 바뀌어 계획서가 낡았어요(stale). 처리·발송은 막히고 전부 '물음'이 돼요.")
 
     result = run_events(owner, state_dir, model, make_classifier(model), approver, until=args.until)
 
     print("\n━━ 정리")
     if result.skipped:
-        print(f"이미 처리해서 건너뜀: {', '.join(result.skipped)}  (처음부터 하려면 reset 후 plan 부터)")
+        print(f"이미 처리해서 건너뜀: {', '.join(result.skipped)}  (처음부터 하려면 reset 후 plan 부터 해 주세요)")
     for o in result.outcomes:
         extra = []
         if o.owner:
@@ -122,7 +122,7 @@ def cmd_status(args, root: Path) -> int:
         if s["approved_version"] is None:
             msg = "승인된 계획서 없음"
         elif s["stale"]:
-            msg = f"{s['approved_version']}안 승인됨, 그런데 사장님 문장이 바뀌었어(stale). plan 을 다시 돌려줘"
+            msg = f"{s['approved_version']}안 승인됨. 그런데 사장님 문장이 바뀌었어요(stale). plan 을 다시 실행해 주세요"
         else:
             msg = f"{s['approved_version']}안 승인됨, 최신"
         print(f"{owner.name}({oid}): {msg}")

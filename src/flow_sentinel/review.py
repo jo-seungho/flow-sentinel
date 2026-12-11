@@ -68,13 +68,13 @@ class InteractiveReviewer:
     def review_plan(self, plan: dict) -> tuple[str, str]:
         self.say("\n--- 제출된 계획서 ---\n" + render_plan(plan))
         while True:
-            d = self.ask("승인할까? [y=승인 / n=거절] > ").strip().lower()
+            d = self.ask("승인할까요? [y 승인 / n 거절] > ").strip().lower()
             if d in ("y", "yes", "승인", "ㅇ"):
                 return "approve", ""
             if d in ("n", "no", "거절", "ㄴ"):
                 reason = ""
                 while not reason.strip():
-                    reason = self.ask("거절 사유(무엇을 고칠지)> ")
+                    reason = self.ask("무엇을 고칠지 적어 주세요> ")
                 return "reject", reason.strip()
 
 
@@ -104,7 +104,7 @@ class ScriptedReviewer:
 
     def _need_fallback(self, what: str) -> InteractiveReviewer:
         if self.fallback is None:
-            raise SystemExit(f"--answers 파일에 {what}이(가) 없어. 파일에 더 적거나 터미널에서 직접 실행해줘.")
+            raise SystemExit(f"--answers 파일에 {what}이(가) 없어요. 파일에 더 적거나 터미널에서 직접 실행해 주세요.")
         return self.fallback
 
     def answer_cases(self, draft: dict, cases: list[dict]) -> list[str]:
@@ -125,7 +125,7 @@ class ScriptedReviewer:
         self.say("\n--- 제출된 계획서 ---\n" + render_plan(plan))
         decision = r.get("decision")
         if decision not in ("approve", "reject"):
-            raise SystemExit(f"--answers 의 decision 은 approve 나 reject 여야 해: {decision}")
+            raise SystemExit(f"--answers 의 decision 은 approve 나 reject 여야 해요: {decision}")
         self.say(f"→ {'승인' if decision == 'approve' else '거절: ' + r.get('message', '')}  (파일 답)")
         return decision, r.get("message", "")
 
@@ -136,6 +136,6 @@ def make_reviewer(
     interactive = InteractiveReviewer(say=say) if sys.stdin.isatty() else None
     if answers is None:
         if interactive is None:
-            raise SystemExit("터미널이 아니면 --answers 파일이 필요해.")
+            raise SystemExit("터미널이 아니면 --answers 파일이 필요해요.")
         return interactive
     return ScriptedReviewer.from_file(answers, answer_fn, interactive, say)
