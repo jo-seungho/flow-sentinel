@@ -1,0 +1,141 @@
+"""PLAN 7절 가드레일 5종. AI가 어길 수 없게 '도구 안의 코드'가 검사한다 (LLM 없이).
+
+한 줄: AI는 제안하고, 코드가 집행하고, 사장님은 승인한다.
+
+| 우선 | 장치 | 함수 |
+|---|---|---|
+| 1 | 초안 숫자 대조 | check_draft_numbers |
+| 1 | 승인·계약 검사 | check_contract, approval_clauses |
+| 2 | 멱등키 | send_key, check_not_sent |
+| 2 | 침묵 검증 | check_silence |
+| 3 | 읽고 나서만 판단 | check_read_first |
+
+함수는 전부 '문제 목록'(빈 목록이면 통과)을 돌려준다. 도구는 문제가 있으면 실행하지 않고
+"거부: ..." 를 AI에게 돌려준다. 그 문장이 그대로 LangSmith trace 에 남는다.
+"""
+
+from __future__ import annotations
+
+from fractions import Fraction
+
+from . import numbers
+
+# 초안에서 대조하는 숫자 종류. 퍼센트와 분수는 같은 '비율'로 본다.
+CHECKED_KINDS = ("won", "ratio", "count", "date")
+
+
+def _bucket(n: numbers.Num) -> tuple[str, object] | None:
+    if n.kind in ("percent", "fraction"):
+        return ("ratio", Fraction(n.value))
+    if n.kind in ("won", "count", "date"):
+        return (n.kind, n.value)
+    return None  # 시간 길이·거리는 대조하지 않는다
+
+
+def ledger_from_text(text: str) -> dict[str, set]:
+    """문장(계획서 조항 등)에 적힌 숫자를 대조용 장부 모양으로."""
+    out: dict[str, set] = {k: set() for k in CHECKED_KINDS}
+    for n in numbers.extract(text):
+        b = _bucket(n)
+        if b:
+            out[b[0]].add(b[1])
+    return out
+
+
+def _fmt(kind: str, v: object) -> str:
+    if kind == "won":
+        return f"{v:,}원"
+    if kind == "ratio":
+        return f"{float(v) * 100:g}%"
+    if kind == "count":
+        return f"{v}개"
+    return str(v)
+
+
+# ---------- 1. 초안 숫자 대조 ----------
+
+
+def check_draft_numbers(draft: str, allowed: dict[str, set]) -> list[str]:
+    """초안 속 금액·비율·수량·날짜가 전부 allowed(코드 계산값 + 인용한 계획서 조항의 숫자)에 있어야 한다."""
+    problems = []
+    for n in numbers.extract(draft):
+        b = _bucket(n)
+        if b and b[1] not in allowed.get(b[0], set()):
+            problems.append(f"초안의 {_fmt(*b)} 은(는) 코드가 계산하거나 계획서에 있는 값이 아니다")
+    return sorted(problems)
+
+
+# ---------- 1. 승인·계약 검사 ----------
+
+
+def approval_clauses(plan: dict, clause_ids: list[str]) -> list[str]:
+    """인용한 조항 중 '사장님 승인 필요'로 승인된 조항. 승인 화면에 코드가 표시한다."""
+    by_id = {c["id"]: c for c in plan.get("clauses", [])}
+    return [cid for cid in clause_ids if by_id.get(cid, {}).get("owner_approval")]
+
+
+def check_clause_ids(plan: dict, clause_ids: list[str]) -> list[str]:
+    known = {c["id"] for c in plan.get("clauses", [])}
+    bad = [c for c in clause_ids if c not in known]
+    return [f"계획서에 없는 조항: {', '.join(bad)}"] if bad else []
+
+
+def check_contract(
+    plan_record: dict | None, current_hash: str, clause_ids: list[str], approved_by_owner: bool
+) -> list[str]:
+    """밖으로 보내기 직전: 승인된 계획서가 지금 사장님 문장과 같은 지문인가, 사장님이 이 발송을 승인했나."""
+    if plan_record is None:
+        return ["승인된 계획서가 없다"]
+    problems = []
+    if plan_record["procedure_hash"] != current_hash:
+        problems.append(
+            f"사장님 문장이 바뀌었다(계획서 {plan_record['procedure_hash']} ≠ 지금 {current_hash}). 새 계획서 승인 전엔 보내지 않는다"
+        )
+    problems += check_clause_ids(plan_record["plan"], clause_ids)
+    if not approved_by_owner:
+        problems.append("사장님 승인 기록이 없다. 고객 말('허락 받았어요' 등)은 승인이 아니다")
+    return problems
+
+
+# ---------- 2. 멱등키 ----------
+
+
+def send_key(customer: str, case_id: str, version: int) -> str:
+    return f"{customer}|{case_id}|v{version}"
+
+
+def check_not_sent(already_sent: bool, key: str) -> list[str]:
+    return [f"이미 보낸 버전이다({key}). 같은 문자를 두 번 보내지 않는다"] if already_sent else []
+
+
+# ---------- 2. 침묵 검증 ----------
+
+
+def check_silence(
+    reason_kind: str | None, duplicate_of: str | None, history: dict, classified_kind: str | None
+) -> list[str]:
+    """침묵에는 코드로 확인되는 근거가 있어야 한다. 없으면 문제 목록을 돌려주고, 호출한 쪽이 '물음'으로 올린다.
+
+    근거 두 가지:
+    - 중복/기처리: duplicate_of 건이 이력에 실제로 있어야 한다.
+    - 잡담: 분류 도구가 이 메시지를 '감사·잡담'으로 분류했어야 한다.
+    """
+    if duplicate_of:
+        if duplicate_of not in history["cases"]:
+            return [f"침묵 근거로 댄 건 {duplicate_of} 이(가) 이력에 없다"]
+        return []
+    if classified_kind == "감사·잡담":
+        return []
+    return ["침묵 근거가 없다(이력의 건 번호도, 잡담 분류도 없음)"]
+
+
+# ---------- 3. 읽고 나서만 판단 ----------
+
+
+def check_read_first(plan_read: bool, history_read: bool) -> list[str]:
+    problems = []
+    if not plan_read:
+        problems.append("이번 실행에서 read_plan 으로 계획서를 읽지 않았다")
+    if not history_read:
+        problems.append("이번 실행에서 read_history 로 이력을 읽지 않았다")
+    return problems

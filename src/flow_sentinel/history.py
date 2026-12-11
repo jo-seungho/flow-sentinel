@@ -1,0 +1,116 @@
+"""이력과 판례 (LLM 없이 도는 순수 코드).
+
+    state/<가게>/history.json     건(case), 판단 기록, 보낸 메시지의 멱등키
+    state/<가게>/precedents.json  판례: 사장님이 거절·취소하며 남긴 사유 (사람이 판정한 것만)
+
+'건'은 고객 한 명의 일 하나다(주문 하나, 보강 하나). 정정이 오면 같은 건의 버전이 올라간다.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class _JsonFile:
+    def __init__(self, path: Path, empty: Any):
+        self.path = path
+        self.empty = empty
+
+    def load(self) -> Any:
+        if not self.path.exists():
+            return json.loads(json.dumps(self.empty))
+        return json.loads(self.path.read_text(encoding="utf-8"))
+
+    def save(self, data: Any) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+class HistoryStore:
+    def __init__(self, state_dir: Path, owner_id: str):
+        self.file = _JsonFile(state_dir / owner_id / "history.json", {"cases": {}, "decisions": [], "sent": []})
+
+    def load(self) -> dict[str, Any]:
+        return self.file.load()
+
+    # --- 건 ---
+    def open_case(self, case_id: str, customer: str, facts: dict, event_id: str) -> None:
+        h = self.load()
+        if case_id in h["cases"]:
+            raise ValueError(f"건 {case_id} 가 이미 있다")
+        h["cases"][case_id] = {
+            "customer": customer,
+            "version": 1,
+            "status": "열림",
+            "facts": facts,
+            "facts_history": [facts],
+            "events": [event_id],
+        }
+        self.file.save(h)
+
+    def revise_case(self, case_id: str, facts: dict, event_id: str) -> int:
+        """정정: 사실을 바꾸고 버전을 올린다. 새 버전 번호를 돌려준다."""
+        h = self.load()
+        c = h["cases"][case_id]
+        c["version"] += 1
+        c["facts"] = facts
+        c["facts_history"].append(facts)
+        c["events"].append(event_id)
+        self.file.save(h)
+        return c["version"]
+
+    def set_status(self, case_id: str, status: str) -> None:
+        h = self.load()
+        h["cases"][case_id]["status"] = status
+        self.file.save(h)
+
+    def case(self, case_id: str) -> dict | None:
+        return self.load()["cases"].get(case_id)
+
+    # --- 판단 기록 ---
+    def add_decision(self, record: dict) -> None:
+        h = self.load()
+        h["decisions"].append({**record, "at": _now()})
+        self.file.save(h)
+
+    # --- 보낸 메시지 (멱등키) ---
+    def was_sent(self, key: str) -> bool:
+        return key in self.load()["sent"]
+
+    def mark_sent(self, key: str) -> None:
+        h = self.load()
+        h["sent"].append(key)
+        self.file.save(h)
+
+
+class PrecedentStore:
+    def __init__(self, state_dir: Path, owner_id: str):
+        self.file = _JsonFile(state_dir / owner_id / "precedents.json", [])
+
+    def all(self) -> list[dict]:
+        return self.file.load()
+
+    def add(self, *, customer: str, case_id: str, situation: str, decision: str, reason: str) -> str:
+        """사장님 판정 하나를 판례로 남긴다 (PR3 의 거절·취소 처리에서 부른다)."""
+        items = self.all()
+        pid = f"P{len(items) + 1}"
+        items.append(
+            {"id": pid, "customer": customer, "case_id": case_id, "situation": situation,
+             "decision": decision, "reason": reason, "at": _now()}
+        )
+        self.file.save(items)
+        return pid
+
+    def related(self, customer: str | None = None) -> list[dict]:
+        """같은 고객 판례를 먼저, 나머지를 뒤에. 고르는 건 AI가, 근거로 대는 건 기록에 남는다."""
+        items = self.all()
+        if customer is None:
+            return items
+        return [p for p in items if p["customer"] == customer] + [p for p in items if p["customer"] != customer]

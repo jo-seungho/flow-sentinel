@@ -41,3 +41,35 @@ class Case(BaseModel):
 
     question: str = Field(description="사장님께 보여줄 구체적인 상황 질문. 숫자·시간을 넣어 짧게.")
     why: str = Field(description="사장님 문장만으로는 왜 답이 안 나오는지 한 줄.")
+
+
+# ---------- PR2: 이벤트 판단용 ----------
+
+MessageKind = Literal["새 요청", "정정", "취소", "감사·잡담", "기타"]
+Action = Literal["처리", "침묵", "물음", "승인 요청"]
+
+
+class Item(BaseModel):
+    name: str = Field(description="품목·과목 이름. 가게 품목 목록에 있는 이름으로 맞춘다.")
+    qty: int = Field(description="수량")
+
+
+class MessageFacts(BaseModel):
+    """고객 메시지 한 통에서 뽑은 사실. 분류 도구가 Claude 구조화 출력으로 채운다.
+
+    업종을 모르는 일반 모양이다. 꽃집이면 items 에 꽃다발, 학원이면 person 에 학생 이름이 들어간다.
+    """
+
+    kind: MessageKind = Field(
+        description="새 요청(문의·주문·상담·보강·환불 요청 등 새 일), 정정(앞서 보낸 요청을 바꿈), "
+        "취소(앞선 요청을 없던 일로), 감사·잡담(할 일 없음), 기타(어디에도 안 맞음)"
+    )
+    summary: str = Field(description="무슨 메시지인지 한 줄")
+    items: list[Item] = Field(default_factory=list, description="메시지에 나온 품목과 수량. 없으면 빈 목록")
+    target_at: str | None = Field(
+        default=None,
+        description="고객이 원하는 날짜·시각 (ISO 형식, 예: 2026-12-15T15:00). 받은 시각 기준으로 '내일' 등을 날짜로 바꾼다. 없으면 null",
+    )
+    person: str | None = Field(default=None, description="대상 사람(학생 이름 등). 없으면 null")
+    distance_km: float | None = Field(default=None, description="배달 거리 km. 없으면 null")
+    notes: str = Field(default="", description="위 칸에 안 들어가는 중요한 말(사유, 예외 상황 등)")

@@ -1,0 +1,53 @@
+"""숫자 뽑기·계산 (순수 코드)."""
+
+from datetime import datetime
+from fractions import Fraction as F
+
+from flow_sentinel import calc, linking
+from flow_sentinel.numbers import extract, of_kind, ratios
+
+
+def test_extract_korean_numbers():
+    assert of_kind("주문금액 15만원 넘어가면 선금 30프로", "won") == {150000}
+    assert ratios("주문금액 15만원 넘어가면 선금 30프로") == {F(3, 10)}
+    assert of_kind("선금 5만 4천 원, 합계 180,000원", "won") == {54000, 180000}
+    assert ratios("3분의1 지나기전엔 3분의2 돌려주고 반 지나면 환불없다") == {F(1, 3), F(2, 3), F(1, 2)}
+    assert ratios("반경 3키로") == set()  # '반경'의 반은 절반이 아니다
+    assert of_kind("꽃바구니 2개 12월 15일", "date") == {"12-15"}
+    assert of_kind("받는 분 010-1234-5678", "won") == set()
+
+
+def test_deposit_is_strictly_over_threshold():
+    table = [{"name": "A", "unit_price": 50000, "stock": 9}]
+    args = dict(distance_km=None, radius_km=3, free_over=70000, deposit_over=150000, deposit_rate=F(3, 10))
+    assert calc.quote([{"name": "A", "qty": 3}], table, **args).deposit == 0  # 15만 원 딱이면 없음
+    assert calc.quote([{"name": "A", "qty": 4}], table, **args).deposit == 60000
+
+
+def test_delivery_rules_and_unknown_item():
+    table = [{"name": "A", "unit_price": 30000, "stock": 1}]
+    q = calc.quote([{"name": "A", "qty": 2}, {"name": "B", "qty": 1}], table, distance_km=5, radius_km=3,
+                   free_over=70000, deposit_over=None, deposit_rate=None)
+    assert q.delivery == "반경 밖" and len(q.problems) == 2  # 재고 부족 + 없는 품목
+
+
+def test_refund_brackets():
+    b = [calc.Bracket(F(0), F(1, 3), F(2, 3)), calc.Bracket(F(1, 3), F(1, 2), F(1, 2)), calc.Bracket(F(1, 2), F(1), F(0))]
+    assert calc.refund(320000, 2, 8, b).amount == 213333
+    assert calc.refund(320000, 3, 8, b).amount == 160000
+    assert calc.refund(320000, 8, 8, b).amount == 0
+
+
+def test_time_gap_boundary_and_next_class():
+    t = calc.next_weekday_time(datetime.fromisoformat("2026-12-15T11:00:00+09:00"), "수", "17:00")
+    assert t.isoformat() == "2026-12-16T17:00:00+09:00"
+    assert calc.time_gap(datetime.fromisoformat("2026-12-15T11:00:00+09:00"), t, 24).hours == 30
+    assert calc.time_gap(datetime.fromisoformat("2026-12-15T17:00:00+09:00"), t, 24).meets  # 딱 24시간은 된다
+
+
+def test_duplicate_ignores_wording_but_not_content():
+    f = {"kind": "새 요청", "summary": "a", "items": [{"name": "꽃다발", "qty": 4}], "target_at": "2026-12-15T15:00"}
+    h = {"cases": {"F1": {"customer": "민지", "status": "열림", "facts_history": [f]}}}
+    assert linking.find_duplicate(h, "민지", {**f, "summary": "다른 말"}) == "F1"
+    assert linking.find_duplicate(h, "민지", {**f, "items": [{"name": "꽃다발", "qty": 5}]}) is None
+    assert linking.find_duplicate(h, "수진", f) is None

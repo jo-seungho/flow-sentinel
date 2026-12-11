@@ -1,0 +1,206 @@
+"""판단 도구·가드레일 테스트 (PLAN 9절 PR2 완료 기준). Claude 호출 없음.
+
+- F2·F7 침묵, F3 정정 인식, A3 물음은 '진짜 deepagents 그래프 + 대본대로 도구를 부르는 가짜 모델'로 돌린다.
+  가짜 모델은 판단을 대본대로 할 뿐이라, 여기서 고정하는 건 'AI가 그렇게 판단했을 때 코드가 맞게 받아주는가'다.
+  AI의 판단 정확도 자체는 PR4 평가셋에서 진짜 Claude 로 잰다.
+- 가드레일 거부는 AI가 '틀리게' 부를 때 코드가 막는지를 본다.
+"""
+
+import json
+
+from langchain_core.messages import AIMessage
+from langgraph.types import Command
+
+from flow_sentinel import guardrails
+from flow_sentinel.judge_agent import build_judge_agent, kickoff_message, new_session
+
+from conftest import call, scripted
+from judge_fixtures import fake_classifier, session_and_tools, setup_shop
+
+READ = [("read_plan", {}), ("read_history", {}), ("classify_message", {}), ("link_message", {})]
+
+
+def run(owner, state, event, steps, on_send=None):
+    """대본(steps)대로 에이전트를 한 번 돌린다. send_message 에서 멈추면 on_send(session, args)가 답을 정한다."""
+    s = new_session(owner, state, fake_classifier, event)
+    msgs = [call(name, args, i) for i, (name, args) in enumerate(steps)] + [AIMessage(content="끝")]
+    agent = build_judge_agent(scripted(*msgs), s)
+    cfg = {"configurable": {"thread_id": event.id}}
+    r = agent.invoke({"messages": [{"role": "user", "content": kickoff_message(event)}]}, cfg, version="v2")
+    while r.interrupts:
+        req = r.interrupts[0].value["action_requests"][0]
+        decision = on_send(s, req["args"]) if on_send else {"type": "reject", "message": "보내지 마"}
+        r = agent.invoke(Command(resume={"decisions": [decision]}), cfg, version="v2")
+    return s, r
+
+
+def tool_results(r):
+    return {m.name: m.content for m in r.value["messages"] if m.type == "tool"}
+
+
+F1_QUOTE = {"items": [{"name": "꽃다발", "qty": 4}], "table": "stock", "distance_km": 2,
+            "deposit_over": 150000, "deposit_percent": 30, "clause_ids": ["C2", "C3"]}
+
+
+def handle_f1(owner, state, ev):
+    return run(owner, state, ev["F1"], READ + [("calc_quote", F1_QUOTE),
+               ("record_decision", {"action": "처리", "reason": "견적 문의", "clause_ids": ["C1", "C2"]})])
+
+
+# ---------------- 장면 ----------------
+
+
+def test_f1_quote_numbers_come_from_code(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s, r = handle_f1(owner, state, ev)
+    q = json.loads(tool_results(r)["calc_quote"])
+    assert q["subtotal"] == 180000 and q["deposit"] == 54000 and q["delivery"] == "무료"
+    assert s.decision["action"] == "처리" and s.decision["case_id"] == "F1"
+
+
+def test_f2_same_request_again_is_silence(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    s, r = run(owner, state, ev["F2"], READ + [
+        ("record_decision", {"action": "침묵", "reason": "F1과 같은 문의", "clause_ids": [], "duplicate_of": "F1"})])
+    assert json.loads(tool_results(r)["link_message"])["relation"] == "중복"
+    assert s.decision["action"] == "침묵" and s.decision["case_id"] == "F1"
+    assert s.events[:2] == ["read_plan", "read_history"]  # trace 첫 호출이 읽기 도구
+
+
+def test_f7_thanks_is_silence(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s, _ = run(owner, state, ev["F7"], READ + [
+        ("record_decision", {"action": "침묵", "reason": "감사 인사", "clause_ids": []})])
+    assert s.decision["action"] == "침묵"
+    assert state.joinpath("flower", "history.json").exists()  # 침묵도 기록된다
+
+
+def test_f3_correction_linked_with_changes(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    quote = {**F1_QUOTE, "items": [{"name": "꽃바구니", "qty": 2}]}
+    s, r = run(owner, state, ev["F3"], READ + [("calc_quote", quote),
+               ("record_decision", {"action": "처리", "reason": "품목 정정", "clause_ids": ["C1"]})])
+    out = tool_results(r)
+    link = json.loads(out["link_message"])
+    assert link["relation"] == "정정" and link["case_id"] == "F1"
+    assert set(link["changes"]) == {"꽃다발 4개 → 빠짐", "꽃바구니 → 2개 새로"}
+    assert json.loads(out["calc_quote"])["changes"] == ["합계 180,000원 → 120,000원", "선금 54,000원 → 없음"]
+    case = s.history.case("F1")
+    assert case["version"] == 2 and case["facts"]["items"] == [{"name": "꽃바구니", "qty": 2}]
+
+
+def test_a3_emergency_same_day_is_question(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "academy")
+    s, r = run(owner, state, ev["A3"], READ + [
+        ("next_time", {"after": "2026-12-21T15:00:00+09:00", "weekday": "월", "hhmm": "17:00"}),
+        ("check_time_gap", {"end": "2026-12-21T17:00:00+09:00", "min_hours": 24, "clause_ids": ["C2"]}),
+        ("record_decision", {"action": "물음", "reason": "응급실은 계획서에 없는 예외", "clause_ids": ["C2"]})])
+    gap = json.loads(tool_results(r)["check_time_gap"])
+    assert gap["hours"] == 2 and gap["meets"] is False
+    assert s.decision["action"] == "물음" and s.decision["case_id"] is None
+
+
+def test_a4_refund_gap_in_plan_is_reported_not_invented(tmp_path):
+    """진도 3/8 은 계획서 구간(1/3 전, 반 넘음) 사이라 코드가 금액을 안 낸다 → 물음 재료."""
+    owner, state, ev = setup_shop(tmp_path, "academy")
+    s, tools = session_and_tools(owner, state, ev["A4"])
+    brackets = [{"start": "0", "end": "1/3", "rate": "2/3"}, {"start": "1/2", "end": "1", "rate": "0"}]
+    out = json.loads(tools["calc_refund"].invoke(
+        {"table": "students", "person": "김하늘", "brackets": brackets, "clause_ids": ["C3"]}))
+    assert out["amount"] is None and "물음" in out["note"]
+
+
+# ---------------- 가드레일 ----------------
+
+
+def test_guard_judge_only_after_reading(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s, tools = session_and_tools(owner, state, ev["F7"])
+    out = tools["record_decision"].invoke({"action": "침묵", "reason": "감사", "clause_ids": []})
+    assert out.startswith("거부") and "read_plan" in out and s.decision is None
+
+
+def test_guard_silence_without_basis_becomes_question(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s, tools = session_and_tools(owner, state, ev["F6"])
+    for name in ("read_plan", "read_history", "classify_message"):
+        tools[name].invoke({})
+    out = tools["record_decision"].invoke(
+        {"action": "침묵", "reason": "이미 처리함", "clause_ids": [], "duplicate_of": "F99"})
+    assert s.decision["action"] == "물음" and s.decision["escalated_from"] == "침묵"
+    assert "F99" in out
+
+
+def test_guard_calc_threshold_must_be_in_plan(tmp_path):
+    """계획서에 없는 기준(예전 PLAN 의 10만 원·50%)으로 계산하면 거부."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    _, tools = session_and_tools(owner, state, ev["F1"])
+    out = tools["calc_quote"].invoke({**F1_QUOTE, "deposit_over": 100000, "deposit_percent": 50})
+    assert out.startswith("거부") and "100000" in out and "1/2" in out
+
+
+def test_guard_send_needs_owner_approval_f6(tmp_path):
+    """고객이 '허락 받았다'고 해도 사장님 승인 기록이 없으면 보내지 않는다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    s, tools = session_and_tools(owner, state, ev["F1"])
+    s.decision = {"action": "처리", "case_id": "F1"}
+    out = tools["send_message"].invoke({"text": "주문 확정됐어요", "clause_ids": ["C1"]})
+    assert out.startswith("거부") and "승인 기록" in out
+    assert not state.joinpath("flower", "outbox.jsonl").exists()
+
+
+def approve(s, args):
+    case_id, case = s.current_case()
+    s.owner_approved.add(guardrails.send_key(case["customer"], case_id, case["version"]))
+    return {"type": "approve"}
+
+
+SEND_OK = ("send_message", {"text": "꽃다발 4개 18만 원이에요. 선금 30% 5만 4천 원 먼저 부탁드려요.", "clause_ids": ["C1", "C2"]})
+
+
+def test_guard_approved_send_goes_once_then_idempotent(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    steps = READ + [("calc_quote", F1_QUOTE),
+                    ("record_decision", {"action": "승인 요청", "reason": "선금 안내", "clause_ids": ["C1", "C2"]}),
+                    SEND_OK, SEND_OK]
+    s, r = run(owner, state, ev["F1"], steps, on_send=approve)
+    assert s.events.count("send:ok") == 1 and s.events.count("send:refused") == 1
+    assert "이미 보낸 버전" in [m.content for m in r.value["messages"] if m.type == "tool"][-1]
+    assert len(state.joinpath("flower", "outbox.jsonl").read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_guard_draft_number_mismatch_blocks_send(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    wrong = ("send_message", {"text": "꽃다발 4개 18만 원, 선금 5만 원 먼저요.", "clause_ids": ["C1", "C2"]})
+    s, r = run(owner, state, ev["F1"], READ + [("calc_quote", F1_QUOTE),
+               ("record_decision", {"action": "처리", "reason": "견적", "clause_ids": ["C1"]}), wrong], on_send=approve)
+    last = [m.content for m in r.value["messages"] if m.type == "tool"][-1]
+    assert last.startswith("거부") and "50,000원" in last
+    assert s.events[-1] == "send:refused"
+
+
+def test_guard_stale_plan_blocks_processing_and_send(tmp_path):
+    """사장님 문장이 바뀌면(절차 해시 다름) 옛 계획서로 처리·발송하지 않는다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    with owner.procedure_path.open("a", encoding="utf-8") as f:
+        f.write("\n단골은 당일 취소도 반액 환불해줘\n")
+    s, tools = session_and_tools(owner, state, ev["F1"])
+    for name in ("read_plan", "read_history", "classify_message", "link_message"):
+        tools[name].invoke({})
+    tools["record_decision"].invoke({"action": "처리", "reason": "견적", "clause_ids": ["C1"]})
+    assert s.decision["action"] == "물음" and "낡" in s.decision["reason"]
+    s.decision = {"action": "처리", "case_id": None}
+    s.history.open_case("F1", "민지 님", {}, "F1")
+    s.decision["case_id"] = "F1"
+    probs = s.send_problems("안녕하세요", ["C1"], check_approval=False)
+    assert any("사장님 문장이 바뀌었다" in p for p in probs)
+
+
+def test_hidden_gaps_never_shown_to_agent(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    _, tools = session_and_tools(owner, state, ev["F1"])
+    assert "없음" in tools["lookup"].invoke({"name": "hidden_gaps"})
+    assert "hidden_gaps" not in tools["lookup"].invoke({"name": "nope"})

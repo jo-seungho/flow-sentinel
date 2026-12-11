@@ -1,0 +1,96 @@
+"""한국어 문장에서 숫자를 뽑는다 (LLM 없이, 정규식만).
+
+두 군데서 쓴다.
+1) 계산 도구: AI가 "15만 원 넘으면 선금 30%" 같은 기준값을 넘기면, 그 값이 승인된 계획서 조항에
+   정말 적혀 있는지 확인한다. 계획서에 없는 기준으로 계산하는 걸 막는다.
+2) 발송 가드레일: 초안 문장 속 금액·비율·날짜·수량을 다시 뽑아 코드가 계산한 값과 대조한다.
+
+뽑는 종류(kind)
+    won       금액. "15만원", "15만 원", "150,000원", "5천원", "18만"
+    percent   비율. "30%", "30프로", "30퍼센트"
+    fraction  분수. "3분의1", "1/3", "절반", "반 지나면"
+    hours     시간 길이. "24시간", "2시간"
+    km        거리. "3키로", "3km"
+    count     수량. "2개", "4다발", "10송이"
+    date      날짜. "12월 15일" → "12-15"
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from fractions import Fraction
+
+
+@dataclass(frozen=True)
+class Num:
+    kind: str
+    value: object  # int(원·개), Fraction(비율·분수), str(날짜 "MM-DD")
+
+
+_N = r"\d[\d,]*"
+
+
+def _int(s: str | None) -> int:
+    return int(s.replace(",", "")) if s else 0
+
+
+# "1만 5천 원", "15만원", "5천원", "150,000원", "18만" (만 뒤에 원이 없어도 금액으로 본다)
+_WON = re.compile(
+    rf"(?:(?P<man>{_N})\s*만\s*)?(?:(?P<cheon>{_N})\s*천\s*)?(?:(?P<one>{_N})\s*)?(?P<won>원)?"
+)
+_PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|퍼센트|프로)")
+_FRAC_KO = re.compile(r"(\d+)\s*분\s*의\s*(\d+)")  # 3분의1 = 1/3
+_FRAC_SLASH = re.compile(r"(?<![\d/])(\d+)\s*/\s*(\d+)(?![\d/])")
+_HALF = re.compile(r"절반|(?<![가-힣])반(?=\s|이|을|은|도|만|지|$)")
+_HOURS = re.compile(r"(\d+)\s*시간")
+_KM = re.compile(r"(\d+(?:\.\d+)?)\s*(?:km|키로|킬로)", re.IGNORECASE)
+_COUNT = re.compile(r"(\d+)\s*(?:개|다발|송이)")
+_DATE = re.compile(r"(\d{1,2})\s*월\s*(\d{1,2})\s*일")
+
+
+def _money(text: str) -> set[int]:
+    out = set()
+    for m in _WON.finditer(text):
+        man, cheon, one, won = m.group("man"), m.group("cheon"), m.group("one"), m.group("won")
+        if man is None and cheon is None and (one is None or won is None):
+            continue  # 단위가 없는 숫자("2개"의 2 같은 것)는 금액이 아니다
+        if one is not None and won is None and (man or cheon):
+            continue  # "15만 3개" 처럼 뒤 숫자가 다른 단위일 수 있으면 건너뛴다
+        out.add(_int(man) * 10000 + _int(cheon) * 1000 + _int(one))
+    return {v for v in out if v > 0}
+
+
+def extract(text: str) -> set[Num]:
+    """문장 속 숫자를 종류별로 전부 뽑는다."""
+    nums: set[Num] = set()
+    plain = _DATE.sub(" ", text)  # 날짜 숫자가 다른 종류로 잘못 잡히지 않게
+    for v in _money(_COUNT.sub(" ", _PERCENT.sub(" ", plain))):
+        nums.add(Num("won", v))
+    for m in _PERCENT.finditer(plain):
+        nums.add(Num("percent", Fraction(m.group(1)) / 100))
+    for m in _FRAC_KO.finditer(plain):
+        nums.add(Num("fraction", Fraction(int(m.group(2)), int(m.group(1)))))
+    for m in _FRAC_SLASH.finditer(plain):
+        if int(m.group(2)):
+            nums.add(Num("fraction", Fraction(int(m.group(1)), int(m.group(2)))))
+    if _HALF.search(plain):
+        nums.add(Num("fraction", Fraction(1, 2)))
+    for m in _HOURS.finditer(plain):
+        nums.add(Num("hours", int(m.group(1))))
+    for m in _KM.finditer(plain):
+        nums.add(Num("km", Fraction(m.group(1))))
+    for m in _COUNT.finditer(plain):
+        nums.add(Num("count", int(m.group(1))))
+    for m in _DATE.finditer(text):
+        nums.add(Num("date", f"{int(m.group(1)):02d}-{int(m.group(2)):02d}"))
+    return nums
+
+
+def ratios(text: str) -> set[Fraction]:
+    """비율로 쓸 수 있는 값: 퍼센트와 분수를 같은 바구니에 (30% = 3/10)."""
+    return {n.value for n in extract(text) if n.kind in ("percent", "fraction")}
+
+
+def of_kind(text: str, kind: str) -> set:
+    return {n.value for n in extract(text) if n.kind == kind}
