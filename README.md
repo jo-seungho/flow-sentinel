@@ -5,7 +5,25 @@
 직원 없는 사장님에게, 말로 만드는 부서. 사장님이 자기 일을 몇 문장으로 적으면 AI가 계획서를 만들고,
 사장님이 승인한 계획서대로만 움직인다. 목표는 [`plan/GOAL.md`](plan/GOAL.md), 구현 계획은 [`plan/PLAN.md`](plan/PLAN.md).
 
-> 지금 단계: 3단계 (이벤트 재생 `run` + 사장님 승인 화면). 명령은 `plan`·`run`·`status`·`reset`.
+> 지금 단계: 4단계 (평가셋 `eval`, 제출용 trace `traces`, 재현 절차). 명령은 `plan`·`run`·`eval`·`traces`·`status`·`reset`.
+
+## 처음부터 재현하기 (깨끗한 clone 기준)
+
+```bash
+git clone https://github.com/jo-seungho/flow-sentinel.git
+cd flow-sentinel
+uv sync                       # 파이썬 3.12 와 의존성 설치
+uv run pytest                 # 키 없이 도는 테스트. 전부 통과해야 한다
+cp .env.example .env          # ANTHROPIC_API_KEY 를 채운다 (LangSmith 키는 선택)
+uv run flow-sentinel plan --owner flower  --answers data/owners/flower/answers.plan.json
+uv run flow-sentinel run  --owner flower  --answers data/owners/flower/answers.run.json
+uv run flow-sentinel plan --owner academy --answers data/owners/academy/answers.plan.json
+uv run flow-sentinel run  --owner academy --answers data/owners/academy/answers.run.json
+uv run flow-sentinel eval     # 함정 메시지 18개 × 3회 판단 정확도
+```
+
+윈도우 PowerShell 에서는 `cp` 대신 `Copy-Item .env.example .env`. 각 명령이 하는 일은 아래에 있다.
+AI 답은 매번 조금씩 다르다. 그래서 문장·판단 이유는 실행마다 달라질 수 있고, 판단이 얼마나 일정한지는 `eval` 의 3회 일치율로 잰다.
 
 ## 설치
 
@@ -38,7 +56,15 @@ uv run flow-sentinel run --owner flower --answers data/owners/flower/answers.run
 # 영상용: 다른 건 파일대로, F4 만 직접 누른다
 uv run flow-sentinel run --owner flower --answers data/owners/flower/answers.run.json --ask F4
 
-# 계획서 버전과 낡음(stale) 여부, 처리한 이벤트·판례 수 보기
+# 평가: 함정 메시지 18개를 3번씩 판단시켜 정확도·일치율 재기 (LangSmith 키가 있으면 실험으로 올라감)
+uv run flow-sentinel eval
+uv run flow-sentinel eval --only T13,T14 --reps 1   # 몇 개만 빨리
+uv run flow-sentinel eval --suite plan              # 계획서 사례 질문이 숨은 빈칸을 짚는지
+
+# 제출용: run 의 LangSmith 기록을 공개 링크로 만들고 traces/ 에 저장 (LangSmith 키 필요)
+uv run flow-sentinel traces --owner flower --events F1,F2,F4,F5
+
+# 계획서 버전과 낡음(stale) 여부, 처리한 이벤트·판례 수, 대상·목표·선호 보기
 uv run flow-sentinel status
 
 # 실행 기록(state/) 지우고 처음부터
@@ -87,11 +113,64 @@ uv run flow-sentinel reset
 **`answers.run.json`** 은 이벤트 번호별 사장님 답이다. `approve` / `reject` / `cancel`, 거절·취소엔 `message`(사유).
 파일에 답이 없는 발송은 보내지 않고 '보류'로 기록한다(사람이 판정한 게 아니라 판례는 안 남긴다). AI는 이 파일을 못 본다.
 
+### `eval` 이 하는 일 (판단 평가)
+
+`data/eval/judge_cases.json` 에 함정 메시지 18개가 있다. 표기만 다른 재전송, 정정처럼 보이는 새 주문,
+'취소' 단어만 든 감사·문의, 고객이 사장님 허락을 주장, 응급 예외, 계획서에 없는 배달비·환불 구간 같은 것들이다.
+메시지마다 기대 행동(처리 / 침묵 / 물음 / 승인 요청)과, 필요하면 이어져야 할 건·대야 할(대면 안 되는) 판례가 적혀 있다.
+
+1. 메시지 한 통마다 빈 임시 폴더를 만들고, 고정 계획서(`data/eval/plans/<가게>.json`, 사장님 문장만 옮긴 것)를 승인된 것으로 넣는다.
+   plan 결과에 따라 판단이 흔들리지 않게, 평가는 **판단 하나만** 잰다.
+2. 앞서 처리한 메시지(seed)와 판례를 이력에 넣는다. 앞 메시지 사실은 실제처럼 분류 AI가 뽑는다.
+3. `run` 과 똑같은 판단 에이전트가 메시지를 판단한다. 보내려는 초안은 사장님 대역이 받아 적기만 하고 보내지 않는다.
+4. 채점은 코드가 한다(AI 채점 없음). 행동이 기대에 있고, 건 연결과 판례 인용까지 맞아야 정답.
+5. 같은 메시지를 3번 돌려 **판단 정확도**와 **3회 일치율**(매번 같은 행동)을 낸다. 표는 `results/eval/judge-<시각>.md`, 원본은 같은 이름 `.json`.
+
+`LANGSMITH_API_KEY` 가 있으면 평가셋이 LangSmith 데이터셋(`flow-sentinel-judge-<내용 지문>`)으로 올라가고
+`evaluate(num_repetitions=3)` 실험이 된다. smith.langchain.com → Datasets & Experiments 에서 실행마다 trace 와 점수를 볼 수 있다.
+키가 없거나 `--local` 이면 같은 채점을 로컬에서만 한다. 평가셋을 고치면 지문이 바뀌어 새 데이터셋이 생긴다(옛 점수와 안 섞인다).
+
+`--suite plan` 은 계획서 에이전트를 사례 질문 3개까지만 돌리고, 그 질문이 `hidden_gaps.json`(사장님 문장의 숨은 빈칸)을
+짚었는지 채점 AI(Claude 한 번, `FLOW_SENTINEL_EVAL_JUDGE_MODEL` 로 변경)가 판정한다. 숨은 빈칸은 채점 AI만 보고 계획서 에이전트는 못 본다.
+
+비용 감: 판단 평가 한 번(18개 × 3회)은 판단 에이전트 실행 54번이다. 먼저 `--only` 와 `--reps 1` 로 몇 개만 돌려 보고 전체를 돌리면 좋다.
+
+### 제출용 trace (`traces`)
+
+`run` 을 LangSmith trace 를 켠 채 돌린 뒤 실행한다. 이벤트마다 가장 최근 실행 기록을 찾아 공개 링크(로그인 없이 보는 주소)를 만들고,
+AI가 부른 도구 순서와 결과를 `traces/<가게>-<이벤트>.json` 에, 목록을 `traces/README.md` 에 남긴다.
+판단 종류(처리·침묵·물음·거절·취소)는 실행 기록(`state/<가게>/history.json`)에서 읽는다. 대회 필수 다섯 가지가 다 있는지도 표에 표시된다.
+
+```bash
+uv run flow-sentinel traces --owner flower  --events F1,F2,F4,F5   # 정상·침묵·거절·물음
+uv run flow-sentinel traces --owner academy --events A2,A3          # 취소·물음
+```
+
+공개 링크를 만들지 않고 JSON 만 받으려면 `--no-share`.
+
 ### LangSmith 에서 보기
 
 smith.langchain.com → Tracing Projects → `flow-sentinel` → 실행 이름 `plan:flower` / `plan:academy`,
 이벤트 재생은 `run:flower:F4` 처럼 `run:<가게>:<이벤트 번호>`.
 사람 답을 기다릴 때마다 기록이 나뉘어 남고, 같은 thread 로 묶인다.
+
+## 대회 조건 대조
+
+| 대회 조건 | 이 저장소에서 |
+|---|---|
+| ① 사용자 정의 (대상·목표·선호) | 두 가게 각각 `data/owners/<가게>/owner.json` 의 `user` 칸에 대상·목표·선호를 하나씩 적었다(아래 표). 내용은 사장님 원문 `procedure.md` 에서 뽑았고 원문은 그대로다. `uv run flow-sentinel status` 로도 보인다 |
+| ② 이벤트 입력 | 채팅이 아니라 고객 메시지 도착. `data/owners/<가게>/events/` 를 `run` 이 순서대로 재생 |
+| ③ Deep Agents 판단 | `create_deep_agent` 판단 에이전트가 읽기 도구(`read_plan`·`read_history`·`read_precedents`·`lookup`)로 상태를 먼저 확인 |
+| ④ 바로 쓰는 결과 | 견적·선금 안내·보강 안내 회신 초안, 정정이면 바뀐 점 요약, 버전별 계획서 |
+| ⑤ 통제 (침묵 + 승인) | 중복·인사·끝난 건엔 침묵(사유 기록), 밖으로 나가는 문자는 전부 승인 화면(승인/거절/취소), 거절·취소는 판례로 남아 다음 판단에 반영 |
+| ⑥ 로컬 재현 | 위 "처음부터 재현하기". 외부 DB·절대경로 없음 |
+
+| 가게 | 대상 | 목표 | 선호 |
+|---|---|---|---|
+| 꽃집 (`flower`) | 혼자 꽃집을 하는 사장님. 손님 문의·주문·취소 문자를 직접 받는다 | 꽃 문의에 사장님 규칙대로 견적·선금 안내 초안을 만들고, 재전송·인사엔 침묵, 돈이 걸린 답장은 승인 뒤에만 보낸다 | 15만 원 넘으면 선금 30%, 당일 취소는 환불 불가지만 기분 안 상하게, 2시간 안 급한 주문은 꼭 사장님 확인, 연락처·리본 문구는 꼭 묻기 |
+| 학원 (`academy`) | 강사 두 명을 둔 동네 보습학원 원장님. 학부모 상담·결석·환불 연락을 직접 받는다 | 상담·보강·환불 문의를 원장님 기준대로 처리하고, 환불 금액·보강 시간처럼 예민한 건 원장님 확인 뒤에만 보낸다 | 학부모 연락은 부드럽게, 보강은 수업 24시간 전 연락만, 환불 처리는 꼭 원장님께, 보강 시간은 담당 쌤 먼저 확인 |
+
+선호를 바꾸는 방법은 `procedure.md` 문장을 고치는 것이다. 문장이 바뀌면 계획서가 낡음(stale)으로 표시되고, `plan` 으로 새 계획서를 승인받기 전까지 처리·발송이 막힌다.
 
 ## 테스트
 
@@ -108,6 +187,10 @@ uv run pytest
 | `src/flow_sentinel/` | 코드. `plan_agent.py`(계획서 에이전트), `storage.py`(버전·해시), `review.py`(사장님 답 받기), `cli.py` |
 | | 2단계: `judge_agent.py`(이벤트 판단 에이전트와 도구), `calc.py`(금액·환불액·시간 계산), `numbers.py`(한국어 숫자 뽑기), `linking.py`(중복·정정 연결), `guardrails.py`(가드레일), `history.py`(이력·판례) |
 | | 3단계: `runner.py`(이벤트 재생, 승인 화면, 거절·취소 기록) |
+| | 4단계: `evals.py`(판단·빈칸 평가와 채점, LangSmith 실험), `traces.py`(공개 trace 내보내기) |
+| `data/eval/` | 평가셋: 함정 메시지(`judge_cases.json`)와 평가용 고정 계획서(`plans/`) |
+| `results/eval/` | `eval` 결과 표(.md)와 원본(.json). 제출 근거로 남길 결과만 커밋한다 |
+| `traces/` | `traces` 가 만든 제출용 trace 목록과 JSON |
 | `data/owners/` | 두 사장님 예제 데이터 ([설명](data/README.md)) |
 | `tests/` | LLM 없이 도는 테스트 |
 | `spikes/hitl/` | 승인 대기 동작을 확인한 실험 (제품 코드 아님) |

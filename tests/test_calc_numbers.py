@@ -69,3 +69,11 @@ def test_sparse_requests_from_same_person_are_not_duplicates():
         {"kind": "새 요청", "items": [], "target_at": None, "person": "김하늘", "distance_km": None}]}}}
     refund = {"kind": "새 요청", "items": [], "target_at": None, "person": "김하늘", "distance_km": None}
     assert linking.find_duplicate(h, "김하늘 어머님", refund) is None
+
+
+def test_same_time_written_differently_is_same_request():
+    from flow_sentinel.linking import fact_key
+
+    a = {"items": [{"name": "꽃다발", "qty": 4}], "target_at": "2026-12-15T15:00", "distance_km": 2}
+    b = {"items": [{"name": "꽃다발", "qty": 4}], "target_at": "2026-12-15T15:00:00+09:00", "distance_km": 2.0}
+    assert fact_key(a) == fact_key(b)
