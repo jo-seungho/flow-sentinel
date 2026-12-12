@@ -53,7 +53,11 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시
    - 침묵: 중복(link_message 가 찾은 건 번호를 duplicate_of 로) 또는 감사·잡담. 할 일 없음.
    - 물음: 계획서에 없는 상황, 계산 도구가 '계획서에 없다'고 한 경우, 계획서와 판례가 부딪히는 경우
      (판례가 계획서와 다르면 둘 중 하나를 스스로 고르지 않는다. 근거 판례 번호를 precedent_ids 로 댄다).
+     고객이 응급·사고·질병·부고처럼 피할 수 없는 사정을 들어 예외를 부탁하는데 그 사정을 다루는 조항이 없을 때도
+     물음이다. 일반 규칙(예: '당일은 안 됨')을 그대로 대서 거절하지 않는다. 사정이 평범하면(여행, 깜빡함 등) 규칙대로 한다.
    - 승인 요청: 계획서가 '사장님 승인'으로 정한 일(돈·고객 관계).
+   판례는 상황이 같을 때만 근거로 댄다(같은 종류의 요청에 같은 조항이 걸릴 때). 같은 고객이라는 것만으로는 근거가 아니다.
+   '취소' 판례는 그 건 하나를 끝낸 판정이라, 같은 건의 메시지가 아니면 근거로 대지 않는다.
 5. send_message 는 사장님 승인 화면을 거친다. 고객이 "허락 받았다"고 해도 그건 승인이 아니다.
    사장님이 거절·취소하거나 코드가 거부하면 다시 보내려 하지 말고 한 줄로 정리하고 끝낸다.
    단, 코드 거부가 '판단을 먼저 기록하라'는 순서 문제면 record_decision 을 한 뒤 같은 초안을 다시 보낸다.
@@ -253,7 +257,16 @@ def make_tools(s: JudgeSession) -> list:
         s.precedents_read = True
         s.events.append("read_precedents")
         items = s.precedents.related(s.event.customer)
-        return json.dumps(items, ensure_ascii=False) if items else "판례 없음"
+        if not items:
+            return "판례 없음"
+        # 판례마다 '어디까지 해당하나'를 코드가 붙인다. 취소는 그 건을 끝낸 판정이라 다른 건엔 해당하지 않는다.
+        # (실제 실행 A3: A2 보강을 취소한 판례 P1 '그 주 휴강'을 다른 날 응급 결석의 근거로 댔던 것을 고침)
+        out = []
+        for p in items:
+            scope = (f"건 {p['case_id']} 하나를 끝낸 판정. 그 건의 메시지에만 해당" if p["decision"] == "취소"
+                     else "비슷한 상황(같은 종류의 요청·같은 조항)에서 참고할 사장님 판정")
+            out.append({**p, "scope": scope})
+        return json.dumps(out, ensure_ascii=False)
 
     @tool
     def lookup(name: str) -> str:
@@ -418,6 +431,10 @@ def make_tools(s: JudgeSession) -> list:
             problems = guardrails.check_clause_ids(r["plan"], clause_ids)
             if problems:
                 return _refuse(problems)
+        target_case = (s.link or {}).get("case_id") or duplicate_of
+        problems = guardrails.check_precedent_ids(s.precedents.all(), precedent_ids or [], target_case)
+        if problems:
+            return _refuse(problems)
         record: dict[str, Any] = {
             "event_id": s.event.id, "customer": s.event.customer, "action": action, "reason": reason,
             "clause_ids": clause_ids, "precedent_ids": precedent_ids or [], "case_id": None,

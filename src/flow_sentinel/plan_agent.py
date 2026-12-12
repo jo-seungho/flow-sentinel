@@ -48,8 +48,12 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 업무 절차를 '계획서
    - 모르는 것은 조항으로 만들지 말고 open_questions 에 남긴다.
    - 돈(환불·선금·할인)이나 고객 관계가 걸린 회신, 사장님이 "내가 보고"라고 한 일은 owner_approval=true.
 3. ask_owner_cases 를 딱 한 번 부른다. 초안(draft)과 함께, 문장만으로는 답이 안 나오는 함정 사례를
-   정확히 3개 묻는다. 경계값(기준 금액 바로 근처, 시간 기준 바로 전후), 단어의 뜻이 모호한 경우,
-   두 조항이 부딪히는 경우가 좋다. 숫자와 시간을 넣어 구체적으로 묻는다.
+   정확히 3개 묻는다. 숫자와 시간을 넣어 구체적으로 묻는다. 사례는 아래 순서로 찾는다(위가 더 중요).
+   가) 조건의 반대쪽이 빈 규칙: 'A면 B'만 있고 A가 아닐 때(기준 미달, 범위 밖, 구간 사이)는 어떻게 할지 없는 것.
+   나) 기한이나 안 지켰을 때 처리가 없는 의무: '먼저 받아야/해야 한다'인데 언제까지인지, 안 하면 어떻게 하는지.
+   다) 딱 잘라 막은 규칙('안 된다')에 피할 수 없는 사정(아픔, 사고 등)이 오면 예외인지.
+   라) 경계값(기준 바로 근처), 뜻이 모호한 단어, 두 조항이 부딪히는 경우.
+   세 사례는 서로 다른 규칙에서 고른다. 사장님 문장만 읽어도 답이 나오는 건 묻지 않는다.
 4. 사장님 답을 조항에 반영해 submit_plan 으로 제출한다. 답에서 나온 조항은 source='사례 답'.
 5. submit_plan 이 거절되면 거절 사유를 반영해(source='거절 사유') 고친 계획서를 다시 submit_plan 한다.
    사례 질문은 다시 하지 않는다. 승인되면 짧게 끝낸다.
@@ -261,3 +265,32 @@ def run_plan(
         rejected_versions=rejected,
         thread_id=thread_id,
     )
+
+
+def draft_cases(owner: Owner, store: PlanStore, model: BaseChatModel, *, max_turns: int = 4) -> dict | None:
+    """평가용: 계획서 에이전트가 사장님께 묻는 사례 질문(초안 포함)까지만 돌리고 멈춘다.
+    사장님 답·승인은 하지 않는다. 질문을 못 만들고 끝나면 None."""
+    session = PlanSession(owner=owner, store=store)
+    agent = build_plan_agent(model, session)
+    config: dict[str, Any] = {
+        "configurable": {"thread_id": f"plan-cases-{owner.id}-{uuid.uuid4().hex[:8]}"},
+        "run_name": f"plan-cases:{owner.id}",
+        "tags": ["eval", "plan", owner.id],
+        "metadata": {"owner": owner.id, "procedure_hash": owner.current_hash()},
+        "recursion_limit": 40,
+    }
+    kickoff = f"'{owner.name}'의 업무 절차로 계획서를 만들어줘."
+    result = agent.invoke({"messages": [{"role": "user", "content": kickoff}]}, config, version="v2")
+    for _ in range(max_turns):
+        if not result.interrupts:
+            return None
+        resumes: dict[str, Any] = {}
+        for intr in result.interrupts:
+            if isinstance(intr.value, dict) and intr.value.get("kind") == "cases":
+                return intr.value
+            # 사례 질문 전에 계획서부터 내면 run_plan 과 똑같이 코드가 돌려보낸다
+            msg = "코드 거부: " + "; ".join(session.readiness_problems() or ["사례 질문을 먼저 해야 한다"])
+            resumes[intr.id] = {"decisions": [{"type": "reject", "message": msg} for _ in intr.value["action_requests"]]}
+        resume = next(iter(resumes.values())) if len(resumes) == 1 else resumes
+        result = agent.invoke(Command(resume=resume), config, version="v2")
+    return None

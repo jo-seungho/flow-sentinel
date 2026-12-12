@@ -1,8 +1,9 @@
 """판단 테스트 공용: 진짜 예제 데이터(data/owners)를 임시 폴더로 복사하고, 승인된 계획서를 직접 넣는다.
 
-계획서 조항은 사장님 문장(procedure.md)을 옮긴 시험용 값이다. 진짜 plan 실행 결과가 아니다.
+계획서는 평가와 같은 고정 계획서(data/eval/plans)다. 사장님 문장(procedure.md)을 옮긴 시험용 값이고, 진짜 plan 실행 결과가 아니다.
 """
 
+import json
 import shutil
 from pathlib import Path
 
@@ -12,29 +13,15 @@ from flow_sentinel.storage import PlanStore, load_owner
 
 REPO = Path(__file__).resolve().parents[1]
 
-FLOWER_PLAN = {
-    "summary": "꽃 문의에 견적을 보내고 선금·배달·취소 규칙을 지킨다.",
-    "clauses": [
-        {"id": "C1", "when": "꽃다발·화환 가격 문의", "then": "단가표로 견적을 보내고 받는 사람 연락처와 리본 문구를 묻는다", "owner_approval": False, "source": "문장"},
-        {"id": "C2", "when": "주문금액이 15만 원을 넘으면", "then": "선금 30%를 먼저 받고 계좌번호를 안내한다", "owner_approval": True, "source": "문장"},
-        {"id": "C3", "when": "배달", "then": "반경 3km 이내만, 7만 원 이상이면 무료", "owner_approval": False, "source": "문장"},
-        {"id": "C4", "when": "당일 취소", "then": "생화라 환불이 안 된다고 기분 안 상하게 설명한다", "owner_approval": True, "source": "문장"},
-        {"id": "C5", "when": "2시간 안 배달 같은 급한 주문", "then": "받기 전에 사장님께 확인한다", "owner_approval": True, "source": "문장"},
-    ],
-    "open_questions": [],
-}
 
-ACADEMY_PLAN = {
-    "summary": "상담·보강·환불 문의를 원장님 기준대로 처리한다.",
-    "clauses": [
-        {"id": "C1", "when": "신규 상담 문의", "then": "학년·학교·희망 과목을 묻고 평일 오후 2시~6시로 상담 시간을 잡는다", "owner_approval": False, "source": "문장"},
-        {"id": "C2", "when": "결석 보강 요청", "then": "수업 24시간 전에 말한 것만 보강한다. 당일 결석은 안 된다", "owner_approval": False, "source": "문장"},
-        {"id": "C3", "when": "환불 문의", "then": "3분의 1 지나기 전엔 3분의 2 환불, 반 지나면 환불 없음. 실제 처리는 원장님께 묻는다", "owner_approval": True, "source": "문장"},
-        {"id": "C4", "when": "보강 시간 잡기", "then": "담당 쌤께 먼저 확인하고 어머님께 알린다", "owner_approval": True, "source": "문장"},
-    ],
-    "open_questions": [],
-}
+def _plan(shop: str) -> dict:
+    """평가와 같은 고정 계획서(data/eval/plans). '_note' 같은 설명 칸은 뺀다."""
+    doc = json.loads((REPO / "data" / "eval" / "plans" / f"{shop}.json").read_text(encoding="utf-8"))
+    return {k: v for k, v in doc.items() if not k.startswith("_")}
 
+
+FLOWER_PLAN = _plan("flower")
+ACADEMY_PLAN = _plan("academy")
 PLANS = {"flower": FLOWER_PLAN, "academy": ACADEMY_PLAN}
 
 # 분류기 대역: 이벤트 번호 → Claude가 냈을 법한 분류 결과 (Claude 호출 없음)

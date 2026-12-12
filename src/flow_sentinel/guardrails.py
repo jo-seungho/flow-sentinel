@@ -9,6 +9,7 @@
 | 2 | 멱등키 | send_key, check_not_sent |
 | 2 | 침묵 검증 | check_silence |
 | 3 | 읽고 나서만 판단 | check_read_first, check_precedents_read |
+| + | 판례 인용 범위 | check_precedent_ids |
 | + | 끝난 건엔 안 보냄 | check_case_open |
 
 함수는 전부 '문제 목록'(빈 목록이면 통과)을 돌려준다. 도구는 문제가 있으면 실행하지 않고
@@ -158,3 +159,27 @@ def check_precedents_read(same_customer_precedents: int, precedents_read: bool) 
 def check_case_open(status: str, case_id: str) -> list[str]:
     """사장님이 취소한 건에는 아무것도 보내지 않는다."""
     return [f"건 {case_id} 는 사장님이 취소한 건이에요({status}). 보내지 않아요"] if status == "취소" else []
+
+
+# ---------- 판례 인용 범위 ----------
+
+
+def check_precedent_ids(precedents: list[dict], cited: list[str], target_case: str | None) -> list[str]:
+    """근거로 댄 판례가 실제로 있고, '취소' 판례면 같은 건일 때만 댈 수 있다.
+
+    취소는 사장님이 그 건 하나를 끝낸 판정이다(예: "그 주는 휴강이라 보강 안 잡아").
+    다른 날·다른 건의 메시지에 끌어오면 사장님이 하지 않은 판정을 만들어내는 셈이다.
+    거절 판례("단골이라 이번만 반액")는 비슷한 상황의 참고라 다른 건에도 댈 수 있다. 맞는 상황인지는 AI가 고르고 기록에 남는다.
+    """
+    by_id = {p["id"]: p for p in precedents}
+    problems = []
+    for pid in cited:
+        p = by_id.get(pid)
+        if p is None:
+            problems.append(f"판례 {pid} 는 없어요")
+        elif p["decision"] == "취소" and p["case_id"] != target_case:
+            problems.append(
+                f"판례 {pid} 는 건 {p['case_id']} 하나를 끝낸 취소 판정이라 이 메시지의 근거가 아니에요. "
+                "판례 없이 계획서로 판단하고, 애매하면 물음으로 남겨 주세요"
+            )
+    return problems

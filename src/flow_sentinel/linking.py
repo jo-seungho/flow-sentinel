@@ -7,6 +7,7 @@ AI(분류 도구)는 메시지가 '새 요청인지 정정인지'까지만 말�
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Any
 
 
@@ -16,10 +17,23 @@ def _norm(s: Any) -> Any:
     return s
 
 
+def _norm_time(s: Any) -> Any:
+    """'2026-12-15T15:00' 과 '2026-12-15T15:00:00+09:00' 은 같은 시각이다. 분 단위까지만 본다.
+    (분류 AI가 같은 시각을 초·시간대를 붙여 쓰거나 빼고 쓸 때가 있다)"""
+    if not isinstance(s, str):
+        return s
+    try:
+        return datetime.fromisoformat(s.strip()).strftime("%Y-%m-%dT%H:%M")
+    except ValueError:
+        return _norm(s)
+
+
 def fact_key(facts: dict) -> tuple:
     """같은 요청인지 볼 때 쓰는 열쇠. 말투·띄어쓰기·요약 문장은 안 본다."""
     items = tuple(sorted((_norm(i["name"]), int(i["qty"])) for i in facts.get("items", [])))
-    return (items, _norm(facts.get("target_at")), _norm(facts.get("person")), facts.get("distance_km"))
+    dist = facts.get("distance_km")
+    return (items, _norm_time(facts.get("target_at")), _norm(facts.get("person")),
+            float(dist) if dist is not None else None)
 
 
 def find_duplicate(history: dict, customer: str, facts: dict) -> str | None:
