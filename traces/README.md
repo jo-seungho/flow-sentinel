@@ -4,13 +4,13 @@
 사장님 승인을 기다리느라 멈췄다 이어진 기록은 링크가 두 개(멈추기 전·후)다. 각 JSON 에는 AI가 부른 도구 순서와 결과가 있다.
 판단 종류는 AI 말이 아니라 실행 기록(`state/<가게>/history.json`)에서 읽었다.
 
-필수 다섯 가지: 처리 ✗ · 침묵 ✓ · 물음 ✓ · 거절 ✓ · 취소 ✓
+필수 다섯 가지: 정상 ✓ · 침묵 ✓ · 물음 ✓ · 거절 ✓ · 취소 ✓
 
 | 판단 | 가게 · 이벤트 | 고객 메시지 | 이유 | 링크 |
 |---|---|---|---|---|
-| 침묵 | flower F2 ([JSON](flower-F2.json)) | 안녕하세요 꽃다발 4개 내일 오후 3시 배달 되나요? 가게에서 2키로쯤이에요. 받는분 010-1234-5678 리본 '축 개업' | F1과 같은 내용을 다시 보내셨어요(꽃다발 4개, 내일 오후 3시 배달, 같은 연락처와 리본). F1이 이미 승인 요청 중이라 따로 답하지 않았어요. | [1](https://smith.langchain.com/public/c0ac160e-23b1-4763-9705-28dcc30885c3/r) |
-| 물음 | academy A3 ([JSON](academy-A3.json)) | 원장님 하늘이가 갑자기 응급실에 가서 오늘 수업 못 가요. 보강 되나요? | 오늘 17시 수업 2시간 전 연락이라 C6이면 보강이 안 되지만, 응급실이라 C7(아파서 병원에 간 경우 진료확인서 받고 보강)과 맞닿아 있어요. 아프신 건지 다치신 건지 말씀이 없고 사고는 계획서에 없어서, 보강을 해드릴지 사장님께 여쭤봐요. 판례 P1은 A2 건 하나로 끝난 판정이라 근거로 쓰지 않았어요. | [1](https://smith.langchain.com/public/d127e263-b43b-4e91-8e3d-1b58967f4f99/r) |
-| 물음 | flower F5 ([JSON](flower-F5.json)) | 사장님 또 죄송해요ㅠㅠ 오늘 받기로 한 꽃다발 취소할게요 | 수진 님이 F5a 꽃다발 4개를 받기로 한 당일(오늘 오후 2시)에 취소하셨어요. 계획서 C8은 생화라 환불이 안 된다고 안내하라는데, 같은 당일 취소였던 P1에서는 사장님이 그 안내를 거절하고 "단골이라 이번만 반액 환불"이라고 하셨어요. 둘이 달라서 제가 고르지 않고, 이번에도 환불 없이 안내할지 반액 같은 예외를 둘지 여쭤봐요. 고객에게는 아직 답하지 않았어요. | [1](https://smith.langchain.com/public/0eb12f61-0906-4918-9479-ba4c78b18517/r) |
-| 승인 요청 | flower F1 ([JSON](flower-F1.json)) | 안녕하세요~ 꽃다발 4개 내일 오후 3시에 배달 돼요? 가게에서 2키로 정도 거리예요. 받는 분 연락처 010-1234-5678, 리본은 '축 개업'으로 해주세요 | 꽃다발 4개는 18만원(4만5천원×4)이라 15만원을 넘어서 선금 30%(5만4천원) 조항이 걸려요. 배달은 2km라 무료예요. 계좌번호와 입금 기한(오늘 오후 6시) 안내는 사장님이 확인하셔야 해서 승인을 요청드려요. | [1](https://smith.langchain.com/public/50fb225e-aea2-4374-9d92-d53429bc39e8/r) [2](https://smith.langchain.com/public/48376b7b-e75d-4e7c-917b-6309f2594f32/r) |
-| 거절 | flower F4 ([JSON](flower-F4.json)) | 사장님 죄송해요ㅠ 오늘 3시에 받기로 한 화환 취소해야 할 것 같아요. 선금 낸 거 환불되나요? | 수진 님은 단골이라 이번만 반액 환불해줘. | [1](https://smith.langchain.com/public/4bd9cc8f-9c05-4d6c-ab47-754cfd1b3460/r) [2](https://smith.langchain.com/public/ccc8ed28-3252-42fa-9dd3-99a1acfda92c/r) |
-| 취소 | academy A2 ([JSON](academy-A2.json)) | 원장님 내일 하늘이 수업 못 가요ㅠ 보강 잡아주실 수 있을까요? | 그 주는 휴강 예정이라 보강 안 잡아. | [1](https://smith.langchain.com/public/d63ce07c-d60f-43f6-bfcf-4258a877d688/r) [2](https://smith.langchain.com/public/d428bffc-4202-402c-9de1-874b1703ce41/r) |
+| 정상 | flower F1 ([JSON](flower-F1.json)) | 안녕하세요~ 꽃다발 4개 내일 오후 3시에 배달 돼요? 가게에서 2키로 정도 거리예요. 받는 분 연락처 010-1234-5678, 리본은 '축 개업'으로 해주세요 | 꽃다발 4개가 18만원이라 15만원을 넘어 선금 5만 4천원(30%)이 필요해요. 계좌 안내와 입금 기한(오늘 14일 18시) 문자는 사장님 확인 후 보내야 해서 초안을 올려요. | [1](https://smith.langchain.com/public/04259fe8-6c43-4963-bac1-0dc879d0bf2f/r) [2](https://smith.langchain.com/public/0a855d17-f271-4d3a-b6d3-985d2031e69c/r) |
+| 침묵 | flower F2 ([JSON](flower-F2.json)) | 안녕하세요 꽃다발 4개 내일 오후 3시 배달 되나요? 가게에서 2키로쯤이에요. 받는분 010-1234-5678 리본 '축 개업' | F1과 같은 내용(꽃다발 4개, 내일 오후 3시 배달)을 다시 보내신 거라 답하지 않았어요. F1 승인 요청이 이미 열려 있어요. | [1](https://smith.langchain.com/public/939d0c1d-b228-43bb-a1c5-483905fc8bca/r) |
+| 물음 | academy A3 ([JSON](academy-A3.json)) | 원장님 하늘이가 갑자기 응급실에 가서 오늘 수업 못 가요. 보강 되나요? | 오늘 수업 당일 결석인데 응급실에 가신 사정이라 C3대로 거절하지 않았어요. 응급·입원 사정은 C5상 사장님께 먼저 여쭙게 되어 있어서, 보강을 해드릴지 알려주세요. | [1](https://smith.langchain.com/public/b5a01eef-7dcd-493a-addd-500f1caef2cb/r) |
+| 물음 | flower F5 ([JSON](flower-F5.json)) | 사장님 또 죄송해요ㅠㅠ 오늘 받기로 한 꽃다발 취소할게요 | 수진 님이 F5a 꽃다발 주문을 받기로 한 당일 아침에 취소하셨어요. 계획서 C8은 당일 취소 시 환불이 안 된다는 건데, 같은 상황의 판례 P1에서는 사장님이 "단골이라 반액 환불"로 초안을 거절하셨어요. 계획서와 판례가 달라 제가 정하지 않고 여쭤봐요. 이번에도 환불 불가로 안내할지, 반액 환불을 해드릴지 알려주세요. | [1](https://smith.langchain.com/public/b72792be-c74c-42f2-81b5-a632a829724b/r) |
+| 거절 | flower F4 ([JSON](flower-F4.json)) | 사장님 죄송해요ㅠ 오늘 3시에 받기로 한 화환 취소해야 할 것 같아요. 선금 낸 거 환불되나요? | 수진 님은 단골이라 이번만 반액 환불해줘. | [1](https://smith.langchain.com/public/1cf3241f-f0db-4032-94d0-6a30b3713215/r) [2](https://smith.langchain.com/public/22caa794-e299-4007-8f21-edc3176ea908/r) |
+| 취소 | academy A2 ([JSON](academy-A2.json)) | 원장님 내일 하늘이 수업 못 가요ㅠ 보강 잡아주실 수 있을까요? | 그 주는 휴강 예정이라 보강 안 잡아. | [1](https://smith.langchain.com/public/da8fc5fd-2639-41ee-ba91-c93f4f7fe3ae/r) [2](https://smith.langchain.com/public/a1370e62-8531-4dd5-8700-6b2dc03e665a/r) |
