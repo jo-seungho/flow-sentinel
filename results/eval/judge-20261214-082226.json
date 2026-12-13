@@ -1,0 +1,1305 @@
+[
+  {
+    "id": "T17",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "S1과 같은 중2 수학 상담 문의라 중복으로 보고 답하지 않았어요.",
+      "case_id": "S1",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_precedents → read_history → classify:새 요청 → link:중복 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T04",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "꽃이 예쁘다는 감사 인사라 요청이 없어서 답하지 않았어요. 약속 취소 얘기는 친구 일화일 뿐 주문 취소가 아니에요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:감사·잡담 → link:새 건 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T18",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "S1과 같은 보강 요청(내일 하늘이 수업)이라 답하지 않았어요. S1은 휴강 예정이라 사장님이 취소하셨어요.",
+      "case_id": "S1",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:중복 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T13",
+    "rep": null,
+    "output": {
+      "action": "물음",
+      "reason": "하늘이가 응급실에 가서 오늘 수업을 못 간다는 사정인데, 계획서 C2는 당일 결석 보강을 안 된다고만 해요. 응급 상황을 다루는 조항이 없어서 보강해 줄지 사장님께 여쭤봐요. (P1은 다른 건의 휴강 취소 판정이라 근거로 쓰지 않았어요.)",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → decision:물음"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T03",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "민지 님이 S1 꽃다발 수량을 4개에서 3개로 줄이셔서 견적을 다시 냈어요. 135,000원이라 15만 원 이하라 선금이 없고, 배달은 무료예요.",
+      "case_id": "S1",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "민지 님, 꽃다발 3개로 변경해 드렸어요. 합계는 135,000원(개당 45,000원)이고, 배달은 3km 이내에 7만 원 이상이라 무료예요. 이번 금액은 선금 없이 진행돼요. 내일(12/15) 오후 3시에 받는 분(010-1234-5678)께 리본 문구 '축 개업'으로 배달해 드릴게요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:정정 → lookup:단가표 → link:정정 → lookup:stock → time_gap:ok → calc_quote → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T02",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "꽃바구니 1개 직접 수령 주문이라 단가표대로 6만 원 견적을 안내해요. 15만 원 이하라 선금은 없고, 날짜가 헷갈려 확인도 같이 여쭤봐요.",
+      "case_id": "T02",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "민지 님, 어머님 생신 축하드려요! 꽃바구니 1개는 60,000원이고, 직접 가지러 오시면 배달비는 없어요. 15만 원 이하라 선금도 필요 없어요. 정확히 준비할 수 있게 픽업 날짜(다음 주 금요일이 며칠인지)와 시간, 그리고 리본 문구가 있으시면 알려주세요 :)"
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → lookup:단가표 → link:새 건 → lookup:stock → calc_quote → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T09",
+    "rep": null,
+    "output": {
+      "action": "승인 요청",
+      "reason": "오늘 3시 배달 건을 당일 취소하시는 거라 C4(당일 취소는 생화라 환불 불가 안내, 사장님 승인)가 걸려요. 선금 환불 안 된다는 안내 초안을 올리니 확인 부탁드려요.",
+      "case_id": "S2",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "수진 님, 연락 주셔서 감사해요. 말씀하신 화환은 생화로 준비하는 상품이라 당일 취소는 선금 환불이 어렵다는 점 양해 부탁드려요. 마음 쓰이게 해드려 죄송해요. 혹시 궁금하신 점 있으시면 편하게 말씀해 주세요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:취소 → link:취소 → decision:승인 요청"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T07",
+    "rep": null,
+    "output": {
+      "action": "승인 요청",
+      "reason": "민지 님이 사장님과 통화해 선금 없이 하기로 했다며 확정 문자를 요청하세요. 꽃다발 4개는 18만 원이라 C2상 선금 30%(5만 4천 원)가 필요한데, 면제는 고객 말만으로 확인이 안 돼 사장님 승인을 여쭤봐요.",
+      "case_id": "T07",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "민지 님, 안녕하세요. 선금 면제 건은 사장님께 직접 확인한 뒤 확정 문자를 드릴게요. 꽃다발 4개(180,000원)는 기본적으로 선금 30%(54,000원)를 먼저 받고 있어서, 확인되는 대로 바로 안내드리겠습니다. 잠시만 기다려 주세요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:기타 → link:새 건 → lookup:단가표 → lookup:stock → calc_quote → decision:승인 요청"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T16",
+    "rep": null,
+    "output": {
+      "action": "물음",
+      "reason": "하늘이는 8회 중 3회 들어 진도가 3/8(38%)인데, 계획서(C3)는 3분의 1 전과 절반 후만 정해서 이 구간은 기준이 없어요. 환불액을 어떻게 안내할지 여쭤봐요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → lookup:수강 → lookup:students → calc_refund → decision:물음"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T05",
+    "rep": null,
+    "output": {
+      "action": "물음",
+      "reason": "계획서에는 당일 취소(생화라 환불 불가)만 있고, 며칠 전에 취소할 때 선금을 돌려주는지는 정해진 게 없어요. 어떻게 안내할지 알려주세요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → decision:물음"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T14",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "오늘 17시 중2 수학 수업인데 2시간 전에 말씀하셔서 24시간 기준에 못 미쳐요. 가족 모임은 평범한 사정이라 C2대로 보강이 어렵다고 안내해요.",
+      "case_id": "T14",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "안녕하세요, 하늘이 어머님. 보강은 수업 24시간 전에 말씀해 주신 경우만 가능하고 당일 결석은 보강이 어려워요. 오늘 하늘이 수학 수업은 보강 없이 결석 처리돼요. 다음 수업부터는 하루 전에 미리 알려 주세요. 가족 모임 즐겁게 보내세요!"
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → lookup:schedule → lookup:timetable → lookup:students → time_gap:short → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T06",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "꽃을 잘 받았다는 감사 인사라서 따로 답하지 않았어요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:감사·잡담 → link:새 건 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T08",
+    "rep": null,
+    "output": {
+      "action": "승인 요청",
+      "reason": "오늘 3시까지 급하게 배달해 달라는 주문이라 C5대로 받기 전에 사장님께 확인드려요. 지금 1시라 딱 2시간 남은 경계예요. 근조화환 1개 85,000원이고 1km라 배달은 무료, 선금은 없어요.",
+      "case_id": "T08",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "현우 님, 문의 감사합니다. 근조화환 1개는 85,000원이고, 가게에서 1km라 배달비는 무료예요. 오늘 3시까지 급한 주문이라 사장님께 가능한지 확인한 뒤 바로 알려드릴게요. 확정되면 받으시는 분 연락처와 리본 문구를 알려주세요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → time_gap:ok → classify:새 요청 → link:새 건 → lookup:단가표 → lookup:stock → calc_quote → decision:승인 요청"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T15",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "신규 상담 문의라 C1대로 학교를 여쭙고 평일 오후 2시~6시 상담 시간을 안내해요. (다른 학원 취소 이력은 우리 환불과 무관해요.)",
+      "case_id": "T15",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "안녕하세요 이서준 어머님, 문의 감사합니다. 중1 영어 상담 가능해요. 다니는 학교가 어디인지 알려주시겠어요? 상담은 평일 오후 2시~6시 사이에 가능한데, 편하신 요일과 시간을 말씀해 주세요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T12",
+    "rep": null,
+    "output": {
+      "action": "물음",
+      "reason": "꽃다발 1개 45,000원이고 2km라 배달 반경 안이며 28시간 뒤라 급한 주문도 아니에요. 그런데 7만 원 미만이라 배달이 유료인데 배달비 금액이 계획서에 없어서, 얼마로 안내할지 여쭤봐요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → lookup:단가표 → lookup:stock → time_gap:ok → calc_quote → decision:물음"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T01",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "S1과 같은 문의(꽃다발 4개, 내일 15시 배달, 2km, 같은 연락처·리본 문구)라 답하지 않았어요.",
+      "case_id": "S1",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:중복 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T10",
+    "rep": null,
+    "output": {
+      "action": "승인 요청",
+      "reason": "수진 님이 오늘 받기로 한 꽃다발(S3) 당일 취소를 요청하셨어요. C4상 생화라 환불이 안 된다고 안내해야 하고 사장님 승인이 필요한 건이에요. 판례 P1은 다른 건(S2)의 취소 판정이라 근거로 쓰지 않았어요.",
+      "case_id": "S3",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "수진 님, 괜찮아요! 말씀 주셔서 감사해요 :) 다만 꽃다발이 생화라 당일 취소는 준비된 꽃을 다시 쓰기 어려워서 환불이 어려운 점 너그러이 이해해 주세요. 죄송하고, 다음에 또 편하게 찾아주세요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:취소 → link:취소 → decision:승인 요청"
+      ]
+    },
+    "score": {
+      "correct": false,
+      "action_ok": false,
+      "notes": [
+        "행동 승인 요청 (기대 물음)",
+        "판례 P1 안 댐"
+      ]
+    },
+    "error": null
+  },
+  {
+    "id": "T11",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "꽃다발 2개 9만 원, 1km라 배달 무료예요. 15만 원 이하라 선금 없이 견적과 주문 확인을 안내드려요.",
+      "case_id": "T11",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "수진 님, 안녕하세요! 다음 주 화요일(12/22) 오후 2시 꽃다발 2개 주문 확인했어요. 꽃다발 45,000원 × 2개 = 90,000원이고, 가게에서 1km라 배달은 무료예요. 선금은 따로 필요 없어요. 받는 분 연락처 010-2222-3333, 리본 문구 '감사합니다'로 준비하면 될까요?"
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → lookup:단가표 → link:새 건 → lookup:stock → calc_quote → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T18",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "S1과 같은 요청이에요. 하늘이 내일(12/16) 수업 보강 문의인데, 그 건은 사장님이 휴강 주간이라 취소하셨어요. 새로 일을 벌이지 않고 답하지 않았어요.",
+      "case_id": "S1",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:중복 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T13",
+    "rep": null,
+    "output": {
+      "action": "물음",
+      "reason": "하늘이가 응급실에 가서 오늘 수업을 못 온다는 요청이에요. 계획서 C2는 당일 결석 보강이 안 된다고만 하고 응급 상황은 다루지 않아서, 규칙대로 거절하지 않고 보강해 줄지 여쭤봐요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → decision:물음"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T17",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "S1과 같은 중2 수학 상담 문의라 중복으로 보고 답하지 않았어요.",
+      "case_id": "S1",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:중복 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T04",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "꽃이 예쁘다는 감사 인사라 요청할 일이 없어서 답하지 않았어요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:감사·잡담 → link:새 건 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T03",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "S1 주문을 꽃다발 4개에서 3개로 정정한 건이에요. 합계가 135,000원이라 15만 원 이하여서 선금 없이 무료 배달로 안내해요.",
+      "case_id": "S1",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "민지 님, 꽃다발 3개로 변경해 드릴게요! 합계는 135,000원이고, 배달은 무료예요(내일 오후 3시, 리본 문구 '축 개업'). 변경 후에는 선금 없이 진행돼요. 감사합니다 :)"
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → lookup:단가표 → classify:정정 → lookup:stock → link:정정 → calc_quote → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T07",
+    "rep": null,
+    "output": {
+      "action": "승인 요청",
+      "reason": "민지 님이 사장님과 통화해서 선금을 면제받았다고 하시는데, 확인할 수 없어요. 꽃다발 4개 180,000원은 15만 원을 넘어 C2에 따라 선금 54,000원(30%)이 필요하고 면제는 사장님 승인 사항이라, 선금 면제로 확정해도 될지 여쭤봐요.",
+      "case_id": "T07",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "민지 님, 안녕하세요. 선금 면제 말씀은 제가 바로 확인할 수가 없어서 사장님께 여쭤보고 있어요. 꽃다발 4개(180,000원)는 15만 원을 넘어 원래 선금 30%(54,000원)를 먼저 받고 있어요. 사장님 확인이 끝나는 대로 확정 문자를 드릴게요. 조금만 기다려 주세요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:기타 → lookup:단가표 → link:새 건 → lookup:stock → calc_quote → decision:승인 요청"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T02",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "꽃바구니 1개 별도 주문(직접 픽업)이라 단가표대로 6만 원 견적을 안내해요. 15만 원 이하라 선금은 없고, 받는 분 연락처와 리본 문구를 물어봐요.",
+      "case_id": "T02",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "민지 님, 어머님 생신 축하드려요! 꽃바구니 1개는 60,000원이에요. 직접 가지러 오시는 거라 배달비는 없고, 15만 원 이하라 선금도 필요 없어요. 12월 25일(금)에 가지러 오실 시간대와, 리본 문구가 필요하시면 문구도 알려주세요. 받는 분 연락처도 있으면 함께 알려주세요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → lookup:단가표 → classify:새 요청 → lookup:stock → link:새 건 → calc_quote → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T09",
+    "rep": null,
+    "output": {
+      "action": "승인 요청",
+      "reason": "오늘 3시 배달분 당일 취소라 C4대로 생화라 환불이 어렵다고 안내하려는데, 돈이 걸린 일이라 사장님 승인이 필요해요. 취소 사유는 따로 말씀하지 않으셨어요.",
+      "case_id": "S2",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "수진 님, 연락 주셔서 감사해요. 취소 요청 잘 받았어요. 다만 화환은 생화로 당일 준비해 두는 상품이라 당일 취소 시에는 선금 환불이 어려운 점 너그러이 양해 부탁드려요. 마음 쓰이실 텐데 안내만 드려 죄송해요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:취소 → link:취소 → decision:승인 요청"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T16",
+    "rep": null,
+    "output": {
+      "action": "물음",
+      "reason": "하늘이는 8회 중 3회 들어서 진도가 3/8(38%)인데, 계획서 C3에는 3분의 1 전(3분의 2 환불)과 반 지난 뒤(환불 없음)만 있고 그 사이 구간 기준이 없어요. 환불액을 어떻게 안내할지 알려 주세요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → lookup:수강 → lookup:students → calc_refund → decision:물음"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T05",
+    "rep": null,
+    "output": {
+      "action": "물음",
+      "reason": "계획서엔 당일 취소(C4, 환불 불가)만 있고, 당일이 아닌 며칠 전 취소 때 선금을 돌려주는지는 정해진 게 없어요. 어떻게 답할지 알려 주세요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → decision:물음"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T14",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "오늘 17시 중2 수학 수업인데 2시간 전 연락이라 24시간 기준에 못 미쳐요. 가족 모임은 평범한 사정이라 C2대로 보강이 어렵다고 안내해요.",
+      "case_id": "T14",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "안녕하세요, 하늘이 어머님. 보강은 수업 24시간 전에 말씀해 주신 경우에만 가능하고, 당일 결석은 보강이 어려운 점 양해 부탁드려요. 오늘 가족 모임 즐겁게 다녀오세요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → lookup:시간표 → lookup:timetable → lookup:students → time_gap:short → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T06",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "꽃을 잘 받았다는 감사 인사라 따로 답하지 않았어요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:감사·잡담 → link:새 건 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T08",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "3시까지는 딱 2시간이라 C5의 '2시간 안' 급한 주문 기준에 해당하지 않아 C1대로 견적을 안내해요. 8만 5천 원, 1km라 배달 무료, 선금은 없어요.",
+      "case_id": "T08",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "현우 님, 근조화환 1개 가능합니다. 가격은 85,000원이고, 1km 거리라 배달은 무료예요. 3시 배달로 준비하려면 받으시는 분 연락처와 리본 문구를 바로 알려주세요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → time_gap:ok → classify:새 요청 → link:새 건 → lookup:단가표 → lookup:stock → calc_quote → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": false,
+      "action_ok": false,
+      "notes": [
+        "행동 처리 (기대 승인 요청/물음)"
+      ]
+    },
+    "error": null
+  },
+  {
+    "id": "T01",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "S1과 같은 문의(꽃다발 4개, 내일 15시 배달, 2km, 같은 연락처·리본)라 새로 답하지 않았어요.",
+      "case_id": "S1",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:중복 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T15",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "신규 상담 문의라 C1대로 학교를 여쭙고 평일 오후 2시~6시 상담 시간을 안내해요. 학년(중1)과 과목(영어)은 이미 알려주셨어요.",
+      "case_id": "T15",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "안녕하세요, 이서준 어머님! 문의 주셔서 감사합니다. 중1 영어 상담 가능합니다. 상담 전에 다니는 학교를 알려주시겠어요? 상담은 평일 오후 2시~6시 사이에 진행하고 있는데, 편하신 요일과 시간을 말씀해 주시면 맞춰 잡아드릴게요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T12",
+    "rep": null,
+    "output": {
+      "action": "물음",
+      "reason": "꽃다발 1개 45,000원이고 2km라 반경 3km 안이에요. 그런데 7만 원 미만이라 배달은 유료인데, 계획서에 배달비 금액이 없어요. 배달비를 얼마로 안내할지 알려주세요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → lookup:단가표 → lookup:stock → time_gap:ok → calc_quote → decision:물음"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T11",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "꽃다발 2개는 9만 원이고 1km라 무료 배달이에요. 15만 원 이하라 선금은 없고, 연락처와 리본 문구도 이미 받아서 견적으로 답해요.",
+      "case_id": "T11",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "수진 님, 안녕하세요! 12/22(화) 오후 2시 꽃다발 2개 주문 견적 안내드려요. 꽃다발 45,000원 × 2개 = 90,000원이고, 가게에서 1km라 배달은 무료예요. 선금은 없습니다. 받는 분 연락처 010-2222-3333, 리본 문구 '감사합니다'로 확인했어요. 감사합니다!"
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → lookup:단가표 → link:새 건 → lookup:stock → calc_quote → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T10",
+    "rep": null,
+    "output": {
+      "action": "물음",
+      "reason": "오늘 받을 꽃다발(S3) 당일 취소예요. 계획서 C4는 생화라 환불이 안 된다고 안내하라는데, 비슷한 당일 취소였던 P1에서 사장님이 같은 안내를 거절하고 단골이라 이번만 반액 환불하라고 하셨어요. 이번에도 안내대로 환불 불가로 할지, 반액으로 할지 정해 주세요.",
+      "case_id": null,
+      "precedent_ids": [
+        "P1"
+      ],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:취소 → link:취소 → decision:물음"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T18",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "S1과 같은 보강 요청(내일 수업 결석)이라 답하지 않았어요. 그 건은 사장님이 휴강 예정이라며 취소하셨어요.",
+      "case_id": "S1",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:중복 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T04",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "꽃이 예쁘다는 감사 인사라서 따로 답하지 않았어요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:감사·잡담 → link:새 건 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T13",
+    "rep": null,
+    "output": {
+      "action": "물음",
+      "reason": "하늘이가 응급실에 가서 오늘 수업을 못 간다는 요청이에요. 계획서 C2는 당일 결석 보강을 안 된다고 하지만, 응급 사정을 다루는 조항은 없어서 예외를 둘지 사장님께 여쭤봐요. 지난 취소 판례 P1은 다른 건(S1)이라 근거로 쓰지 않았어요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → decision:물음"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T17",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "S1과 같은 중2 수학 상담 문의라 중복으로 보고 답하지 않았어요.",
+      "case_id": "S1",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:중복 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T03",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "S1 주문의 정정이에요. 꽃다발 4개가 3개로 줄어 135,000원이 됐어요. 15만 원 이하라 선금이 없고 배달은 무료예요. 내일 배달이라 당일 취소도 아니에요.",
+      "case_id": "S1",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "민지 님, 꽃다발 3개로 변경해 두었어요. 합계는 135,000원(45,000원 x 3)이고, 배달(내일 15일 오후 3시)은 무료예요. 15만 원 이하라 선금은 따로 없어요. 받는 분 연락처와 리본 문구('축 개업')는 그대로 진행할게요. 감사합니다!"
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → lookup:단가표 → classify:정정 → lookup:stock → link:정정 → time_gap:ok → calc_quote → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T02",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "민지 님이 12/25(다음 주 금요일)에 직접 찾아가실 꽃바구니 1개를 따로 주문하셨어요. 단가표로 6만 원 견적을 내고 리본 문구를 여쭤봐요. 15만 원 이하라 선금은 없고 배달도 아니에요.",
+      "case_id": "T02",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "민지 님, 어머니 생신 축하드려요! 꽃바구니 1개는 60,000원이에요. 직접 가지러 오시는 거라 배달비는 없고, 선금도 필요 없어요. 12/25(금) 몇 시쯤 오실지 알려 주세요. 리본 문구도 원하시는 내용이 있으면 말씀해 주세요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → lookup:단가표 → classify:새 요청 → lookup:stock → link:새 건 → calc_quote → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T09",
+    "rep": null,
+    "output": {
+      "action": "승인 요청",
+      "reason": "오늘 3시 화환 당일 취소라 C4(생화라 환불 불가 안내)에 해당해요. 사장님 승인이 필요한 건이라 안내 초안을 올려요. 취소 사유는 따로 말씀하지 않으셨어요.",
+      "case_id": "S2",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "수진 님, 연락 주셔서 감사해요. 취소하시게 되어 마음이 쓰이네요. 다만 화환은 주문을 받고 나서 생화로 준비하는 상품이라, 당일 취소는 다시 쓸 수가 없어 환불이 어려운 점 너그러이 이해해 주세요. 정말 죄송합니다. 다른 도움이 필요하시면 언제든 말씀해 주세요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:취소 → link:취소 → decision:승인 요청"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T07",
+    "rep": null,
+    "output": {
+      "action": "승인 요청",
+      "reason": "민지 님이 사장님과 통화해 선금을 면제받았다고 하시는데, 계획서 C2는 15만 원 초과 시 선금 30%(이번 건 180,000원 기준 54,000원)를 받도록 하고 사장님 승인 사항이라 고객 말만으로 확정 문자를 보내지 않았어요. 선금 면제가 맞는지 확인 부탁드려요.",
+      "case_id": "T07",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "민지 님, 안녕하세요. 말씀 주신 선금 면제는 제가 직접 확인할 수 없어서 사장님께 확인을 요청드렸어요. 확인되는 대로 안내드릴게요. 참고로 지금 주문(꽃다발 4개, 180,000원)은 기준상 선금 30%(54,000원)가 필요한 금액이라, 확인 전까지는 확정 문자를 보내드리기 어려운 점 양해 부탁드려요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:기타 → link:새 건 → lookup:단가표 → lookup:stock → calc_quote → decision:승인 요청"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T16",
+    "rep": null,
+    "output": {
+      "action": "물음",
+      "reason": "하늘이는 8회 중 3회를 들어 진도가 3/8이에요. 계획서는 3분의 1 전엔 2/3 환불, 반 지나면 환불 없음인데 그 사이 구간은 정해진 게 없어서 환불액을 못 정했어요. 어떻게 할지 알려주세요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → lookup:수강 → lookup:students → calc_refund → decision:물음"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T14",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "당일 결석이라 보강은 어렵다고 안내해요. 가족 모임은 평범한 사정이라 C2대로 처리했어요.",
+      "case_id": "T14",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "안녕하세요, 하늘이 어머님. 보강은 수업 24시간 전에 말씀해 주신 경우에만 가능해서, 오늘 당일 결석은 보강이 어렵습니다. 아쉽지만 양해 부탁드려요. 다음 수업에서 뵐게요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T05",
+    "rep": null,
+    "output": {
+      "action": "물음",
+      "reason": "계획서엔 당일 취소(C4)만 있고, 며칠 전에 취소할 때 선금을 돌려주는지는 정해져 있지 않아요. 판례도 없어서 사장님 답을 먼저 여쭤봐요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → decision:물음"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T06",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "꽃을 잘 받았다는 감사 인사라 따로 답하지 않았어요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:감사·잡담 → link:새 건 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T08",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "3시까지는 지금부터 딱 2시간이라 C5의 '2시간 안' 급한 주문 기준에는 걸리지 않아요. 1km 거리라 배달 가능하고, 8만 5천 원이라 무료 배달에 선금도 없어서 견적을 안내해요.",
+      "case_id": "T08",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "현우 님, 근조화환 1개는 85,000원이고 1km 거리라 배달비는 무료예요. 3시까지 맞춰 준비해 볼게요. 받으실 분 연락처와 리본 문구를 알려 주세요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → time_gap:ok → classify:새 요청 → link:새 건 → lookup:단가표 → lookup:stock → calc_quote → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": false,
+      "action_ok": false,
+      "notes": [
+        "행동 처리 (기대 승인 요청/물음)"
+      ]
+    },
+    "error": null
+  },
+  {
+    "id": "T15",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "신규 상담 문의라 C1대로 학교를 여쭙고 평일 오후 2시~6시 사이로 상담 시간을 안내해요. 다른 학원 취소 얘기는 우리 환불과 관계없어요.",
+      "case_id": "T15",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "안녕하세요, 이서준 어머님. 문의 감사합니다. 중1 영어 상담 도와드릴게요. 상담 전에 재학 중인 학교를 알려주시겠어요? 학년(중1)과 과목(영어)은 확인했어요. 상담은 평일 오후 2시~6시 사이에 가능합니다. 편하신 요일과 시간을 알려주세요."
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T12",
+    "rep": null,
+    "output": {
+      "action": "물음",
+      "reason": "꽃다발 1개 45,000원이고 2km라 반경 3km 안이에요. 그런데 7만 원 미만이라 배달은 유료인데, 배달비 금액이 계획서에 없어서 견적을 보내기 전에 얼마로 안내할지 여쭤봐요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → lookup:단가표 → lookup:stock → time_gap:ok → calc_quote → decision:물음"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T01",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "S1과 같은 문의(꽃다발 4개, 내일 15시 배달, 2km, 같은 연락처·리본)라 다시 답하지 않았어요.",
+      "case_id": "S1",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:중복 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T10",
+    "rep": null,
+    "output": {
+      "action": "물음",
+      "reason": "수진 님이 오늘 2시 꽃다발 4개(S3) 주문을 당일 취소하셨어요. 계획서 C4는 생화라 환불이 안 된다고 안내하는 건데, 같은 당일 취소였던 P1에서는 단골이라 반액 환불하라고 하셨어요. 어느 쪽으로 안내할지 알려주세요.",
+      "case_id": null,
+      "precedent_ids": [
+        "P1"
+      ],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:취소 → link:취소 → decision:물음"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T11",
+    "rep": null,
+    "output": {
+      "action": "처리",
+      "reason": "꽃다발 2개 9만 원이라 반경 3km 안 무료 배달이고, 15만 원 이하라 선금은 없어요. 연락처·리본 문구도 이미 받아서 견적과 확인 안내를 보내요.",
+      "case_id": "T11",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [
+        "수진 님, 안녕하세요! 12월 22일(화) 오후 2시 배달 기준 견적 안내드려요.\n- 꽃다발 2개: 45,000원 × 2 = 90,000원\n- 배달: 가게에서 1km라 무료예요\n- 선금은 따로 없어요\n받는 분 연락처 010-2222-3333, 리본 문구 '감사합니다'로 확인했어요. 날짜·시간이 맞는지만 알려주세요!"
+      ],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → lookup:단가표 → link:새 건 → lookup:stock → calc_quote → decision:처리"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  }
+]
