@@ -36,8 +36,22 @@ def fact_key(facts: dict) -> tuple:
             float(dist) if dist is not None else None)
 
 
+def same_text_key(text: str) -> str:
+    """띄어쓰기·문장부호·이모티콘을 뺀 글자만. '보강 잡아주실 수 있을까요?' 와 '보강잡아주실수있을까요' 는 같다."""
+    return re.sub(r"[^0-9A-Za-z가-힣]", "", text or "").lower()
+
+
 def find_duplicate(history: dict, customer: str, facts: dict) -> str | None:
-    """같은 고객이 같은 내용으로 다시 보낸 '새 요청'이면 그 건 번호. 종료된 건도 포함(종료 후 재전송은 침묵)."""
+    """같은 고객이 같은 내용으로 다시 보낸 '새 요청'이면 그 건 번호. 종료된 건도 포함(종료 후 재전송은 침묵).
+
+    1) 글자가 그대로 같은 메시지면 분류 결과와 상관없이 중복이다.
+       (실제 평가 T18: 취소된 보강 요청을 똑같이 다시 보냈는데, 날짜가 비어 분류돼 새 건으로 열렸다)
+    2) 아니면 분류된 사실(품목·수량·날짜·대상·거리)로 비교한다."""
+    src = same_text_key(facts.get("source_text", ""))
+    if src:
+        for cid, c in history["cases"].items():
+            if c["customer"] == customer and any(same_text_key(f.get("source_text", "")) == src for f in c["facts_history"]):
+                return cid
     if facts.get("kind") != "새 요청":
         return None
     if not facts.get("items") and not facts.get("target_at"):
@@ -67,6 +81,7 @@ def merge_facts(old: dict, correction: dict) -> dict:
         if v not in (None, [], ""):
             new[k] = v
     new["kind"] = old.get("kind", "새 요청")
+    new["source_text"] = correction.get("source_text", old.get("source_text", ""))
     if correction.get("notes"):
         new["notes"] = correction["notes"]
     return new

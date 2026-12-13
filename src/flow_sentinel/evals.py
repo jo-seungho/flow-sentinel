@@ -72,6 +72,7 @@ def _seed(owner, state: Path, case: dict, classifier: Classifier) -> None:
     for sd in case.get("seed", []):
         ev = Event(id=sd["id"], customer=sd["customer"], received_at=sd["received_at"], text=sd["text"])
         facts = classifier(ev, _item_names(owner)).model_dump()
+        facts["source_text"] = ev.text  # 실제 classify_message 도구와 같게
         h.open_case(ev.id, ev.customer, facts, ev.id)
         h.add_decision({"event_id": ev.id, "customer": ev.customer, "action": "처리", "case_id": ev.id,
                         "reason": "(평가 준비) 이미 처리한 메시지", "clause_ids": [], "precedent_ids": []})

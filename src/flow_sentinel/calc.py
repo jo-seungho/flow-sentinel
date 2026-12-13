@@ -153,6 +153,15 @@ def time_gap(start: datetime, end: datetime, min_hours: float) -> Gap:
     return Gap(h, ok, f"{start:%m-%d %H:%M} → {end:%m-%d %H:%M} = {h:.1f}시간, 기준 {min_hours:g}시간 {'이상' if ok else '미만'}")
 
 
+def shift_date(base: datetime, days: int, hhmm: str | None = None) -> datetime:
+    """base 에서 days 일 앞뒤. hhmm 을 주면 그 시각으로 맞춘다. 예: 배달 12/15 15시, -1일, 18:00 → 12/14 18:00."""
+    t = base + timedelta(days=days)
+    if hhmm:
+        h, m = map(int, hhmm.split(":"))
+        t = t.replace(hour=h, minute=m, second=0, microsecond=0)
+    return t
+
+
 def next_weekday_time(after: datetime, weekday: str, hhmm: str) -> datetime:
     """after 이후(같은 날 포함, 지난 시각이면 다음 주) 처음 오는 '그 요일 그 시각'."""
     wd = WEEKDAYS.index(weekday)

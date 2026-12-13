@@ -235,3 +235,19 @@ def test_guard_messages_shown_to_owner_are_polite():
     assert len(msgs) == 12
     for m in msgs:
         assert not m.rstrip(")").endswith("다"), m
+
+
+def test_deadline_date_from_shift_date_can_appear_in_draft(tmp_path):
+    """실제 실행 F4a: 초안의 선금 기한 날짜(배달 전날)가 코드 계산값이 아니라 막혔다. 이제 shift_date 로 구하면 통과."""
+    from judge_fixtures import session_and_tools, setup_shop
+
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s, tools = session_and_tools(owner, state, ev["F4a"])
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools[name].invoke({})
+    tools["record_decision"].invoke({"action": "승인 요청", "reason": "선금 안내", "clause_ids": ["C2"]})
+    draft = "선금은 12/14 18시까지 부탁드려요."
+    assert s.send_problems(draft, ["C2"], check_approval=False)  # 계산 전엔 막힘
+    assert tools["shift_date"].invoke({"base": "2026-12-15T15:00", "days": -1, "hhmm": "18:00", "clause_ids": []}).startswith("거부")
+    assert tools["shift_date"].invoke({"base": "2026-12-15T15:00", "days": -1, "hhmm": "18:00", "clause_ids": ["C2"]}) == "2026-12-14T18:00:00"
+    assert s.send_problems(draft, ["C2"], check_approval=False) == []

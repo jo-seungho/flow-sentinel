@@ -139,7 +139,7 @@ uv run flow-sentinel reset
 
 `run` 을 LangSmith trace 를 켠 채 돌린 뒤 실행한다. 이벤트마다 가장 최근 실행 기록을 찾아 공개 링크(로그인 없이 보는 주소)를 만들고,
 AI가 부른 도구 순서와 결과를 `traces/<가게>-<이벤트>.json` 에, 목록을 `traces/README.md` 에 남긴다.
-판단 종류(처리·침묵·물음·거절·취소)는 실행 기록(`state/<가게>/history.json`)에서 읽는다. 대회 필수 다섯 가지가 다 있는지도 표에 표시된다.
+판단 종류는 실행 기록(`state/<가게>/history.json`)에서 읽는다. 승인돼 실제로 보낸 건은 "정상", 나머지는 침묵·물음·거절·취소 등 기록 그대로다. 대회 필수 다섯 가지가 다 있는지도 표에 표시된다.
 
 ```bash
 uv run flow-sentinel traces --owner flower  --events F1,F2,F4,F5   # 정상·침묵·거절·물음

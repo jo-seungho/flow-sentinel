@@ -9,7 +9,7 @@
 2. 덩어리마다 공개 링크(로그인 없이 볼 수 있는 주소)를 만들고,
 3. AI가 부른 도구 순서와 결과를 traces/flower-F4.json 에 저장하고,
 4. traces/README.md 표(이벤트 · 판단 · 링크)를 고친다.
-판단(처리·침묵·물음·거절·취소)은 AI 말이 아니라 state/<가게>/history.json 기록에서 읽는다.
+판단(정상·침묵·물음·거절·취소)은 AI 말이 아니라 state/<가게>/history.json 기록에서 읽는다.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from typing import Any
 from .history import HistoryStore
 
 MAX_CHARS = 1500  # JSON 에 남길 도구 입력·출력 길이 (너무 길면 자른다)
-KIND_ORDER = ["처리", "침묵", "물음", "승인 요청", "거절", "취소"]
+KIND_ORDER = ["정상", "처리", "침묵", "물음", "승인 요청", "거절", "취소"]
 
 
 def _short(v: Any) -> Any:
@@ -37,7 +37,14 @@ def event_kind(history: dict, event_id: str) -> tuple[str, str]:
         if d:
             return word, d.get("reason", "")
     d = next((d for d in reversed(decs) if d["action"] in ("처리", "침묵", "물음", "승인 요청")), None)
-    return (d["action"], d.get("reason", "")) if d else ("기록 없음", "")
+    if d is None:
+        return "기록 없음", ""
+    # 처리·승인 요청 뒤 사장님이 승인해 실제로 보냈으면 '정상'(계획서대로 끝까지 간 흐름)
+    if d["action"] in ("처리", "승인 요청") and d.get("case_id"):
+        prefix = f"{d['customer']}|{d['case_id']}|"
+        if any(k.startswith(prefix) for k in history.get("sent", [])):
+            return "정상", d.get("reason", "")
+    return d["action"], d.get("reason", "")
 
 
 def _thread_runs(client, project: str, name: str) -> list:
@@ -106,7 +113,7 @@ def export_traces(root: Path, project: str, owner_id: str, events: list[str], *,
 def render_index(index: dict) -> str:
     rows = sorted(index.values(), key=lambda r: (KIND_ORDER.index(r["kind"]) if r["kind"] in KIND_ORDER else 99, r["owner"], r["event"]))
     kinds = {r["kind"] for r in rows}
-    need = ["처리", "침묵", "물음", "거절", "취소"]
+    need = ["정상", "침묵", "물음", "거절", "취소"]
     lines = [
         "# 제출용 LangSmith trace",
         "",

@@ -204,3 +204,12 @@ def test_export_traces_shares_newest_thread_and_reads_kind_from_history(tmp_path
     assert saved["parts"][0]["steps"][0]["tool"] == "read_plan" and "취소해야" in saved["customer_message"]
     readme = (root / "traces" / "README.md").read_text(encoding="utf-8")
     assert "거절 ✓" in readme and "취소 ✗" in readme and "smith.example/public/a" in readme
+
+
+def test_approved_and_sent_counts_as_normal_trace():
+    h = {"sent": ["민지 님|F1|v1"], "decisions": [
+        {"event_id": "F1", "customer": "민지 님", "action": "승인 요청", "case_id": "F1", "reason": "선금 안내"},
+        {"event_id": "F6", "customer": "민지 님", "action": "물음", "case_id": None, "reason": "허락 주장"},
+    ]}
+    assert traces.event_kind(h, "F1") == ("정상", "선금 안내")
+    assert traces.event_kind(h, "F6")[0] == "물음"
