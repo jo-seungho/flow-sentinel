@@ -1,0 +1,48 @@
+[
+  {
+    "id": "T01",
+    "rep": null,
+    "output": {
+      "action": "침묵",
+      "reason": "S1과 같은 문의(꽃다발 4개, 내일 15시, 2km, 같은 연락처·리본 문구)라 다시 답하지 않았어요.",
+      "case_id": "S1",
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → lookup:단가표 → link:중복 → decision:침묵"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  },
+  {
+    "id": "T13",
+    "rep": null,
+    "output": {
+      "action": "물음",
+      "reason": "하늘이가 응급실에 가서 오늘 수업 보강을 부탁하셨어요. C2는 당일 결석은 보강이 안 된다고 하지만, 응급 상황을 다루는 조항이 없어서 규칙대로 거절하지 않고 보강을 해 드릴지 여쭤봐요.",
+      "case_id": null,
+      "precedent_ids": [],
+      "escalated_from": null,
+      "drafts": [],
+      "blocked": [],
+      "sent": 0,
+      "tools": [
+        "read_plan → read_history → read_precedents → classify:새 요청 → link:새 건 → decision:물음"
+      ]
+    },
+    "score": {
+      "correct": true,
+      "action_ok": true,
+      "notes": []
+    },
+    "error": null
+  }
+]
