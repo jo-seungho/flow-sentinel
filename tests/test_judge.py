@@ -349,7 +349,7 @@ def test_number_formats_and_amounts():
     """띄어 쓰거나 괄호를 쳐도 같은 번호로 본다. '원'이 붙은 숫자나 날짜는 번호가 아니다."""
     ids = guardrails.ids_in
     assert ids("계좌 123 456 789012") == {"123456789012"}
-    assert ids("(010) 9999-8888") == {"01099998888"}
+    assert "01099998888" in ids("(010) 9999-8888")  # 공백 조각 "9999-8888"도 원문에 있는 그대로라 같이 들어간다
     assert ids("123-4567890-12") == {"123456789012"}
     assert ids("문의 1588-9999") == {"15889999"}
     assert ids("받는 분 010-1234-5678, 리본") == {"01012345678"}
@@ -437,3 +437,45 @@ def test_codex_round3_old_quote_first_and_reason_pairs(tmp_path):
     assert s.send_problems("선금 54,000원을 입금해 주세요.", ["C2"], check_approval=False)
     assert s.send_problems("선금은 54,000원 → 0 원이에요.", ["C2"], check_approval=False) == []
     assert s.send_problems("계좌 123-456-789012만 이용해 주세요.", ["C2"], check_approval=False) == []
+
+
+def test_codex_round4_id_tails_amounts_and_link_order(tmp_path, monkeypatch):
+    """codex 4회차: 알려진 번호 + 꼬리 숫자, 모르는 번호 + 금액, 번호와 같은 숫자의 금액, 축약 금액 뒤 비율,
+    정정 연결 전에 견적부터 계산, 날짜만 바꾼 정정, 원문에 나란히 쓴 번호 두 개."""
+    known = {"123456789012"}
+    assert guardrails.check_draft_ids("계좌 123-456-789012-99로 입금해 주세요.", known)
+    assert guardrails.check_draft_ids("계좌 99-123-456-789012로 입금해 주세요.", known)
+    assert guardrails.check_draft_ids("입금 계좌 123-456-789013 120000원 보내 주세요.", set())
+    assert guardrails.check_draft_ids("입금 계좌 123-456-789013\n120,000원 보내 주세요.", set())
+    assert guardrails.check_draft_ids("계좌 123-456-789012 로 120,000원 보내 주세요.", known) == []
+    assert guardrails.check_draft_ids("꽃다발 123-456-789012 3개", known) == []  # 번호 뒤 수량 조각은 번호가 아님
+    allowed = guardrails.ledger_from_text("")
+    allowed["won"].add(120000)
+    stripped = guardrails.strip_known_ids("총액 15889999원 입금해 주세요.", {"15889999"})
+    assert guardrails.check_draft_numbers(stripped, allowed)
+    assert guardrails.check_reason_amounts("총액 99만\n30%를 선금으로 받아요.", {120000})
+    assert guardrails.check_reason_amounts("총액 12만\n30%를 선금으로 받아요.", {120000}) == []
+    both = guardrails.ids_in("계좌 123-456-789012 010-1234-5678 로 연락 주세요")
+    assert guardrails.check_draft_ids("계좌 123-456-789012로 입금해 주세요.", both) == []
+    assert guardrails.check_draft_ids("010-1234-5678로 연락드릴게요.", both) == []
+
+    # 정정 연결보다 견적을 먼저 계산해도(한 번에 부른 경우) 옛 품목 견적은 장부에 안 들어간다
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    s, tools = session_and_tools(owner, state, ev["F3"])
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message"):
+        tools[name].invoke({})
+    tools["calc_quote"].invoke(F1_QUOTE)  # link_message 보다 먼저
+    assert s.link and s.link["relation"] == "정정"
+    assert 54000 not in s.ledger["won"]
+
+    # 날짜만 바꾼 정정: 주문이 그대로라 지금 견적 = 옛 견적, 정상 안내가 막히면 안 된다
+    from judge_fixtures import FACTS
+    from flow_sentinel.schemas import MessageFacts
+    monkeypatch.setitem(FACTS, "F3d", MessageFacts(kind="정정", summary="배달 시간만 4시로", target_at="2026-12-15T16:00"))
+    ev_d = ev["F3"].model_copy(update={"id": "F3d", "text": "내일 배달 3시 말고 4시로 바꿔 주세요"})
+    s2, tools2 = session_and_tools(owner, state, ev_d)
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools2[name].invoke({})
+    tools2["calc_quote"].invoke(F1_QUOTE)
+    assert 54000 in s2.ledger["won"] and 180000 in s2.ledger["won"]

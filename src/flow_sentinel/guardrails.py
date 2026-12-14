@@ -80,8 +80,9 @@ def check_draft_numbers(draft: str, allowed: dict[str, set], before: dict[int, s
             continue
         problems.add(f"초안의 {_fmt(*b)} 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요")
     # 짝 없이 쓰인 정정 전 금액이 한 군데라도 있으면 막는다(같은 금액이 다른 데서 짝지어 쓰였어도)
-    for v, start, end in numbers.money_spans(draft):
-        if v in before and v not in allowed.get("won", set()) and not _has_pair(draft, end, before[v]):
+    masked = numbers.mask_non_money(draft)
+    for v, start, end in numbers.money_spans(masked):
+        if v in before and v not in allowed.get("won", set()) and not _has_pair(masked, end, before[v]):
             problems.add(f"초안의 {_fmt('won', v)} 은(는) 정정 전 금액이라 '→ 새 금액'과 같이만 쓸 수 있어요")
     return sorted(problems)
 
@@ -102,6 +103,7 @@ def _has_pair(text: str, end: int, news: set) -> bool:
 
 
 def _paired_old_amounts(text: str, before: dict[int, set]) -> set[int]:
+    text = numbers.mask_non_money(text)
     return {v for v, _, end in numbers.money_spans(text) if v in before and _has_pair(text, end, before[v])}
 
 
@@ -112,10 +114,9 @@ def _paired_old_amounts(text: str, before: dict[int, set]) -> set[int]:
 # 1) 알려진 번호(가게 자료·그 고객 원문)를 어떤 표기로 썼든 먼저 지우고
 # 2) 날짜·시각을 지운 뒤
 # 3) 남은 글에서 숫자 덩어리(숫자 사이에 하이픈·점·공백·괄호가 두 글자 이하로 끼어도 한 덩어리)가
-#    8자리 이상이면 모르는 번호로 보고 막는다. 금액("180000000원")은 뒤에 '원'이 붙어 빼 준다.
+#    8자리 이상이면 모르는 번호로 보고 막는다. 덩어리 끝의 금액·수량 조각("… 120000원")은 번호에서 뺀다.
 _SEP = r"[\s\-‐‑–—.()]"
 _CLUSTER = re.compile(r"\d(?:" + _SEP + r"{0,2}\d)*")
-_MONEY_AFTER = re.compile(r"\s*(?:원|만\s*원|천\s*원)")
 _DATE_TIME = re.compile(
     r"(?<!\d)\d{4}[-./]\s?(?:0?[1-9]|1[0-2])[-./]\s?(?:0?[1-9]|[12]\d|3[01])(?!\d)"  # 2026-12-15, 2026. 12. 15
     r"|(?<!\d)\d{1,2}:\d{2}(?!\d)"  # 15:00
@@ -123,31 +124,67 @@ _DATE_TIME = re.compile(
 ID_MIN_DIGITS = 8  # 1588-9999 같은 대표번호부터 번호로 본다
 
 
-def _flex(digits: str) -> re.Pattern:
-    """같은 번호를 어떤 구분자로 끊어 써도 찾는 패턴: 0-1-0 사이사이에 구분자 0~2글자."""
-    return re.compile(r"(?<!\d)" + (_SEP + "{0,2}").join(digits) + r"(?!\d)")
+# 번호 뒤에 이어지면 그 마지막 숫자 조각은 번호가 아니라 금액·수량이다: "…789012 120000원", "… 120,000원", "… 3개"
+_AMOUNT_AFTER = re.compile(r",\d{3}|\s*(?:원|만\s*원|천\s*원|개|명|다발|송이|%)")
+
+
+def _segmentable(digits: str, known: set[str]) -> bool:
+    """숫자열이 알려진 번호를 이어 붙인 것으로만 이루어졌나. "123456789012"+"99" 처럼 꼬리가 붙으면 아니다.
+    (codex 검토 4회: 알려진 번호 앞부분만 지우고 남은 '99'는 짧아서 통과했다)"""
+    if not digits:
+        return False
+    ok = [True] + [False] * len(digits)
+    for i in range(1, len(digits) + 1):
+        ok[i] = any(ok[i - len(k)] and digits[i - len(k):i] == k for k in known if len(k) <= i)
+    return ok[-1]
+
+
+def _id_spans(text: str):
+    """숫자 덩어리마다 (시작, 번호 부분의 끝, 번호 숫자). 덩어리 뒤에 원·개·",000" 이 붙으면 마지막
+    공백 조각은 금액·수량이라 번호에서 뺀다. (codex 검토 4회: "123-456-789013 120000원" 을 통째로 금액으로 보고 넘겼다)"""
+    for m in _CLUSTER.finditer(text):
+        seg = m.group()
+        if _AMOUNT_AFTER.match(text, m.end()):
+            cut = max(seg.rfind(c) for c in " \t\n\r\u3000")
+            seg = seg[:cut] if cut > 0 else ""
+        digits = re.sub(r"\D", "", seg)
+        if digits:
+            yield m.start(), m.start() + len(seg), digits
 
 
 def strip_known_ids(text: str, known: set[str]) -> str:
-    """알려진 번호를 글에서 지운다(표기 무관). 번호 숫자가 금액으로 잘못 읽히지 않게 숫자 대조 전에도 쓴다."""
-    for d in sorted(known, key=len, reverse=True):
-        text = _flex(d).sub(" ", text)
-    return text
+    """알려진 번호(나란히 둘 이상 써도)를 글에서 지운다(표기 무관). 번호 숫자가 금액으로 잘못 읽히지 않게
+    숫자 대조 전에도 쓴다. 번호 뒤에 붙은 금액·수량 조각은 남겨 금액 대조를 받게 한다(번호와 같은 숫자의
+    '15889999원'도 지우지 않는다: 번호의 출처가 금액의 근거는 아니다)."""
+    if not known:
+        return text
+    def once(t: str) -> str:
+        out, last = [], 0
+        for start, end, digits in _id_spans(t):
+            if _segmentable(digits, known):
+                out += [t[last:start], " " * (end - start)]
+                last = end
+        return "".join(out) + t[last:]
+    text = once(text)
+    text = _DATE_TIME.sub(lambda m: " " * len(m.group()), text)
+    return once(text)  # 날짜가 붙어 한 덩어리로 묶였던 번호도 다시 본다
 
 
 def _unknown_clusters(text: str) -> list[str]:
-    text = _DATE_TIME.sub(" ", text)
-    out = []
-    for m in _CLUSTER.finditer(text):
-        digits = re.sub(r"\D", "", m.group())
-        if len(digits) >= ID_MIN_DIGITS and not _MONEY_AFTER.match(text, m.end()):
-            out.append(digits)
-    return out
+    text = _DATE_TIME.sub(lambda m: " " * len(m.group()), text)
+    return [d for _, _, d in _id_spans(text) if len(d) >= ID_MIN_DIGITS]
 
 
 def ids_in(text: str) -> set[str]:
-    """글에 나온 계좌·전화번호(숫자 8자리 이상 덩어리)를 숫자만 남겨서 뽑는다. 가게 자료·고객 원문에서 '알려진 번호'를 만들 때."""
-    return set(_unknown_clusters(text))
+    """글에 나온 계좌·전화번호(숫자 8자리 이상 덩어리)를 숫자만 남겨서 뽑는다. 가게 자료·고객 원문에서 '알려진 번호'를 만들 때.
+    "123-456-789012 010-1234-5678" 처럼 공백으로 나란히 쓴 번호는 한 덩어리로도, 공백 조각 하나하나로도 넣는다.
+    (codex 검토 4회: 붙은 덩어리 하나만 넣어서 둘 중 하나만 쓴 초안이 막혔다)"""
+    out = set()
+    for d in _unknown_clusters(text):
+        out.add(d)
+    for piece in re.split(r"[\s\u3000]+", _DATE_TIME.sub(" ", text)):
+        out |= set(_unknown_clusters(piece))
+    return out
 
 
 def check_draft_ids(draft: str, known: set[str]) -> list[str]:
@@ -163,6 +200,7 @@ def check_reason_amounts(reason: str, allowed_won: set, before: dict[int, set] |
     (codex 검토: 손님 문자 금액만 대조하고, 사장님이 보는 이유 칸 금액은 AI가 아무 숫자나 써도 통과했다)"""
     before = before or {}
     bad = set()
+    reason = numbers.mask_non_money(reason)
     for v, _, end in numbers.money_spans(reason):
         if v in allowed_won:
             continue

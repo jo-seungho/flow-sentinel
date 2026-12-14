@@ -144,6 +144,8 @@ class JudgeSession:
     events: list[str] = field(default_factory=list)  # 테스트·화면용 도구 호출 기록
     # classify_message 와 link_message 를 AI가 한 번에(병렬로) 부르면 둘이 동시에 돈다. 분류는 한 번만 하게 잠근다.
     _classify_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    # link_message 와 calc_quote 를 한 번에 부르면 견적이 정정 연결 전에 계산될 수 있다. 연결도 한 번만, 잠가서 한다.
+    _link_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     # --- 공용 ---
     def plan_record(self) -> dict | None:
@@ -347,10 +349,15 @@ def make_tools(s: JudgeSession) -> list:
         shown = {k: v for k, v in s.facts.items() if k != "source_text"}
         return json.dumps(shown, ensure_ascii=False)
 
-    @tool
-    def link_message() -> str:
-        """지금 메시지가 이전 건과 어떤 관계인지 코드가 확인한다: 같은 내용 재전송(중복), 정정(바뀐 점), 새 건."""
+    def ensure_link() -> None:
+        """이전 건과의 관계를 한 번만 정한다. link_message 와 calc_quote 가 같이 쓴다.
+        (codex 검토 4회: 두 도구를 한 번에 부르면 calc_quote 가 정정 연결 전에 옛 품목 견적을 장부에 넣을 수 있었다)"""
         ensure_facts()  # 분류 전이면 여기서 분류한다(두 도구를 한 번에 불러도 순서가 꼬이지 않게)
+        with s._link_lock:
+            if s.link is None:
+                _compute_link()
+
+    def _compute_link() -> None:
         h = s.history.load()
         cust = s.event.customer
         dup = linking.find_duplicate(h, cust, s.facts)
@@ -376,6 +383,11 @@ def make_tools(s: JudgeSession) -> list:
         else:
             s.link = {"relation": "새 건", "case_id": None}
         s.events.append(f"link:{s.link['relation']}")
+
+    @tool
+    def link_message() -> str:
+        """지금 메시지가 이전 건과 어떤 관계인지 코드가 확인한다: 같은 내용 재전송(중복), 정정(바뀐 점), 새 건."""
+        ensure_link()
         return json.dumps(s.link, ensure_ascii=False)
 
     @tool
@@ -400,13 +412,21 @@ def make_tools(s: JudgeSession) -> list:
         dlv = data.get("delivery", {})
         q = calc.quote(items, data.get("items", []), distance_km=distance_km, radius_km=dlv.get("radius_km"),
                        free_over=dlv.get("free_over"), deposit_over=deposit_over, deposit_rate=rate)
-        def _norm(its):
-            return sorted((i["name"], i["qty"]) for i in its)
+        def _sig(its, km):
+            return sorted((i["name"], i["qty"]) for i in its), km
 
-        # 정정 중에 '정정 전 품목'으로 견적을 내면 그건 지금 받을 돈이 아니다. 장부에 안 넣고(정정 전 금액은
-        # 아래 before 짝으로만 쓴다). (codex 검토 3회: 옛 견적을 먼저 계산하면 옛 선금을 그대로 청구할 수 있었다)
-        old_quote_only = bool(s.link and s.link.get("relation") == "정정"
-                              and _norm(items) == _norm(s.link["old_facts"].get("items", [])))
+        ensure_facts()
+        if s.facts["kind"] == "정정":
+            ensure_link()  # 정정이면 연결을 먼저 정해야 이 견적이 옛 견적인지 안다
+        # 정정 중에 '정정 전 주문'(품목·거리)으로 견적을 내면 그건 지금 받을 돈이 아니다. 장부에 안 넣고(정정 전
+        # 금액은 아래 before 짝으로만 쓴다). (codex 검토 3회: 옛 견적을 먼저 계산하면 옛 선금을 그대로 청구할 수 있었다)
+        # 단, 날짜만 바꾼 정정처럼 주문이 그대로면 옛 견적이 곧 지금 견적이다. (codex 검토 4회: 그것까지 막았다)
+        old_quote_only = False
+        if s.link and s.link.get("relation") == "정정":
+            of, nf = s.link["old_facts"], s.link["new_facts"]
+            old_sig = _sig(of.get("items", []), of.get("distance_km"))
+            new_sig = _sig(nf.get("items", []), nf.get("distance_km"))
+            old_quote_only = old_sig != new_sig and _sig(items, distance_km) == old_sig
         if not old_quote_only:
             s.remember("won", *q.numbers().values())
             s.remember("count", *[ln["qty"] for ln in q.lines])

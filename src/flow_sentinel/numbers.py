@@ -74,6 +74,14 @@ def money_spans(text: str) -> list[tuple[int, int, int]]:
     return out
 
 
+def mask_non_money(text: str) -> str:
+    """비율·수량·'N월 N일' 자리를 같은 길이의 공백으로 가린다. 위치는 그대로라 money_spans 와 같이 쓴다.
+    (codex 검토 4회: "총액 99만\n30%" 에서 99만과 다음 줄 30을 한 금액 후보로 읽고 통째로 버렸다)"""
+    for pat in (_DATE, _PERCENT, _COUNT):
+        text = pat.sub(lambda m: " " * len(m.group()), text)
+    return text
+
+
 def _money(text: str) -> set[int]:
     return {v for v, _, _ in money_spans(text)}
 
