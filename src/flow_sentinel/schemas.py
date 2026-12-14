@@ -20,8 +20,9 @@ class Clause(BaseModel):
     owner_approval: bool = Field(
         description="고객에게 내보내기 전에 사장님 승인이 꼭 필요한 조항이면 true."
     )
-    source: Literal["문장", "사례 답", "거절 사유"] = Field(
-        description="이 조항이 어디서 왔나: 사장님 원래 문장, 사례 질문에 대한 답, 계획서 거절 사유."
+    source: Literal["문장", "사례 답", "거절 사유", "판례"] = Field(
+        description="이 조항이 어디서 왔나: 사장님 원래 문장, 사례 질문에 대한 답, 계획서 거절 사유, "
+        "사장님이 규칙으로 올리기로 고른 판례."
     )
 
 

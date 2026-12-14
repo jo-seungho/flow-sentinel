@@ -119,6 +119,22 @@ class PrecedentStore:
         self.file.save(items)
         return pid
 
+    def get(self, pid: str) -> dict | None:
+        return next((p for p in self.all() if p["id"] == pid), None)
+
+    def update(self, pid: str, **fields: Any) -> None:
+        """판례에 기록을 덧붙인다. 지금은 '규칙으로 올릴까요?' 답(promotion)만 여기로 들어온다.
+        판정 자체(decision·reason)는 사람이 내린 것이라 고치지 않는다."""
+        if {"decision", "reason", "customer", "situation"} & set(fields):
+            raise ValueError("판례의 판정 내용은 고치지 않는다")
+        items = self.all()
+        for p in items:
+            if p["id"] == pid:
+                p.update(fields)
+                self.file.save(items)
+                return
+        raise KeyError(pid)
+
     def related(self, customer: str | None = None) -> list[dict]:
         """같은 고객 판례를 먼저, 나머지를 뒤에. 고르는 건 AI가, 근거로 대는 건 기록에 남는다."""
         items = self.all()
