@@ -1,4 +1,4 @@
-"""명령줄 입구: `flow-sentinel plan | run | status | reset`.
+"""명령줄 입구: `flow-sentinel plan | run | eval | traces | web | status | reset`.
 
 예)
     uv run flow-sentinel plan --owner flower
@@ -8,6 +8,7 @@
     uv run flow-sentinel eval                 # 함정 메시지 평가셋 × 3회
     uv run flow-sentinel eval --suite plan    # 계획서 사례 질문이 숨은 빈칸을 짚나 × 3회
     uv run flow-sentinel traces --owner flower --events F1,F2,F4,F5
+    uv run flow-sentinel web                  # 시연용 웹 화면 (브라우저에서 버튼으로 답한다)
     uv run flow-sentinel status
     uv run flow-sentinel reset --owner flower
 """
@@ -162,6 +163,23 @@ def cmd_traces(args, root: Path) -> int:
     return 0
 
 
+def cmd_web(args, root: Path) -> int:
+    from .judge_agent import make_classifier
+    from .web import WebApp, serve
+
+    owners = [args.owner] if args.owner else None
+    if owners:
+        load_owner(root / "data", args.owner)  # 없는 가게면 여기서 안내하고 멈춘다
+    if not os.getenv("ANTHROPIC_API_KEY"):
+        raise SystemExit("ANTHROPIC_API_KEY 가 없어요. 저장소 루트의 .env 에 넣어 주세요 (README 참고).")
+    tracing = os.getenv("LANGSMITH_TRACING", "").lower() == "true" and os.getenv("LANGSMITH_API_KEY")
+    print(f"웹 화면 시작 (모델 {args.model}, LangSmith trace {'켜짐' if tracing else '꺼짐'}). "
+          "판단·기록은 run·plan 명령과 같은 엔진이 해요.")
+    app = WebApp(root, lambda: make_model(args.model), make_classifier, owner_ids=owners)
+    serve(app, args.port, open_browser=not args.no_open)
+    return 0
+
+
 def cmd_status(args, root: Path) -> int:
     data_dir, state_dir = root / "data", root / "state"
     owners = [args.owner] if args.owner else list_owners(data_dir)
@@ -233,6 +251,12 @@ def main(argv: list[str] | None = None) -> int:
     pt.add_argument("--events", required=True, help="이벤트 번호들, 쉼표로. 예: F1,F2,F4,F5")
     pt.add_argument("--no-share", action="store_true", help="공개 링크는 만들지 않고 JSON 만 저장")
 
+    pw = sub.add_parser("web", help="시연용 웹 화면: 계획서 만들기·메시지 받기·승인 카드를 브라우저에서 버튼으로")
+    pw.add_argument("--owner", help="이 가게만 보여준다 (없으면 꽃집·학원 둘 다, 위쪽 탭으로 바꿈)")
+    pw.add_argument("--port", type=int, default=8765, help="주소 http://127.0.0.1:<port>/ (기본 8765)")
+    pw.add_argument("--no-open", action="store_true", help="브라우저를 자동으로 열지 않는다")
+    pw.add_argument("--model", default=os.getenv("FLOW_SENTINEL_MODEL", DEFAULT_MODEL))
+
     ps = sub.add_parser("status", help="계획서 버전과 stale 여부를 본다")
     ps.add_argument("--owner")
 
@@ -240,7 +264,8 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--owner")
 
     args = p.parse_args(argv)
-    cmds = {"plan": cmd_plan, "run": cmd_run, "eval": cmd_eval, "traces": cmd_traces, "status": cmd_status, "reset": cmd_reset}
+    cmds = {"plan": cmd_plan, "run": cmd_run, "eval": cmd_eval, "traces": cmd_traces, "web": cmd_web,
+            "status": cmd_status, "reset": cmd_reset}
     return cmds[args.cmd](args, root)
 
 

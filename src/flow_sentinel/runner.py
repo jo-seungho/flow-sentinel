@@ -19,7 +19,11 @@ AI가 고객에게 보내려고(send_message) 하면 deepagents 가 거기서 �
 deepagents 의 답은 승인/거절 두 가지뿐이라 '취소'는 거절에 취소 사유를 담아 넘긴다.
 건이 끝났다는 기록은 AI 말에 맡기지 않고 여기 코드가 남긴다 (spikes/hitl/NOTES.md).
 
-거절·취소로 판례가 생기면 바로 이어서 "이번 판례를 규칙으로 반영해서 새 계획서를 만들까요?"를 묻는다.
+AI가 '물음'으로 끝내면(계획서에 없는 상황이라 지어내지 않고 멈춤) 사장님께 그 물음을 보여주고 답을 받는다.
+답하면 그 답이 판례(decision '답')로 남아 다음 메시지부터 근거가 된다. 답하지 않으면(나중에 볼게요) 기록만 남는다.
+그 고객에게 이번 메시지 답장을 다시 쓰지는 않는다(이번 건은 사장님이 직접 챙긴다).
+
+거절·취소·답으로 판례가 생기면 바로 이어서 "이번 판례를 규칙으로 반영해서 새 계획서를 만들까요?"를 묻는다.
 '네'면 그 메시지 처리가 끝난 뒤 promote.py 가 새 계획서 안을 만들고, 사장님이 그 안을 고를지 정한다.
 다음 메시지부터는 (골랐으면) 새 계획서로 판단한다.
 """
@@ -97,6 +101,26 @@ def render_request(req: SendRequest) -> str:
     return "\n".join(lines)
 
 
+@dataclass
+class QuestionRequest:
+    """AI가 '물음'으로 끝낸 메시지 하나. 사장님께 보여주고 답을 받는다."""
+
+    event: Event
+    case_id: str | None
+    question: str  # AI가 record_decision 에 적은 이유 = 사장님께 묻는 말
+    clause_lines: list[str]
+    precedents: list[dict]
+
+
+def render_question(q: QuestionRequest) -> str:
+    lines = ["", f"┌─ AI가 여쭤봐요 · {q.event.id} · {q.event.customer}" + (f" · 건 {q.case_id}" if q.case_id else ""),
+             f"│ 고객 메시지: {q.event.text}", f"│ AI 물음: {q.question}"]
+    lines += [f"│ 근거 조항: {cl}" for cl in q.clause_lines]
+    lines += [f"│ 근거 판례: {p['id']} {p['customer']} · 사장님 {p['decision']}: {p['reason']}" for p in q.precedents]
+    lines.append("└─ 어떻게 할지 적어 주시면 판례로 남아 다음 판단 근거가 돼요. (그냥 Enter 면 나중에 볼게요)")
+    return "\n".join(lines)
+
+
 PROMOTE_QUESTION = "이번 판례({pid})를 규칙으로 반영해서 새 계획서를 만들까요?"
 
 
@@ -107,6 +131,9 @@ class Approver(Protocol):
     def ask_promote(self, req: SendRequest, precedent_id: str) -> bool: ...
 
     def review_promotion(self, view: PromotionView) -> str: ...  # approve | reject | hold
+
+    # AI가 '물음'으로 끝냈을 때 사장님 답(없으면 None = 나중에 볼게요). 없는 사장님 대역은 묻지 않는다.
+    def answer_question(self, q: QuestionRequest) -> str | None: ...
 
 
 class InteractiveApprover:
@@ -133,7 +160,12 @@ class InteractiveApprover:
             r = self.ask(prompt)
         return r.strip()
 
-    def ask_promote(self, req: SendRequest, precedent_id: str) -> bool:
+    def answer_question(self, q: QuestionRequest) -> str | None:
+        self.say(render_question(q))
+        a = self.ask("사장님 답 (Enter 면 나중에)> ").strip()
+        return a or None
+
+    def ask_promote(self, req: SendRequest | QuestionRequest, precedent_id: str) -> bool:
         self.say("\n" + PROMOTE_QUESTION.format(pid=precedent_id))
         self.say("  [y] 네, 앞으로도 이렇게 해요 (새 계획서 안을 만들어 보여드려요)")
         self.say("  [n] 아니요, 이번 한 번만이에요 (판례로만 남아요)")
@@ -167,11 +199,15 @@ class ScriptedApprover:
 
     거절·취소엔 "규칙으로 넣을까요?" 답(promote: true/false)을 같이 적는다. 없으면 '아니요'.
     promote 가 true 면 새 계획서 안을 쓸지(promote_review: approve/reject)도 적는다. 없으면 '보류'(안 바꿈).
+
+    AI가 '물음'으로 끝낸 메시지의 사장님 답은 questions 에 적는다. 없으면 답하지 않은 것(기록만, 판례 없음).
+        {"questions": {"F4": {"answer": "수진 님은 단골이라 반액 환불해줘", "promote": true, "promote_review": "approve"}}}
     """
 
     def __init__(self, data: dict, ask_ids: set[str] | None = None,
                  interactive: InteractiveApprover | None = None, say: SAY = print):
         self.approvals = {k: list(v) for k, v in data.get("approvals", {}).items()}
+        self.questions: dict[str, dict] = dict(data.get("questions", {}))
         self.ask_ids = ask_ids or set()
         self.interactive = interactive
         self.say = say
@@ -186,6 +222,13 @@ class ScriptedApprover:
                     raise SystemExit(f"answers 파일 {eid}: promote 는 거절·취소에만, true / false 로 적어요")
                 if "promote_review" in a and (a.get("promote") is not True or a["promote_review"] not in ("approve", "reject")):
                     raise SystemExit(f"answers 파일 {eid}: promote_review 는 promote 가 true 일 때만, approve / reject 로 적어요")
+        for eid, q in self.questions.items():
+            if not isinstance(q, dict) or not str(q.get("answer", "")).strip():
+                raise SystemExit(f"answers 파일 questions.{eid}: answer(사장님 답)를 적어요")
+            if "promote" in q and not isinstance(q["promote"], bool):
+                raise SystemExit(f"answers 파일 questions.{eid}: promote 는 true / false 로 적어요")
+            if "promote_review" in q and (q.get("promote") is not True or q["promote_review"] not in ("approve", "reject")):
+                raise SystemExit(f"answers 파일 questions.{eid}: promote_review 는 promote 가 true 일 때만, approve / reject 로 적어요")
 
     @classmethod
     def from_file(cls, path: Path, **kw) -> ScriptedApprover:
@@ -208,7 +251,19 @@ class ScriptedApprover:
         return a["decision"], msg
 
 
-    def ask_promote(self, req: SendRequest, precedent_id: str) -> bool:
+    def answer_question(self, q: QuestionRequest) -> str | None:
+        if q.event.id in self.ask_ids and self.interactive is not None:
+            return self.interactive.answer_question(q)
+        self.say(render_question(q))
+        a = self.questions.get(q.event.id)
+        if not a:
+            self.say("→ 답 파일에 이 물음의 답이 없어서 기록만 남겨요")
+            return None
+        self.last[q.event.id] = a  # 규칙으로 넣을지(promote)도 여기서 읽는다
+        self.say(f"→ 사장님 답: {a['answer']}  (파일 답)")
+        return str(a["answer"]).strip()
+
+    def ask_promote(self, req: SendRequest | QuestionRequest, precedent_id: str) -> bool:
         if req.event.id in self.ask_ids and self.interactive is not None:
             return self.interactive.ask_promote(req, precedent_id)
         yes = bool(self.last.get(req.event.id, {}).get("promote", False))
@@ -322,7 +377,7 @@ class _Gate:
             msg = f"사장님 거절: {reason}. 이 초안은 보내지 않았고 판례 {pid} 로 남겼다. 고쳐서 다시 보내지도 말고 여기서 끝내라."
         return {"type": "reject", "message": msg}
 
-    def _ask_promote(self, req: SendRequest, pid: str) -> None:
+    def _ask_promote(self, req: SendRequest | QuestionRequest, pid: str) -> None:
         """판례가 저절로 규칙이 되진 않는다. 사장님께 묻고, 답을 판례에 적어 둔다."""
         ask = getattr(self.approver, "ask_promote", None)
         yes = bool(ask(req, pid)) if ask else False
@@ -340,6 +395,33 @@ class _Gate:
         s.history.add_decision({"event_id": s.event.id, "customer": s.event.customer, "action": "코드 거부",
                                 "case_id": (s.decision or {}).get("case_id"), "reason": msg, "draft": text})
         return {"type": "reject", "message": f"{msg} {then}"}
+
+
+def _ask_owner(s: JudgeSession, gate: _Gate, approver: Approver, out: EventOutcome) -> None:
+    """AI가 물음으로 끝냈다. 사장님께 물음을 보여주고, 답하면 판례로 남기고 '규칙으로 넣을까요?'까지 묻는다."""
+    ask = getattr(approver, "answer_question", None)
+    if ask is None:  # 평가용 사장님 대역 등: 묻지 않고 기록만
+        return
+    dec = s.decision or {}
+    plan = (s.plan_record() or {}).get("plan", {"clauses": []})
+    by_id = {c["id"]: c for c in plan["clauses"]}
+    cited_p = {p["id"]: p for p in s.precedents.all()}
+    q = QuestionRequest(
+        event=s.event, case_id=dec.get("case_id"), question=dec.get("reason", ""),
+        clause_lines=[f"{c}. {by_id[c]['when']} → {by_id[c]['then']}" for c in dec.get("clause_ids", []) if c in by_id],
+        precedents=[cited_p[p] for p in dec.get("precedent_ids", []) if p in cited_p],
+    )
+    answer = ask(q)
+    if not answer:
+        out.owner.append("나중에 볼게요")
+        return
+    pid = s.precedents.add(customer=s.event.customer, case_id=q.case_id or "",
+                           situation=f"고객: {s.event.text} / AI 물음: {q.question}", decision="답", reason=answer)
+    s.history.add_decision({"event_id": s.event.id, "customer": s.event.customer, "case_id": q.case_id,
+                            "action": "사장님 답", "reason": answer, "precedent_ids": [pid]})
+    out.owner.append(f"답: {answer}")
+    gate.say(f"[사장님 답 → 판례 {pid}로 기록]")
+    gate._ask_promote(q, pid)
 
 
 def handle_event(
@@ -398,6 +480,9 @@ def handle_event(
         say(f"→ {out.action}" + (f" (건 {out.case_id})" if out.case_id else "") + f": {out.reason}")
     if out.sent:
         say(f"→ 보냄 {out.sent}통 (모의 발송: state/{owner.id}/outbox.jsonl)")
+
+    if out.action == "물음":
+        _ask_owner(s, gate, approver, out)
 
     # 사장님이 '네, 규칙으로'를 고른 판례가 있으면 새 계획서 안을 만들어 고르게 한다 (promote.py)
     review = getattr(approver, "review_promotion", None)
