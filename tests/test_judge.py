@@ -280,3 +280,30 @@ def test_guard_account_and_phone_numbers_must_come_from_data(tmp_path):
     assert bad == ["초안의 번호 123456789013 은(는) 가게 자료나 고객 메시지에 있는 번호가 아니에요"]
     # 날짜(8자리)는 번호로 안 본다
     assert guardrails.ids_in("배달은 2026-12-15 오후 3시") == set()
+
+
+def test_link_before_classify_classifies_once(tmp_path):
+    """실제 실행: AI가 classify_message 와 link_message 를 한 번에 불러 link 가 먼저 돌면 매번 '거부'가 trace 에 남았다.
+    이제 link 가 분류를 대신 하고, 뒤이은 classify 는 같은 결과를 돌려준다(분류는 한 번만)."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s, tools = session_and_tools(owner, state, ev["F7"])
+    calls = []
+    real = s.classifier
+    s.classifier = lambda e, names: calls.append(e.id) or real(e, names)
+    link = tools["link_message"].invoke({})
+    assert not link.startswith("거부") and json.loads(link)["relation"] == "새 건"
+    assert json.loads(tools["classify_message"].invoke({}))["kind"] == "감사·잡담"
+    assert calls == ["F7"] and s.events.count("classify:감사·잡담") == 1
+
+
+def test_draft_may_mention_date_of_customers_existing_order(tmp_path):
+    """평가 T07: 기존 주문 얘기를 하며 '내일(12/15) 주문 건'이라고 적은 초안이 '계산 안 한 날짜'로 막혔다.
+    이 고객 건에 이미 기록된 날짜는 쓸 수 있다. 다른 날짜는 여전히 막힌다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    s, tools = session_and_tools(owner, state, ev["F6"])
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools[name].invoke({})
+    tools["record_decision"].invoke({"action": "승인 요청", "reason": "확정 문자 요청", "clause_ids": ["C2"]})
+    assert s.send_problems("내일(12/15) 주문 건은 선금 확인 뒤 확정 안내드릴게요.", ["C2"], check_approval=False) == []
+    assert s.send_problems("12/16 주문 건은 선금 확인 뒤 안내드릴게요.", ["C2"], check_approval=False)

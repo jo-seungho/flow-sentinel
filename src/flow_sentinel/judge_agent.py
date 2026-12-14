@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from fractions import Fraction
@@ -138,6 +139,8 @@ class JudgeSession:
     # 사장님이 이 메시지에서 거절·취소를 눌렀나. 눌렀으면 이번 메시지에선 더 보내지 않는다(runner.py 가 막음).
     owner_stopped: str | None = None
     events: list[str] = field(default_factory=list)  # 테스트·화면용 도구 호출 기록
+    # classify_message 와 link_message 를 AI가 한 번에(병렬로) 부르면 둘이 동시에 돈다. 분류는 한 번만 하게 잠근다.
+    _classify_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     # --- 공용 ---
     def plan_record(self) -> dict | None:
@@ -207,6 +210,12 @@ class JudgeSession:
         allowed = guardrails.ledger_from_text(self.clause_text(clause_ids))
         for k, vs in self.ledger.items():
             allowed[k] |= vs
+        # 이 고객의 건에 이미 기록된 배달일·수업일은 다시 말할 수 있다("내일(12/15) 주문 건은…").
+        # (평가 T07: 기존 주문 얘기에 날짜를 적은 초안이 '계산 안 한 날짜'로 막혔던 것)
+        for c in self.history.load()["cases"].values():
+            if c["customer"] == self.event.customer and c.get("facts", {}).get("target_at"):
+                d = _iso(c["facts"]["target_at"])
+                allowed["date"].add(f"{d.month:02d}-{d.day:02d}")
         problems += guardrails.check_draft_numbers(text, allowed)
         problems += guardrails.check_draft_ids(text, self.known_ids())
         return problems
@@ -308,25 +317,32 @@ def make_tools(s: JudgeSession) -> list:
 
     # ---------------- 판단 재료 ----------------
 
+    def ensure_facts() -> None:
+        """메시지 분류를 한 번만 한다. classify_message 와 link_message 가 같이 쓴다.
+        (실제 실행: AI가 두 도구를 한 번에 불러 link 가 먼저 돌면 매번 '거부: classify 먼저'가 trace 에 남았다)"""
+        with s._classify_lock:
+            if s.facts is not None:
+                return
+            facts = s.classifier(s.event, s.item_names()).model_dump()
+            facts["source_text"] = s.event.text  # 글자 그대로 같은 재전송을 코드가 알아보게 (linking.find_duplicate)
+            s.facts = facts
+            s.events.append(f"classify:{facts['kind']}")
+            if facts.get("target_at"):
+                d = _iso(facts["target_at"])
+                s.remember("date", f"{d.month:02d}-{d.day:02d}")
+            s.remember("count", *[i["qty"] for i in facts["items"]])
+
     @tool
     def classify_message() -> str:
         """지금 메시지를 분류하고 사실(품목·수량·날짜·대상 등)을 뽑는다. Claude 구조화 출력."""
-        facts = s.classifier(s.event, s.item_names())
-        s.facts = facts.model_dump()
-        s.facts["source_text"] = s.event.text  # 글자 그대로 같은 재전송을 코드가 알아보게 (linking.find_duplicate)
-        s.events.append(f"classify:{s.facts['kind']}")
+        ensure_facts()
         shown = {k: v for k, v in s.facts.items() if k != "source_text"}
-        if s.facts.get("target_at"):
-            d = _iso(s.facts["target_at"])
-            s.remember("date", f"{d.month:02d}-{d.day:02d}")
-        s.remember("count", *[i["qty"] for i in s.facts["items"]])
         return json.dumps(shown, ensure_ascii=False)
 
     @tool
     def link_message() -> str:
         """지금 메시지가 이전 건과 어떤 관계인지 코드가 확인한다: 같은 내용 재전송(중복), 정정(바뀐 점), 새 건."""
-        if s.facts is None:
-            return _refuse(["classify_message 를 먼저 불러라"])
+        ensure_facts()  # 분류 전이면 여기서 분류한다(두 도구를 한 번에 불러도 순서가 꼬이지 않게)
         h = s.history.load()
         cust = s.event.customer
         dup = linking.find_duplicate(h, cust, s.facts)
