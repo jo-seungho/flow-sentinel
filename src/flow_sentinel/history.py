@@ -1,9 +1,13 @@
 """이력과 판례 (LLM 없이 도는 순수 코드).
 
-    state/<가게>/history.json     건(case), 판단 기록, 보낸 메시지의 멱등키
+    state/<가게>/history.json     건(case), 진행 예정(pending), 판단 기록, 보낸 메시지의 멱등키
     state/<가게>/precedents.json  판례: 사장님이 거절·취소하거나 AI 물음에 답하며 남긴 사유 (사람이 판정한 것만)
 
 '건'은 고객 한 명의 일 하나다(주문 하나, 보강 하나). 정정이 오면 같은 건의 버전이 올라간다.
+
+'진행 예정'은 AI가 사장님께 물음으로 넘긴 메시지다. 사장님이 아직 아무것도 정하지 않았으니 건(진행 중인 일)이 아니다.
+같은 고객이 같은 문자를 다시 보내면 이 칸을 근거로 침묵하고(사장님께 두 번 묻지 않음), 사장님이 답하면 닫힌다.
+(2026-12-14 자기 결정: "물음으로 끝난 문자는 승인 안 됐으니 진행 중인 일로 분류하면 안 된다. 임시 분류 영역이 필요하다")
 """
 
 from __future__ import annotations
@@ -35,7 +39,7 @@ class _JsonFile:
 
 class HistoryStore:
     def __init__(self, state_dir: Path, owner_id: str):
-        self.file = _JsonFile(state_dir / owner_id / "history.json", {"cases": {}, "decisions": [], "sent": [], "processed": []})
+        self.file = _JsonFile(state_dir / owner_id / "history.json", {"cases": {}, "pending": {}, "decisions": [], "sent": [], "processed": []})
 
     def load(self) -> dict[str, Any]:
         return self.file.load()
@@ -73,6 +77,29 @@ class HistoryStore:
 
     def case(self, case_id: str) -> dict | None:
         return self.load()["cases"].get(case_id)
+
+    # --- 진행 예정 (사장님 답을 기다리는 물음) ---
+    WAITING = "사장님 답 기다림"
+
+    def add_pending(self, pending_id: str, customer: str, facts: dict, event_id: str, question: str,
+                    case_id: str | None = None) -> None:
+        h = self.load()
+        items = h.setdefault("pending", {})
+        if pending_id not in items:  # 같은 이벤트를 다시 돌린 경우엔 있던 것을 둔다
+            items[pending_id] = {"customer": customer, "status": self.WAITING, "question": question,
+                                 "facts_history": [facts], "events": [event_id], "case_id": case_id, "at": _now()}
+            self.file.save(h)
+
+    def pending(self, pending_id: str) -> dict | None:
+        return self.load().get("pending", {}).get(pending_id)
+
+    def close_pending(self, pending_id: str, status: str, answer: str | None = None) -> None:
+        h = self.load()
+        item = h.setdefault("pending", {}).get(pending_id)
+        if item is None:
+            return
+        item.update(status=status, answer=answer, closed_at=_now())
+        self.file.save(h)
 
     # --- 판단 기록 ---
     def add_decision(self, record: dict) -> None:

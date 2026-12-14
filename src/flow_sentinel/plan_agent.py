@@ -1,4 +1,4 @@
-"""`plan` 명령의 두뇌: 사장님 문장 → 계획서 초안 → 사례 질문 3개 → 답 반영 → 승인/거절 → 버전 저장.
+"""`plan` 명령의 두뇌: 사장님 문장(+가게 자료) → 계획서 초안 → 사례 질문 3~6개 → 답 반영 → 승인/거절 → 버전 저장.
 
 큰 그림 (LangChain 처음 보는 사람용)
 -----------------------------------
@@ -35,26 +35,35 @@ from langgraph.types import Command, interrupt
 from .schemas import Case, Plan
 from .storage import Owner, PlanStore
 
-CASE_COUNT = 3  # PLAN 3절: 사례 질문은 3개
+# PLAN 3절: 사례 질문은 3~6개. 공통 빈칸(취소·환불, 예약 확정, 가격 안내) 중 답이 없는 것 + 가게별 함정 3개.
+# (2026-12-14 30명 시험: 3개로는 사장님 머릿속 규칙을 3분의 1만 뽑아서, 손님 문자마다 사장님께 다시 물었다)
+CASE_MIN, CASE_MAX = 3, 6
 MAX_REVIEWS = 4  # 거절이 계속되면 무한 반복하지 않고 멈춘다
 
 SYSTEM_PROMPT = """너는 작은 가게 사장님의 업무 절차를 '계획서'로 정리하는 보조다.
 사장님은 직원도 개발자도 없다. 사장님이 말로 쓴 몇 문장이 유일한 근거다.
 
 반드시 이 순서로만 일한다.
-1. read_procedure 로 사장님 문장을 읽는다. 이전 승인본이 있다고 들었으면 read_approved_plan 도 읽는다.
+1. read_procedure 로 사장님 문장과 (있으면) 가게 자료를 읽는다. 이전 승인본이 있다고 들었으면 read_approved_plan 도 읽는다.
    이전 승인본의 source='판례' 조항은 사장님이 직접 고른 규칙이다. 바뀐 문장과 부딪히지 않으면 그대로 둔다. 새 조항에 '판례' 출처를 붙이지 않는다.
 2. 머릿속으로 계획서 초안을 만든다. 조항 하나는 '이럴 때(when) 이렇게 한다(then)'다.
    - 사장님 문장에 있는 숫자·조건은 그대로 옮긴다. 문장에 없는 규칙을 지어내지 않는다.
+   - 가게 자료의 가격·영업시간·휴무·계좌·지역은 글자와 숫자 그대로 조항으로 옮기고 source='가게 자료'로 한다.
+     '1호 32,000원 / 2호 42,000원'처럼 이름이 짧으면 같은 줄의 품목 이름을 붙여 '생크림 케이크 2호'처럼 적는다.
    - 모르는 것은 조항으로 만들지 말고 open_questions 에 남긴다.
    - 돈(환불·선금·할인)이나 고객 관계가 걸린 회신, 사장님이 "내가 보고"라고 한 일은 owner_approval=true.
-3. ask_owner_cases 를 딱 한 번 부른다. 초안(draft)과 함께, 문장만으로는 답이 안 나오는 함정 사례를
-   정확히 3개 묻는다. 숫자와 시간을 넣어 구체적으로 묻는다. 사례는 아래 순서로 찾는다(위가 더 중요).
+3. ask_owner_cases 를 딱 한 번 부른다. 초안(draft)과 함께, 문장·가게 자료만으로는 답이 안 나오는 사례를 3~6개 묻는다.
+   숫자와 시간을 넣어 구체적으로, 질문 하나에 한 가지만 짧게 묻는다.
+   먼저 어느 가게든 빠지기 쉬운 공통 빈칸 세 가지 중 문장·가게 자료에 답이 없는 것을 하나씩 묻는다.
+   ㄱ) 손님이 취소·변경하면 환불이나 위약 기준(며칠 전까지, 몇 %).
+   ㄴ) 예약·주문을 누가 확정하나(직원이 접수 답장까지만 쓰고 확정은 사장님인지).
+   ㄷ) 가격을 손님에게 어디까지 안내하나(가격표대로 바로 안내해도 되는지, 사장님이 보고 정하는 것은 무엇인지).
+   그다음 이 가게만의 함정 사례를 3개 묻는다. 아래 순서로 찾는다(위가 더 중요).
    가) 조건의 반대쪽이 빈 규칙: 'A면 B'만 있고 A가 아닐 때(기준 미달, 범위 밖, 구간 사이)는 어떻게 할지 없는 것.
    나) 기한이나 안 지켰을 때 처리가 없는 의무: '먼저 받아야/해야 한다'인데 언제까지인지, 안 하면 어떻게 하는지.
    다) 딱 잘라 막은 규칙('안 된다')에 피할 수 없는 사정(아픔, 사고 등)이 오면 예외인지.
    라) 경계값(기준 바로 근처), 뜻이 모호한 단어, 두 조항이 부딪히는 경우.
-   세 사례는 서로 다른 규칙에서 고른다. 사장님 문장만 읽어도 답이 나오는 건 묻지 않는다.
+   함정 사례는 서로 다른 규칙에서 고른다. 문장·가게 자료만 읽어도 답이 나오는 건 묻지 않는다. 합쳐 6개를 넘지 않는다.
 4. 사장님 답을 조항에 반영해 submit_plan 으로 제출한다. 답에서 나온 조항은 source='사례 답'.
 5. submit_plan 이 거절되면 거절 사유를 반영해(source='거절 사유') 고친 계획서를 다시 submit_plan 한다.
    사례 질문은 다시 하지 않는다. 승인되면 짧게 끝낸다.
@@ -80,7 +89,7 @@ class PlanSession:
         if not self.procedure_read:
             problems.append("read_procedure 로 사장님 문장을 먼저 읽어야 한다")
         if not self.case_answers:
-            problems.append(f"ask_owner_cases 로 사례 {CASE_COUNT}개를 먼저 물어야 한다")
+            problems.append(f"ask_owner_cases 로 사례 {CASE_MIN}~{CASE_MAX}개를 먼저 물어야 한다")
         return problems
 
 
@@ -90,11 +99,13 @@ def make_tools(session: PlanSession) -> list:
     @tool
     def read_procedure() -> str:
         """사장님이 말로 쓴 업무 절차 원문을 읽는다 (읽기 전용). 가장 먼저 부른다."""
-        text = session.owner.read_procedure()
-        session.procedure_hash = session.owner.current_hash()
+        text, store, session.procedure_hash = session.owner.snapshot()  # 읽은 글과 지문을 한 번에
         session.procedure_read = True
         session.events.append("read_procedure")
-        return f"[{session.owner.name}의 업무 절차]\n{text}"
+        out = f"[{session.owner.name}의 업무 절차]\n{text}"
+        if store:
+            out += f"\n\n[가게 자료 (사장님이 준 원문)]\n{store}"
+        return out
 
     @tool
     def read_approved_plan() -> str:
@@ -109,14 +120,14 @@ def make_tools(session: PlanSession) -> list:
 
     @tool
     def ask_owner_cases(draft: Plan, cases: list[Case]) -> str:
-        """계획서 초안을 보여주고, 문장만으론 답이 안 나오는 함정 사례 3개를 사장님께 묻는다.
+        """계획서 초안을 보여주고, 문장·가게 자료만으론 답이 안 나오는 사례 3~6개를 사장님께 묻는다.
         사장님이 답할 때까지 멈춘다. 답을 받아 돌려준다."""
         if not session.procedure_read:
             return "거부: read_procedure 를 먼저 불러라."
         if session.case_answers:
             return "거부: 사례 질문은 이미 했다. 받은 답을 반영해 submit_plan 하라."
-        if len(cases) != CASE_COUNT:
-            return f"거부: 사례는 정확히 {CASE_COUNT}개여야 한다(지금 {len(cases)}개). 다시 불러라."
+        if not CASE_MIN <= len(cases) <= CASE_MAX:
+            return f"거부: 사례는 {CASE_MIN}~{CASE_MAX}개여야 한다(지금 {len(cases)}개). 다시 불러라."
         # 여기서 그래프가 멈춘다. CLI가 사장님 답(문자열 목록)을 넣어 resume 하면 그 값이 돌아온다.
         answers = interrupt(
             {

@@ -18,7 +18,7 @@ from test_run import F4A, F5, F5A, READ, history, pick
 from flow_sentinel.runner import ScriptedApprover, run_events
 from flow_sentinel.storage import PlanStore
 
-F4_ASK = READ + [("record_decision", {"action": "물음", "reason": "출발 전 당일 취소라 기준이 없어 여쭤봐요",
+F4_ASK = READ + [("record_decision", {"action": "물음", "question": "출발 전 당일 취소, 환불해 줄까요?", "reason": "출발 전 당일 취소라 기준이 없어 여쭤봐요",
                                        "clause_ids": ["C4"]})]
 F5_RULE = F5[:-1] + [("record_decision", {"action": "처리", "reason": "단골 당일 취소라 C6대로 반액",
                                            "clause_ids": ["C6"]})]

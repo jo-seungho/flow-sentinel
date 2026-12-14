@@ -103,3 +103,15 @@ def diff_facts(old: dict, new: dict) -> list[str]:
         if old.get(k) != new.get(k):
             out.append(f"{label} {old.get(k)} → {new.get(k)}")
     return out
+
+
+def find_same_text(items: dict, customer: str, text: str) -> str | None:
+    """같은 고객이 글자 그대로 같은 문자를 보냈으면 그 번호. 진행 예정(사장님 답 기다림)과 맞출 때 쓴다.
+    분류 사실(날짜·품목)로는 맞추지 않는다. 사장님 답을 기다리는 동안 다른 문의를 숨기지 않게."""
+    key = same_text_key(text)
+    if not key:
+        return None
+    for pid, p in items.items():
+        if p["customer"] == customer and any(same_text_key(f.get("source_text", "")) == key for f in p["facts_history"]):
+            return pid
+    return None

@@ -215,7 +215,7 @@ class WebOwner:
     def answer_question(self, q: QuestionRequest) -> str | None:
         a = self.app.ask(self.shop, "question", {
             "event": {"id": q.event.id, "customer": q.event.customer, "text": q.event.text},
-            "case_id": q.case_id, "question": q.question, "clause_lines": q.clause_lines,
+            "case_id": q.case_id, "question": q.question, "detail": q.detail, "clause_lines": q.clause_lines,
             "precedents": [{k: p.get(k) for k in ("id", "customer", "decision", "reason")} for p in q.precedents]})
         return a.get("answer") or None
 

@@ -67,7 +67,7 @@ F4 = READ + [
     ("send_message", {"text": "그래도 환불은 어려워요.", "clause_ids": ["C4"]}),  # 거절당하고 또 보내려 함
 ]
 F5A = READ + [("record_decision", {"action": "처리", "reason": "새 주문", "clause_ids": ["C1"]})]
-F5 = READ + [("record_decision", {"action": "물음", "reason": "계획서는 환불 불가, 판례 P1은 단골 반액",
+F5 = READ + [("record_decision", {"action": "물음", "question": "어떻게 할까요?", "reason": "계획서는 환불 불가, 판례 P1은 단골 반액",
                                    "clause_ids": ["C4"], "precedent_ids": ["P1"]})]
 
 
@@ -107,10 +107,10 @@ def test_same_customer_precedent_must_be_read_before_judging(tmp_path):
     s.precedents.add(customer="수진 님", case_id="F4a", situation="당일 취소", decision="거절", reason="단골 반액")
     for name in ("read_plan", "read_history", "classify_message"):
         tools[name].invoke({})
-    out = tools["record_decision"].invoke({"action": "물음", "reason": "?", "clause_ids": ["C4"]})
+    out = tools["record_decision"].invoke({"action": "물음", "question": "어떻게 할까요?", "reason": "?", "clause_ids": ["C4"]})
     assert out.startswith("거부") and "read_precedents" in out and s.decision is None
     tools["read_precedents"].invoke({})
-    assert tools["record_decision"].invoke({"action": "물음", "reason": "?", "clause_ids": ["C4"]}).startswith("기록함")
+    assert tools["record_decision"].invoke({"action": "물음", "question": "어떻게 할까요?", "reason": "?", "clause_ids": ["C4"]}).startswith("기록함")
 
 
 # ---------------- 취소 ----------------
@@ -159,7 +159,7 @@ def test_cancel_precedent_is_not_evidence_for_another_case(tmp_path):
         tools[name].invoke({})
     scoped = json.loads(tools["read_precedents"].invoke({}))
     assert "A2 하나를 끝낸" in scoped[0]["scope"]  # AI에게도 범위를 알려준다
-    bad = {"action": "물음", "reason": "응급이라 여쭤봐요", "clause_ids": ["C2"], "precedent_ids": ["P1"]}
+    bad = {"action": "물음", "question": "어떻게 할까요?", "reason": "응급이라 여쭤봐요", "clause_ids": ["C2"], "precedent_ids": ["P1"]}
     out = tools["record_decision"].invoke(bad)
     assert out.startswith("거부") and "P1" in out and s.decision is None
     assert tools["record_decision"].invoke({**bad, "precedent_ids": ["P9"]}).startswith("거부")  # 없는 판례

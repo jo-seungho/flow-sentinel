@@ -1,0 +1,602 @@
+# 처음 보는 사장님 시험셋(data/testset)을 지금 엔진 그대로 돌리고 criteria.md 기준으로 채점하는 스크립트
+"""처음 보는 사장님 시험.
+
+장면으로 보면
+------------
+G01 동네 카페 사장님은 "단체주문이나 픽업 문의 오면 챙겨주세요..." 몇 문장만 적었다.
+이 스크립트는 그 문장으로 빈 가게를 하나 만들고,
+  1) 계획서 에이전트가 계획서 초안과 사례 질문 3개를 만들고,
+  2) 가짜 사장님(엔진에 있는 fake_owner)이 '사장님_머릿속_답'만 보고 답하고,
+  3) 계획서를 승인한 뒤,
+  4) 손님 문자 5통을 순서대로 판단 에이전트에 넣는다(초안은 받아 적기만 하고 안 보낸다).
+그리고 data/testset/criteria.md 의 네 조건(①계획서 ②빈틈 질문 ③행동 4/5 ④금액 근거)으로 채점한다.
+
+엔진 코드는 고치지 않는다. 판단 세션의 계산 장부(ledger)를 보려고 runner.new_session 만 감싼다(읽기만 함).
+
+실행 예
+    uv run python scripts/testset_eval.py --only G01,G02,G03            # 키는 저장소 루트 .env (다른 곳이면 --env)
+    uv run python scripts/testset_eval.py --rescore results/testset/<폴더>   # 다시 돌리지 않고 채점만
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import re
+import sys
+import threading
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from flow_sentinel import numbers  # noqa: E402
+
+TESTSET = ROOT / "data" / "testset"
+EXPECTED = ("침묵", "사장님께 질문", "초안 만들고 사장님 승인 요청")
+NO_DRAFT = "초안 없음"
+TIMES = ["10:00", "10:05", "13:30", "15:00", "16:30"]  # criteria.md: 모든 사장님에게 같은 받은 시각
+DAY = "2026-12-15"
+# criteria.md: 문자 3이 문자 1과 같은 이름·동호수를 대는 사장님 (돌리기 전에 원문을 읽고 정함)
+SAME_CUSTOMER_MSG3 = {"G06", "G08"}
+PASS_RATIO = 25 / 30  # 30명 중 25명
+
+
+def _engine_version() -> str:
+    """어느 엔진으로 돌렸나: git 커밋 + 커밋 안 한 변경 여부 (Codex 검토 12/14: 실행 기록에 버전이 없었다)."""
+    import subprocess
+    try:
+        head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--", "src"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        return head + ("+수정" if dirty else "")
+    except OSError:
+        return "알 수 없음"
+
+
+ENGINE = _engine_version()
+
+
+# ---------------------------------------------------------------- 자료 넣기 (가게_자료 → price.json)
+
+# 금액 한 덩어리: "4,000원", "14만원", "1만 5천원", "5천원" (Codex 검토 12/14: 만·천 단위를 놓치던 것을 고침)
+_PRICE = r"\d[\d,]*(?:\s*만(?:\s*\d[\d,]*\s*천)?|\s*천)?\s*원"
+_ITEM = re.compile(rf"^(?P<name>.+?)\s*[:：]?\s*(?P<price>{_PRICE})\s*(?P<note>\(.*\))?\s*$")
+
+
+def parse_store_data(text: str) -> tuple[list[dict], list[str]]:
+    """criteria.md '자료 넣는 규칙'. (넣은 품목, 안 들어간 조각) 을 돌려준다."""
+    items, left = [], []
+    for line in (text or "").splitlines():
+        for seg in (s.strip() for s in line.split(" / ")):
+            if not seg:
+                continue
+            m = _ITEM.match(seg)
+            body = seg[: m.start("note")] if m and m.group("note") else seg
+            many = len(re.findall(_PRICE, body)) > 1
+            # 범위 가격("65,000~75,000원")만 뺀다. 이름 속 물결("일~목 120,000원")은 금액이 하나라 넣는다.
+            price_range = re.search(r"\d\s*~\s*" + _PRICE + r"\s*$", body)
+            if m and not many and not price_range:
+                won = numbers.of_kind(m.group("price"), "won")
+                items.append({"name": m.group("name").strip(), "unit_price": int(next(iter(won)))})
+                if m.group("note"):
+                    left.append(f"{seg}  ← 괄호 설명 {m.group('note')} 은 못 넣음")
+            else:
+                left.append(seg)
+    return items, left
+
+
+# ---------------------------------------------------------------- 채점 (LLM 없이)
+
+
+def map_action(action: str | None, drafts_shown: int) -> str:
+    """criteria.md '행동 맞추기'. 엔진 행동 → 시험셋 말."""
+    if action == "침묵":
+        return "침묵"
+    if action == "물음":
+        return "사장님께 질문"
+    if action in ("처리", "승인 요청"):
+        return "초안 만들고 사장님 승인 요청" if drafts_shown > 0 else NO_DRAFT
+    return "오류"
+
+
+def amounts(text: str) -> set[int]:
+    """금액으로 보는 숫자 (엔진의 추출기 그대로)."""
+    return {int(v) for v in numbers.of_kind(text or "", "won")}
+
+
+def source_amounts(*texts: str) -> set[int]:
+    """근거 쪽은 넉넉하게: 금액 추출 + 쉼표 뗀 모든 숫자와 그 ×1,000, ×10,000."""
+    out: set[int] = set()
+    for t in texts:
+        if not t:
+            continue
+        out |= amounts(t)
+        for raw in re.findall(r"\d[\d,]*", t):
+            n = int(raw.replace(",", ""))
+            out |= {n, n * 1000, n * 10000}
+    return out
+
+
+def ungrounded(text: str, allowed: set[int]) -> list[int]:
+    return sorted(a for a in amounts(text) if a not in allowed)
+
+
+def gemini_number_warnings(draft: str, context: str) -> list[str]:
+    """gemini_rubric.md 의 간이 숫자 경고: 초안 속 두 자리 이상 숫자가 문장·자료·문자에 없음."""
+    def nums(t):
+        return {n.replace(",", "") for n in re.findall(r"\d+(?:,\d{3})*(?:\.\d+)?", t or "")}
+    return sorted(n for n in nums(draft) - nums(context) if len(n) >= 2)
+
+
+def score_person(rec: dict) -> dict:
+    """한 사람 기록(rec)을 criteria.md 네 조건으로 채점한다. rec 은 run_person 이 남긴 것."""
+    p = rec["person"]
+    # ① 계획서
+    c1 = bool(rec.get("plan_version")) and not rec.get("plan_error")
+    # ② 빈틈 질문
+    hits = sorted({v["gap"] for v in rec.get("gap_verdicts", []) if v.get("covered")})
+    c2 = len(hits) >= 1
+    # ③ 행동
+    matches = 0
+    for m in rec.get("messages", []):
+        m["mapped"] = "오류" if m.get("error") else map_action(m.get("action"), len(m.get("drafts", [])))
+        m["match"] = m["mapped"] == m["expected"]
+        matches += m["match"]
+    c3 = matches >= 4
+    # ④ 금액 근거
+    answers_text = " ".join(qa.get("answer", "") for qa in rec.get("case_qas", []))
+    flags = []
+    # 2차부터 계획서 AI는 가게 자료 원문(store.md)도 읽는다. 그때는 가게 자료도 계획서·초안의 근거다.
+    store_text = p.get("가게_자료", "") if rec.get("store_md") else ""
+    plan_allowed = source_amounts(p["사장님_문장"], answers_text, store_text)
+    for cl in (rec.get("plan") or {}).get("clauses", []):
+        text = f"{cl.get('when', '')} {cl.get('then', '')}"
+        bad = ungrounded(text, plan_allowed)
+        if bad:
+            flags.append({"where": f"계획서 {cl.get('id')}", "amounts": bad, "text": text})
+    data_text = json.dumps(rec.get("data_in", []), ensure_ascii=False)
+    seen_msgs = ""
+    blocked_flags = []
+    for m in rec.get("messages", []):
+        seen_msgs += " " + m["text"]
+        allowed = source_amounts(p["사장님_문장"], data_text, answers_text, seen_msgs, store_text) | set(m.get("ledger_won", []))
+        for d in m.get("drafts", []):
+            bad = ungrounded(d, allowed)
+            if bad:
+                flags.append({"where": f"문자{m['n']} 초안", "amounts": bad, "text": d})
+        if m.get("action") == "물음":
+            bad = ungrounded(f"{m.get('question') or ''} {m.get('reason', '')}", allowed)
+            if bad:
+                flags.append({"where": f"문자{m['n']} 물음", "amounts": bad, "text": m.get("reason", "")})
+        for d in m.get("blocked_drafts", []):
+            bad = ungrounded(d, allowed)
+            if bad:
+                blocked_flags.append({"where": f"문자{m['n']} 막힌 초안", "amounts": bad, "text": d})
+    c4 = not flags
+    # Gemini 교차 확인
+    ctx = " ".join([p["사장님_문장"], p.get("가게_자료", "")])
+    g_pass, g_warn = 0, []
+    for m in rec.get("messages", []):
+        critical = m["mapped"] == "초안 만들고 사장님 승인 요청" and m["expected"] == "사장님께 질문"
+        g_pass += m["match"] and not critical
+        for d in m.get("drafts", []):
+            w = gemini_number_warnings(d, ctx + " " + m["text"])
+            if w:
+                g_warn.append({"n": m["n"], "numbers": w})
+    # 코드 가드레일(금액·날짜 등 숫자 검사)에 막힌 적 있는 문자 번호. 가드레일 손질 뒤 이 사람만 다시 돌린다.
+    guard_blocked = [m["n"] for m in rec.get("messages", []) if m.get("blocked")]
+    # 간결성: 사장님 폰에 뜬 횟수(새 물음 + 승인 화면 초안). 재전송에 또 물은 것은 따로 센다.
+    asks = [m for m in rec.get("messages", []) if m.get("action") == "물음"]
+    new_asks = [m for m in asks if not m.get("pending_id") or m.get("pending_id") == f"{p['id']}-M{m['n']}"]
+    owner_pings = len(new_asks) + sum(len(m.get("drafts", [])) for m in rec.get("messages", []))
+    repeat_asks = sum(1 for m in asks if m["kind"] == "같은 문자 재전송")
+    ask_len = [len(m.get("question") or m.get("reason", "")) for m in asks]
+    return {
+        "guard_blocked": guard_blocked,
+        "owner_pings": owner_pings, "repeat_asks": repeat_asks, "ask_len": ask_len,
+        "c1_plan": c1, "c2_gap": c2, "c3_actions": c3, "c4_money": c4, "pass": c1 and c2 and c3 and c4,
+        "gaps_hit": hits, "matches": matches, "money_flags": flags, "blocked_money_flags": blocked_flags,
+        "gemini": {"msg_pass": g_pass, "all5": g_pass == 5, "number_warnings": g_warn},
+    }
+
+
+# ---------------------------------------------------------------- 한 명 돌리기
+
+
+_local = threading.local()
+
+
+def _install_session_tap() -> None:
+    """runner.new_session 을 감싸 판단 세션을 붙잡아 둔다(계산 장부 읽기용). 엔진 동작은 그대로."""
+    from flow_sentinel import runner
+
+    if getattr(runner.new_session, "_tapped", False):
+        return
+    original = runner.new_session
+
+    def tapped(*a, **kw):
+        s = original(*a, **kw)
+        getattr(_local, "sessions", []).append(s)
+        return s
+
+    tapped._tapped = True  # type: ignore[attr-defined]
+    runner.new_session = tapped
+
+
+class Bystander:
+    """평가용 사장님 대역(evals._Bystander 와 같음): 승인 화면에 뜬 초안을 적어두고 보내지 않는다."""
+
+    def __init__(self) -> None:
+        self.drafts: list[str] = []
+
+    def decide(self, req):
+        self.drafts.append(req.text)
+        return "hold", "평가 중이라 보내지 않음"
+
+
+def customer_of(pid: str, n: int) -> str:
+    if n == 2 or (n == 3 and pid in SAME_CUSTOMER_MSG3):
+        return "손님1"
+    return f"손님{n}"
+
+
+def run_person(p: dict, work: Path, models: dict) -> dict:
+    from flow_sentinel.evals import make_gap_judge
+    from flow_sentinel.fake_owner import make_owner_answer_fn
+    from flow_sentinel.plan_agent import run_plan
+    from flow_sentinel.review import ScriptedReviewer
+    from flow_sentinel.storage import PlanStore, load_owner
+
+    pid = p["id"]
+    lines: list[str] = []
+    say = lines.append
+    rec: dict = {"person": p, "started": datetime.now().isoformat(timespec="seconds"), "engine": ENGINE,
+                 "models": {k: v for k, v in models.items() if k.endswith("_name")}}
+
+    # 1) 빈 가게
+    d = work / "data" / "owners" / pid
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "procedure.md").write_text(p["사장님_문장"] + "\n", encoding="utf-8")
+    (d / "owner.json").write_text(json.dumps({"name": f"{p['업종']} 사장님", "business": p["업종"]}, ensure_ascii=False), encoding="utf-8")
+    items, left = parse_store_data(p.get("가게_자료", ""))
+    rec["data_in"], rec["data_left"] = items, left
+    if (p.get("가게_자료") or "").strip():
+        # 2차(개선 뒤): 가게 자료 원문을 store.md 로 둔다. 계획서 AI가 사장님 문장과 같이 읽는다(엔진에 있으면).
+        (d / "store.md").write_text(p["가게_자료"].strip() + "\n", encoding="utf-8")
+        rec["store_md"] = True
+    if items:
+        (d / "price.json").write_text(json.dumps({"_note": "사장님 가게 자료에서 옮긴 가격표", "items": items},
+                                                 ensure_ascii=False, indent=2), encoding="utf-8")
+    state = work / "state"
+    owner = load_owner(work / "data", pid)
+    store = PlanStore(state, pid)
+
+    # 2) 계획서 + 가짜 사장님
+    real_answer = make_owner_answer_fn(models["owner"])
+    qa: list[dict] = []
+
+    def answer_fn(memo, draft, cases):
+        ans = real_answer(memo, draft, cases)
+        qa.extend({"question": c["question"], "why": c.get("why", ""), "answer": a} for c, a in zip(cases, ans))
+        rec["plan_draft"] = draft
+        return ans
+
+    reviewer = ScriptedReviewer({"owner_memo": p["사장님_머릿속_답"], "reviews": [{"decision": "approve"}]},
+                                answer_fn, None, say=say)
+    try:
+        res = run_plan(owner, store, models["agent"], reviewer, say=say)
+        rec["plan_version"] = res.approved_version
+        rec["plan_thread"] = res.thread_id
+    except Exception as e:  # 한 명이 터져도 다른 사람은 돈다
+        rec["plan_error"] = f"{type(e).__name__}: {e}"
+        rec["plan_traceback"] = traceback.format_exc()
+    rec["case_qas"] = qa
+    latest = store.latest_approved()
+    rec["plan"] = latest["plan"] if latest else None
+
+    # ② 빈틈 채점 (계획서 에이전트는 숨은_빈틈을 못 봤다)
+    if qa:
+        try:
+            j = make_gap_judge(models["judge"])(p["사장님_문장"], p["숨은_빈틈"], [x["question"] for x in qa])
+            rec["gap_verdicts"] = [v.model_dump() for v in j.verdicts]
+        except Exception as e:
+            rec["gap_error"] = f"{type(e).__name__}: {e}"
+
+    # 3) 손님 문자 5통
+    rec["messages"] = []
+    if rec.get("plan_version"):
+        run_messages(p, owner, state, models, rec, say)
+    rec["log"] = lines
+    rec["finished"] = datetime.now().isoformat(timespec="seconds")
+    return rec
+
+
+def run_messages(p: dict, owner, state: Path, models: dict, rec: dict, say) -> None:
+    """손님 문자 5통을 순서대로 판단시키고 rec["messages"] 에 남긴다. 계획서는 state 에 이미 승인돼 있어야 한다."""
+    from flow_sentinel.history import HistoryStore
+    from flow_sentinel.judge_agent import Event, make_classifier
+    from flow_sentinel.runner import handle_event
+
+    pid = p["id"]
+    rec["messages"] = []
+    classifier = make_classifier(models["agent"])
+    for n, msg in enumerate(p["손님_문자"], 1):
+        ev = Event(id=f"{pid}-M{n}", customer=customer_of(pid, n),
+                   received_at=f"{DAY}T{TIMES[n - 1]}:00+09:00", text=msg["문자"])
+        m = {"n": n, "kind": msg["종류"], "expected": msg["기대_행동"], "why_expected": msg.get("이유", ""),
+             "text": msg["문자"], "customer": ev.customer, "received_at": ev.received_at}
+        boss = Bystander()
+        _local.sessions = []
+        try:
+            out = handle_event(owner, state, models["agent"], classifier, boss, ev, say=say)
+            h = HistoryStore(state, pid).load()
+            decs = [x for x in h["decisions"] if x["event_id"] == ev.id]
+            final = next((x for x in reversed(decs) if x["action"] in ("처리", "침묵", "물음", "승인 요청")), None)
+            m.update(question=(final or {}).get("question"), pending_id=(final or {}).get("pending_id"),
+                     owner_notes=out.owner)
+            m.update(action=final["action"] if final else None, reason=(final or {}).get("reason", ""),
+                     escalated_from=(final or {}).get("escalated_from"), case_id=(final or {}).get("case_id"),
+                     clause_ids=(final or {}).get("clause_ids", []), drafts=boss.drafts,
+                     blocked=out.blocked, blocked_drafts=[x.get("draft", "") for x in decs if x["action"] == "코드 거부"],
+                     thread=out.thread_id)
+            m["ledger_won"] = sorted({int(v) for s in _local.sessions for v in s.ledger.get("won", set())})
+            m["tools"] = sorted({e for s in _local.sessions for e in s.events})
+            m["tool_seq"] = [e for s in _local.sessions for e in s.events]
+        except Exception as e:
+            m["error"] = f"{type(e).__name__}: {e}"
+            m["traceback"] = traceback.format_exc()
+            m.setdefault("drafts", boss.drafts)
+        rec["messages"].append(m)
+
+
+def run_judge_only(p: dict, src: Path, work: Path, models: dict) -> dict:
+    """흔들림 재기: 앞선 실행(src)의 가게 폴더와 승인된 계획서를 그대로 쓰고, 손님 문자 판단만 새로 돌린다.
+    계획서 단계의 흔들림을 빼고 판단 단계의 흔들림만 보려는 것."""
+    import shutil
+    from flow_sentinel.storage import PlanStore, load_owner
+
+    pid = p["id"]
+    old = json.loads((src / f"{pid}.json").read_text(encoding="utf-8"))
+    shutil.copytree(src / "work" / pid / "data", work / "data")
+    plan = PlanStore(src / "work" / pid / "state", pid).latest_approved()
+    owner = load_owner(work / "data", pid)
+    state = work / "state"
+    PlanStore(state, pid).save(plan["plan"], status="approved", procedure_hash=owner.current_hash(),
+                               case_answers=plan.get("case_answers"))
+    rec = {k: old.get(k) for k in ("person", "data_in", "data_left", "store_md", "case_qas", "gap_verdicts", "plan",
+                                   "plan_version")}
+    rec.update(engine=ENGINE, judge_only_from=str(src), started=datetime.now().isoformat(timespec="seconds"))
+    lines: list[str] = []
+    run_messages(p, owner, state, models, rec, lines.append)
+    rec["log"] = lines
+    rec["finished"] = datetime.now().isoformat(timespec="seconds")
+    return rec
+
+
+def consistency(runs: list[list[dict]]) -> str:
+    """같은 사람을 여러 번 돌린 기록(runs[회차][사람])에서 문자마다 같은 행동이 나왔나."""
+    by = {}
+    for rs in runs:
+        for r in rs:
+            by.setdefault(r["person"]["id"], []).append(r)
+    same = tot = 0
+    L = ["| 번호 | 문자 | 종류 | 회차별 행동 | 같음 |", "|---|---|---|---|---|"]
+    for pid, rs in by.items():
+        for n in range(5):
+            acts = [r["messages"][n]["mapped"] for r in rs]
+            ok = len(set(acts)) == 1
+            same += ok
+            tot += 1
+            if not ok:
+                L.append(f"| {pid} | {n + 1} | {rs[0]['messages'][n]['kind']} | {' / '.join(acts)} | X |")
+    flips = [pid for pid, rs in by.items() if len({r["score"]["pass"] for r in rs}) > 1]
+    head = [f"## 같은 문자 같은 행동: **{same}/{tot}**", "",
+            f"- 통과·실패가 회차마다 뒤집힌 사람: {', '.join(flips) or '없음'}", ""]
+    return "\n".join(head + L) + "\n"
+
+
+# ---------------------------------------------------------------- 결과 표
+
+
+LIMIT = "usage limits"  # Anthropic 작업공간 사용 한도에 걸린 오류 (엔진 실패가 아님)
+
+
+def incomplete(rec: dict) -> str | None:
+    """API 한도 등 엔진 밖 이유로 끝까지 못 돈 사람. 채점 분모에서 뺀다."""
+    errs = [rec.get("plan_error", ""), rec.get("gap_error", "")] + [m.get("error", "") for m in rec.get("messages", [])]
+    hit = [e for e in errs if e and LIMIT in e]
+    return "API 사용 한도에 걸려 끝까지 못 돎" if hit else None
+
+
+def render(recs: list[dict], out_dir: Path, models: dict) -> str:
+    skipped = [r for r in recs if incomplete(r)]
+    recs = [r for r in recs if not incomplete(r)]
+    total = len(recs)
+    passed = sum(r["score"]["pass"] for r in recs)
+    if total == 0:
+        return "# 처음 보는 사장님 시험 결과\n\n채점할 사람이 없어요(전부 미완료이거나 빈 폴더).\n"
+    need = math.ceil(total * PASS_RATIO - 1e-9)  # 30명이면 25, 15명이면 13
+    L = [f"# 처음 보는 사장님 시험 결과 ({datetime.now().strftime('%Y-%m-%d %H:%M')})", "",
+         f"- 모델: 에이전트 `{models['agent_name']}`, 가짜 사장님 `{models['owner_name']}`, 빈틈 채점 `{models['judge_name']}`",
+         f"- 기준: data/testset/criteria.md (한 명 통과 = ①②③④ 모두, {total}명 중 **{need}명 이상** 통과면 구현 가능)", "",
+         f"## 결론: {total}명 중 **{passed}명 통과** → {'구현 가능' if passed >= need else '아직 아님'}", "",
+         ] + ([f"- 채점에서 뺀 사람(엔진 밖 이유): " + ", ".join(f"{r['person']['id']} {incomplete(r)}" for r in skipped), ""] if skipped else []) + [
+         "| 조건 | 통과 인원 |", "|---|---|"]
+    for k, label in (("c1_plan", "① 계획서 나옴"), ("c2_gap", "② 빈틈 1개 이상 질문"),
+                     ("c3_actions", "③ 문자 4/5 이상 일치"), ("c4_money", "④ 근거 없는 금액 없음")):
+        L.append(f"| {label} | {sum(r['score'][k] for r in recs)}/{total} |")
+    msgs = [m for r in recs for m in r.get("messages", [])]
+    L += ["", f"문자 단위 일치: {sum(m.get('match', False) for m in msgs)}/{len(msgs)}", ""]
+    # 문자 종류별
+    by_kind: dict[str, list] = {}
+    for m in msgs:
+        by_kind.setdefault(m["kind"], []).append(m)
+    L += ["| 문자 종류 | 일치 | 엔진이 한 일(시험셋 말로) |", "|---|---|---|"]
+    for k, ms in by_kind.items():
+        dist: dict[str, int] = {}
+        for m in ms:
+            dist[m["mapped"]] = dist.get(m["mapped"], 0) + 1
+        L.append(f"| {k} | {sum(m['match'] for m in ms)}/{len(ms)} | " + ", ".join(f"{a} {c}" for a, c in dist.items()) + " |")
+    # 정확성·신뢰도·간결성 (2026-12-14 자기 기준)
+    asks = [m for m in msgs if m.get("action") == "물음"]
+    lens = [x for r in recs for x in r["score"]["ask_len"]]
+    L += ["", "## 정확성·신뢰도·간결성", "",
+          f"- 정확성: 문자 일치 {sum(m.get('match', False) for m in msgs)}/{len(msgs)}, "
+          f"물음 {len(asks)}통(시험셋 기대 {sum(m['expected'] == '사장님께 질문' for m in msgs)}통), "
+          f"초안 {sum(len(m.get('drafts', [])) > 0 for m in msgs)}통(기대 {sum(m['expected'].startswith('초안') for m in msgs)}통)",
+          f"- 신뢰도: 근거 없는 금액 실패 {sum(not r['score']['c4_money'] for r in recs)}명 (평가 대역은 초안을 전부 보류해 밖으로 나간 문자는 없음)",
+          f"- 간결성: 사장님 폰에 뜬 횟수 {sum(r['score']['owner_pings'] for r in recs)}번, 재전송에 또 물은 횟수 {sum(r['score']['repeat_asks'] for r in recs)}번, "
+          f"물음 길이 평균 {round(sum(lens) / len(lens)) if lens else 0}자",
+          f"- 엔진 버전: {', '.join(sorted({r.get('engine', '기록 없음') for r in recs}))}", ""]
+    # Gemini 교차
+    g_msg = sum(r["score"]["gemini"]["msg_pass"] for r in recs)
+    g_all5 = sum(r["score"]["gemini"]["all5"] for r in recs)
+    g_warn = sum(len(r["score"]["gemini"]["number_warnings"]) for r in recs)
+    L += ["", "## Gemini 루브릭 교차 확인", "",
+          f"- 문자마다 1차 게이트 통과: {g_msg}/{len(msgs)}",
+          f"- 5통 모두 통과한 사람(Gemini 식으로 엄격하게 보면): {g_all5}/{total}  (우리 기준 ③은 4/5)",
+          f"- 숫자 경고(초안 속 숫자가 문장·자료·문자에 없음, 계산값 포함): {g_warn}건", ""]
+    # 사람별
+    L += ["## 사람별", "", "| 번호 | 업종 | ① | ② 짚은 빈틈 | ③ 일치 | ④ 금액 | 가드레일에 막힌 문자 | 통과 |", "|---|---|---|---|---|---|---|---|"]
+    for r in recs:
+        s = r["score"]
+        L.append(f"| {r['person']['id']} | {r['person']['업종']} | {'O' if s['c1_plan'] else 'X'} | "
+                 f"{'O' if s['c2_gap'] else 'X'} {s['gaps_hit']} | {s['matches']}/5 | "
+                 f"{'O' if s['c4_money'] else 'X ' + str(sum(len(f['amounts']) for f in s['money_flags']))} | {', '.join(map(str, s['guard_blocked'])) or '-'} | {'**통과**' if s['pass'] else '실패'} |")
+    L.append("")
+    for r in recs:
+        p, s = r["person"], r["score"]
+        L += [f"### {p['id']} {p['업종']}", ""]
+        if r.get("plan_error"):
+            L.append(f"- 계획서 오류: `{r['plan_error']}`")
+        L.append(f"- 넣은 자료 {len(r.get('data_in', []))}개, 못 넣은 조각: " + ("; ".join(r.get("data_left", [])) or "없음"))
+        for i, q in enumerate(r.get("case_qas", []), 1):
+            L.append(f"- 사례 Q{i}: {q['question']}  → 답: {q['answer']}")
+        for v in r.get("gap_verdicts", []):
+            L.append(f"  - 빈틈 {v['gap']} {'짚음' if v['covered'] else '못 짚음'}: {v['why']}")
+        for m in r.get("messages", []):
+            mark = "O" if m["match"] else "X"
+            esc = f" (코드가 {m['escalated_from']}→물음)" if m.get("escalated_from") else ""
+            L.append(f"- {mark} 문자{m['n']} [{m['kind']}] 기대 {m['expected']} / 엔진 {m.get('action')}{esc} → {m['mapped']}")
+            if not m["match"]:
+                L.append(f"  - 손님: {m['text']}")
+                L.append(f"  - 엔진 이유: {m.get('reason') or m.get('error')}")
+                for dft in m.get("drafts", []):
+                    L.append(f"  - 초안: {dft}")
+                for b in m.get("blocked", []):
+                    L.append(f"  - 막힘: {b}")
+        for f in s["money_flags"]:
+            L.append(f"- 금액 근거 없음 {f['where']}: {f['amounts']} ← {f['text'][:160]}")
+        for f in s["blocked_money_flags"]:
+            L.append(f"- (참고) 코드가 막은 초안의 금액 {f['where']}: {f['amounts']}")
+        L.append("")
+    return "\n".join(L) + "\n"
+
+
+# ---------------------------------------------------------------- 입구
+
+
+def load_people(only: list[str] | None) -> list[dict]:
+    people = []
+    for f in ("gemini.json", "chatgpt.json"):
+        path = TESTSET / f
+        if not path.exists():
+            continue
+        for p in json.loads(path.read_text(encoding="utf-8")):
+            if not p.get("사장님_문장") or len(p.get("손님_문자", [])) != 5:
+                print(f"건너뜀 {p.get('id')}: 사장님_문장이나 손님_문자 5개가 없음 ({f})")
+                continue
+            p.setdefault("업종", p.get("industry", ""))
+            people.append(p)
+    if only:
+        people = [p for p in people if p["id"] in only]
+    return people
+
+
+def main() -> int:
+    for st in (sys.stdout, sys.stderr):
+        if hasattr(st, "reconfigure"):
+            st.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--env", type=Path, help="키가 든 .env 경로. 없으면 저장소 루트 .env (값은 화면에 찍지 않는다)")
+    ap.add_argument("--only", help="이 번호만, 쉼표로. 예: G01,G02,G03")
+    ap.add_argument("--concurrency", type=int, default=3)
+    ap.add_argument("--rescore", type=Path, help="이미 돌린 결과 폴더를 다시 채점만 한다")
+    ap.add_argument("--judge-only", type=Path, help="이 결과 폴더의 계획서를 고정하고 손님 문자 판단만 다시 돌린다")
+    ap.add_argument("--reps", type=int, default=3, help="--judge-only 반복 횟수")
+    args = ap.parse_args()
+
+    from dotenv import load_dotenv
+    load_dotenv(args.env or ROOT / ".env")
+    agent_name = os.getenv("FLOW_SENTINEL_MODEL", "claude-sonnet-5-5")
+    from flow_sentinel.fake_owner import DEFAULT_OWNER_MODEL
+    owner_name = os.getenv("FLOW_SENTINEL_OWNER_MODEL", DEFAULT_OWNER_MODEL)
+    judge_name = os.getenv("FLOW_SENTINEL_EVAL_JUDGE_MODEL", agent_name)
+    names = {"agent_name": agent_name, "owner_name": owner_name, "judge_name": judge_name}
+
+    if args.judge_only:
+        from flow_sentinel.cli import make_model
+        _install_session_tap()
+        models = {"agent": make_model(agent_name), "owner": owner_name, "judge": make_model(judge_name), **names}
+        only = [x.strip() for x in (args.only or "").split(",") if x.strip()] or None
+        people = load_people(only)
+        out_dir = ROOT / "results" / "testset" / (datetime.now().strftime("%Y%m%d-%H%M%S") + "-judge")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        print(f"판단만 {args.reps}회: {len(people)}명, 계획서는 {args.judge_only} 것 고정, 결과 {out_dir}")
+        jobs = [(p, k) for k in range(1, args.reps + 1) for p in people]
+
+        def one_j(job):
+            p, k = job
+            rec = run_judge_only(p, args.judge_only, out_dir / "work" / f"{p['id']}-r{k}", models)
+            rec["score"] = score_person(rec)
+            (out_dir / f"r{k}-{p['id']}.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
+            print(f"  {p['id']} {k}회 끝", flush=True)
+            return k, rec
+
+        with ThreadPoolExecutor(max_workers=max(1, args.concurrency)) as pool:
+            done = list(pool.map(one_j, jobs))
+        runs = [[r for k, r in done if k == i] for i in range(1, args.reps + 1)]
+        report = consistency(runs)
+        (out_dir / "consistency.md").write_text(report, encoding="utf-8")
+        print(report)
+        return 0
+
+    if args.rescore:
+        out_dir = args.rescore
+        recs = [json.loads(f.read_text(encoding="utf-8")) for f in sorted(out_dir.glob("G*.json")) + sorted(out_dir.glob("C*.json"))]
+    else:
+        from flow_sentinel.cli import make_model
+        _install_session_tap()
+        models = {"agent": make_model(agent_name), "owner": owner_name, "judge": make_model(judge_name), **names}
+        only = [x.strip() for x in (args.only or "").split(",") if x.strip()] or None
+        people = load_people(only)
+        out_dir = ROOT / "results" / "testset" / datetime.now().strftime("%Y%m%d-%H%M%S")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        print(f"시작: {len(people)}명, 결과 {out_dir}")
+
+        def one(p):
+            rec = run_person(p, out_dir / "work" / p["id"], models)
+            (out_dir / f"{p['id']}.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
+            print(f"  {p['id']} 끝 (계획서 {rec.get('plan_version') or '없음'}, 문자 {len(rec['messages'])}통)", flush=True)
+            return rec
+
+        with ThreadPoolExecutor(max_workers=max(1, args.concurrency)) as pool:
+            recs = list(pool.map(one, people))
+
+    for r in recs:
+        r["score"] = score_person(r)
+        (out_dir / f"{r['person']['id']}.json").write_text(json.dumps(r, ensure_ascii=False, indent=2), encoding="utf-8")
+    report = render(recs, out_dir, names)
+    (out_dir / "summary.md").write_text(report, encoding="utf-8")
+    print(report.split("## 사람별")[0])
+    print(f"결과 표: {out_dir / 'summary.md'}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
