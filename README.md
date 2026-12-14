@@ -133,6 +133,9 @@ uv run flow-sentinel reset
 코드가 막는 것: 조항 지우기, 출처 '판례' 표시 없이 조항 고치기, 바뀐 게 없는 안(이런 안은 사장님께 보여주지도 않는다).
 사장님 문장이 바뀌어 계획서가 낡았으면 시작하지 않는다(`plan` 먼저). LangSmith 실행 이름은 `promote:<가게>:<판례 번호>`.
 
+새 규칙에 "선금 반액 환불"처럼 비율이 들어가면, AI는 금액을 머리로 계산하지 않고 `calc_share`(이미 코드가 계산한 금액 × 조항의 비율) 도구로 낸다.
+예: 선금 54,000원(`calc_quote`) × 반액 → 27,000원. 기준 금액이 코드 계산값이 아니거나 비율이 조항에 없으면 거부하고, 머리로 쓴 숫자는 초안에서 막힌다.
+
 ### `eval` 이 하는 일 (판단 평가)
 
 `data/eval/judge_cases.json` 에 함정 메시지 19개가 있다. 표기만 다른 재전송, 정정처럼 보이는 새 주문,
@@ -207,7 +210,7 @@ uv run pytest
 | 위치 | 내용 |
 |---|---|
 | `src/flow_sentinel/` | 코드. `plan_agent.py`(계획서 에이전트), `storage.py`(버전·해시), `review.py`(사장님 답 받기), `cli.py` |
-| | 2단계: `judge_agent.py`(이벤트 판단 에이전트와 도구), `calc.py`(금액·환불액·시간 계산), `numbers.py`(한국어 숫자 뽑기), `linking.py`(중복·정정 연결), `guardrails.py`(가드레일), `history.py`(이력·판례) |
+| | 2단계: `judge_agent.py`(이벤트 판단 에이전트와 도구), `calc.py`(금액·환불액·비율 금액·시간 계산), `numbers.py`(한국어 숫자 뽑기), `linking.py`(중복·정정 연결), `guardrails.py`(가드레일), `history.py`(이력·판례) |
 | | 3단계: `runner.py`(이벤트 재생, 승인 화면, 거절·취소 기록) |
 | | 판례를 규칙으로: `promote.py`(판례 반영안 만들기, 바뀐 조항 검사·화면) |
 | | 4단계: `evals.py`(판단·빈칸 평가와 채점, LangSmith 실험), `traces.py`(공개 trace 내보내기) |

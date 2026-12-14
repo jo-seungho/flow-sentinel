@@ -103,6 +103,26 @@ def diff_quotes(old: Quote, new: Quote) -> list[str]:
     return out
 
 
+# ---------- 비율 금액: 이미 계산한 금액 × 조항의 비율 ----------
+
+
+@dataclass
+class Share:
+    base: int
+    rate: Fraction
+    amount: int
+    rule: str
+
+
+def share(base: int, rate: Fraction) -> Share:
+    """base 원의 rate 만큼 (원 단위 내림). 예: 선금 54,000원의 1/2 → 27,000원.
+    업종과 상관없이 '선금 반액 환불', '수업료 30% 할인' 같은 계산을 다 이걸로 한다."""
+    if base < 0 or not 0 <= rate <= 1:
+        raise ValueError(f"금액·비율이 이상하다: {base}, {rate}")
+    amt = _won(base * rate)
+    return Share(base, rate, amt, f"{base:,}원 × {float(rate) * 100:g}% = {amt:,}원")
+
+
 # ---------- 환불: 진도(지난 비율)에 따른 환불 비율 ----------
 
 

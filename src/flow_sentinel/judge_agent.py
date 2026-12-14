@@ -6,7 +6,7 @@
 - 도구는 세 무리다.
   1) 읽기: read_plan, read_history, read_precedents, lookup (가게 사실 데이터)
   2) 판단 재료: classify_message(메시지 분류, 여기서만 Claude 구조화 출력을 쓴다),
-     link_message(중복·정정 연결과 바뀐 점), calc_quote / calc_refund / check_time_gap / next_time (숫자 계산)
+     link_message(중복·정정 연결과 바뀐 점), calc_quote / calc_refund / calc_share / check_time_gap / next_time (숫자 계산)
   3) 기록·발송: record_decision(네 행동 중 하나를 기록), send_message(고객에게 보냄, 사장님 승인 대기)
 - 숫자·사실은 전부 코드(calc.py, linking.py)가 낸다. Claude는 어떤 도구를 부를지, 어느 조항·판례가 맞는지,
   넷 중 무슨 행동인지, 초안 문장을 정한다.
@@ -46,6 +46,8 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시
 2. classify_message 로 메시지를 분류하고, link_message 로 이전 건과의 관계(중복·정정)를 확인한다.
 3. 숫자가 필요하면 계산 도구를 쓴다. 기준값은 계획서 조항에 적힌 숫자만 쓰고 그 조항 번호를 clause_ids 로 댄다.
    금액·환불액·시간 차이·기한 날짜(예: 배달 전날)를 머리로 계산하지 않는다. 기한 날짜는 shift_date 로 구한다.
+   '선금의 반액 환불'처럼 계산한 금액의 일부는 calc_share 로 구한다. 앞선 건의 금액이면 link_message 가 준
+   old_facts 품목으로 calc_quote 를 다시 불러 그 금액부터 코드로 낸다.
 4. record_decision 으로 넷 중 하나를 기록한다. 메시지 한 통에 한 번만.
    reason 은 사장님 화면에 그대로 뜬다. 직원이 사장님께 말하듯 해요체로 한두 문장 쓴다.
    (예: "F1과 같은 문의라 답하지 않았어요.", "계획서엔 환불 불가인데 판례 P1은 반액이라 여쭤봐요.")
@@ -402,6 +404,35 @@ def make_tools(s: JudgeSession) -> list:
         return json.dumps({"amount": res.amount, "paid": r["paid"], "rule": res.rule}, ensure_ascii=False)
 
     @tool
+    def calc_share(base_won: int, ratio: str, clause_ids: list[str]) -> str:
+        """코드가 이미 계산한 금액(base_won)의 일부를 계산한다. 예: 선금의 반액 환불 → base_won=선금, ratio='1/2'.
+        base_won 은 이번 메시지에서 calc_quote·calc_refund 가 낸 금액이어야 한다
+        (앞선 건의 금액이면 link_message 의 old_facts 품목으로 calc_quote 를 다시 불러라).
+        ratio 는 계획서 조항에 적힌 비율 그대로('1/2', '30%'), 그 조항을 clause_ids 로 댄다."""
+        try:
+            rates = numbers.ratios(ratio) or {Fraction(ratio.strip())}
+        except (ValueError, ZeroDivisionError):
+            return _refuse(["ratio 는 '1/2' 나 '30%' 처럼 줘라"])
+        if len(rates) != 1:
+            return _refuse(["ratio 는 하나만 줘라"])
+        rate = next(iter(rates))
+        problems = need_clause_numbers(clause_ids, "ratio", [rate])
+        # 기준 금액도 코드 값이어야 한다. AI가 이력에서 읽은 숫자를 그대로 넣는 걸 막는다.
+        if base_won not in s.ledger["won"]:
+            problems.append(f"기준 금액 {base_won:,}원은 이번 메시지에서 코드가 계산한 값이 아니다. "
+                            "calc_quote(앞선 건이면 old_facts 품목)나 calc_refund 로 먼저 계산해라")
+        if problems:
+            return _refuse(problems)
+        try:
+            sh = calc.share(base_won, rate)
+        except ValueError as e:
+            return _refuse([str(e)])
+        s.remember("won", sh.amount)
+        s.remember("ratio", rate)
+        s.events.append("calc_share")
+        return json.dumps({"amount": sh.amount, "rule": sh.rule}, ensure_ascii=False)
+
+    @tool
     def next_time(after: str, weekday: str, hhmm: str) -> str:
         """after(ISO 시각) 이후 처음 오는 '그 요일(월~일) 그 시각(HH:MM)'. 시간표의 다음 수업 시각을 구할 때."""
         t = calc.next_weekday_time(_iso(after), weekday, hhmm)
@@ -526,7 +557,7 @@ def make_tools(s: JudgeSession) -> list:
         return f"보냄({key})"
 
     return [read_plan, read_history, read_precedents, lookup, classify_message, link_message,
-            calc_quote, calc_refund, next_time, shift_date, check_time_gap, record_decision, send_message]
+            calc_quote, calc_refund, calc_share, next_time, shift_date, check_time_gap, record_decision, send_message]
 
 
 def build_judge_agent(model: BaseChatModel, session: JudgeSession):
