@@ -231,8 +231,10 @@ def test_guard_messages_shown_to_owner_are_polite():
         + guardrails.check_read_first(False, False)
         + guardrails.check_precedents_read(1, False)
         + guardrails.check_case_open("취소", "A2")
+        + guardrails.check_draft_ids("123-456-789012", set())
+        + guardrails.check_reason_amounts("5만 원이에요", set())
     )
-    assert len(msgs) == 12
+    assert len(msgs) == 14
     for m in msgs:
         assert not m.rstrip(")").endswith("다"), m
 
@@ -251,3 +253,229 @@ def test_deadline_date_from_shift_date_can_appear_in_draft(tmp_path):
     assert tools["shift_date"].invoke({"base": "2026-12-15T15:00", "days": -1, "hhmm": "18:00", "clause_ids": []}).startswith("거부")
     assert tools["shift_date"].invoke({"base": "2026-12-15T15:00", "days": -1, "hhmm": "18:00", "clause_ids": ["C2"]}) == "2026-12-14T18:00:00"
     assert s.send_problems(draft, ["C2"], check_approval=False) == []
+
+
+def test_f3_correction_draft_may_say_old_amount_as_before(tmp_path):
+    """실제 실행(PC 3회차): 정정 초안에 옛 선금 54,000원을 '바뀌기 전'으로 적었는데 막혀서 정정 견적이 안 나갔다.
+    정정 전 견적도 calc_quote 가 같은 기준으로 계산한 값이라 이제 통과한다. 계산 안 한 숫자는 여전히 막힌다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    quote = {**F1_QUOTE, "items": [{"name": "꽃바구니", "qty": 2}]}
+    s, _ = run(owner, state, ev["F3"], READ + [("calc_quote", quote),
+               ("record_decision", {"action": "처리", "reason": "품목 정정", "clause_ids": ["C1"]})])
+    draft = ("꽃바구니 2개로 바꿔 드렸어요. 합계는 180,000원에서 120,000원으로 바뀌고, "
+             "15만 원 이하라 선금은 54,000원 → 없음이에요.")
+    assert s.send_problems(draft, ["C2"], check_approval=False) == []
+    wrong = draft.replace("54,000원", "50,000원")
+    assert any("50,000원" in p for p in s.send_problems(wrong, ["C2"], check_approval=False))
+
+
+def test_guard_account_and_phone_numbers_must_come_from_data(tmp_path):
+    """계좌번호는 가게 자료(stock.json payment), 전화번호는 고객 메시지에 있는 것만. 한 자리라도 다르면 막는다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s, _ = handle_f1(owner, state, ev)
+    ok = "선금은 시연은행 123-456-789012(꽃집 사장님)로 보내 주세요. 받는 분 010-1234-5678 확인했어요."
+    assert s.send_problems(ok, ["C1"], check_approval=False) == []
+    assert s.send_problems(ok.replace("010-1234-5678", "01012345678"), ["C1"], check_approval=False) == []
+    bad = s.send_problems(ok.replace("789012", "789013"), ["C1"], check_approval=False)
+    assert bad == ["초안의 번호 123456789013 은(는) 가게 자료나 고객 메시지에 있는 번호가 아니에요"]
+    # 날짜(8자리)는 번호로 안 본다
+    assert guardrails.ids_in("배달은 2026-12-15 오후 3시") == set()
+
+
+def test_link_before_classify_classifies_once(tmp_path):
+    """실제 실행: AI가 classify_message 와 link_message 를 한 번에 불러 link 가 먼저 돌면 매번 '거부'가 trace 에 남았다.
+    이제 link 가 분류를 대신 하고, 뒤이은 classify 는 같은 결과를 돌려준다(분류는 한 번만)."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s, tools = session_and_tools(owner, state, ev["F7"])
+    calls = []
+    real = s.classifier
+    s.classifier = lambda e, names: calls.append(e.id) or real(e, names)
+    link = tools["link_message"].invoke({})
+    assert not link.startswith("거부") and json.loads(link)["relation"] == "새 건"
+    assert json.loads(tools["classify_message"].invoke({}))["kind"] == "감사·잡담"
+    assert calls == ["F7"] and s.events.count("classify:감사·잡담") == 1
+
+
+def test_draft_may_mention_date_of_customers_existing_order(tmp_path):
+    """평가 T07: 기존 주문 얘기를 하며 '내일(12/15) 주문 건'이라고 적은 초안이 '계산 안 한 날짜'로 막혔다.
+    이 고객 건에 이미 기록된 날짜는 쓸 수 있다. 다른 날짜는 여전히 막힌다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    s, tools = session_and_tools(owner, state, ev["F6"])
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools[name].invoke({})
+    tools["record_decision"].invoke({"action": "승인 요청", "reason": "확정 문자 요청", "clause_ids": ["C2"]})
+    assert s.send_problems("내일(12/15) 주문 건은 선금 확인 뒤 확정 안내드릴게요.", ["C2"], check_approval=False) == []
+    assert s.send_problems("12/16 주문 건은 선금 확인 뒤 안내드릴게요.", ["C2"], check_approval=False)
+
+
+# ---------------- codex 검토 반영 (12/14) ----------------
+
+
+def test_old_amount_only_in_sentence_about_the_change(tmp_path):
+    """정정 전 금액은 '바뀐 것'을 말하는 문장에서만 쓸 수 있다. 지금 받을 돈처럼 쓰면 막는다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    quote = {**F1_QUOTE, "items": [{"name": "꽃바구니", "qty": 2}]}
+    s, _ = run(owner, state, ev["F3"], READ + [("calc_quote", quote),
+               ("record_decision", {"action": "처리", "reason": "품목 정정", "clause_ids": ["C1"]})])
+    ok = "합계는 180,000원 → 120,000원이에요. 선금은 54,000원에서 없음으로 바뀌었어요."
+    assert s.send_problems(ok, ["C2"], check_approval=False) == []
+    for wrong in ("합계는 120,000원이에요. 선금 54,000원을 입금해 주세요.",
+                  "앞서 안내드린 선금 54,000원을 입금해 주세요.",  # codex 2회차: '앞서'만 붙여도 통과하던 것
+                  "기존 주문번호 123. 선금 54,000원을 입금해 주세요.",
+                  "합계는 180,000원 → 150,000원이에요."):  # 짝이 계산값과 다르면 안 됨
+        assert s.send_problems(wrong, ["C2"], check_approval=False), wrong
+
+
+def test_other_customers_number_and_ai_notes_are_not_allowed(tmp_path):
+    """다른 고객 이력의 번호, AI가 쓴 요약(notes) 속 번호는 초안 번호의 근거가 아니다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)  # 민지 님 010-1234-5678
+    s, tools = session_and_tools(owner, state, ev["F4a"])  # 수진 님 010-2222-3333
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools[name].invoke({})
+    tools["record_decision"].invoke({"action": "승인 요청", "reason": "선금 안내", "clause_ids": ["C2"]})
+    assert s.send_problems("받는 분 010-2222-3333 확인했어요.", ["C2"], check_approval=False) == []
+    assert s.send_problems("받는 분 010-1234-5678 확인했어요.", ["C2"], check_approval=False)
+    case = s.history.case("F4a")
+    case["facts"]["notes"] = "연락처 010-9999-8888"  # AI가 원문에 없는 번호를 요약에 넣었다고 치자
+    s.history.revise_case("F4a", case["facts"], "F4a")
+    assert s.send_problems("받는 분 010-9999-8888 확인했어요.", ["C2"], check_approval=False)
+
+
+def test_number_formats_and_amounts():
+    """띄어 쓰거나 괄호를 쳐도 같은 번호로 본다. '원'이 붙은 숫자나 날짜는 번호가 아니다."""
+    ids = guardrails.ids_in
+    assert ids("계좌 123 456 789012") == {"123456789012"}
+    assert "01099998888" in ids("(010) 9999-8888")  # 공백 조각 "9999-8888"도 원문에 있는 그대로라 같이 들어간다
+    assert ids("123-4567890-12") == {"123456789012"}
+    assert ids("문의 1588-9999") == {"15889999"}
+    assert ids("받는 분 010-1234-5678, 리본") == {"01012345678"}
+    assert ids("합계는 180000000원입니다") == set()
+    assert ids("180,000,000원, 2026-12-15") == set()
+    assert guardrails.check_draft_ids("선금은 123 456 789013 으로", {"123456789012"})
+    # codex 2회차: 조사 '만', 두 칸 공백, 다른 모양 대시, 날짜·시각 옆 번호, 나란히 쓴 번호 두 개
+    assert ids("계좌 123-456-789013만 이용해 주세요") == {"123456789013"}
+    assert ids("계좌 123  456  789013") == {"123456789013"}
+    assert ids("계좌 123–456–789013") == {"123456789013"}
+    assert ids("1588 9998") == {"15889998"}
+    assert ids("배송 2026-12-15 15:00") == set()
+    assert guardrails.check_draft_ids("123-456-789012 010-1234-5678", {"123456789012", "01012345678"}) == []
+    assert ids("꽃다발 18만 원") == set()
+    # codex 3회차: 날짜 모양이 낀 계좌, 섞인 구분자, 구분자 없는 대표번호, 같은 번호 다른 표기
+    known = {"123456789012", "01012345678"}
+    for bad in ("계좌 1234-56-789013으로 입금해 주세요", "계좌 123-456 789013으로", "문의 15889998"):
+        assert guardrails.check_draft_ids(bad, known), bad
+    for ok in ("계좌 1234-56-789012", "연락처 010 1234-5678", "(010)1234.5678", "배송 2026-12-15 15:00"):
+        assert guardrails.check_draft_ids(ok, known) == [], ok
+
+
+def test_classify_and_link_called_at_the_same_time(tmp_path):
+    """AI가 두 도구를 한 번에 부르면 실제로 동시에 돈다. 분류는 한 번만 하고 둘 다 정상 결과를 낸다."""
+    import threading
+    import time
+
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    s, tools = session_and_tools(owner, state, ev["F3"])
+    calls = []
+    real = s.classifier
+
+    def slow(e, names):
+        calls.append(e.id)
+        time.sleep(0.2)  # 분류가 도는 사이에 link 가 들어오게
+        return real(e, names)
+
+    s.classifier = slow
+    out = {}
+    threads = [threading.Thread(target=lambda n=n: out.__setitem__(n, tools[n].invoke({})))
+               for n in ("classify_message", "link_message")]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert calls == ["F3"]
+    assert json.loads(out["classify_message"])["kind"] == "정정"
+    assert json.loads(out["link_message"])["relation"] == "정정"
+    assert 2 in s.ledger["count"]  # 분류가 뽑은 수량이 장부에 들어갔다
+
+
+
+def test_reason_amounts_must_come_from_code(tmp_path):
+    """사장님이 승인 카드에서 보는 이유의 금액도 계산값이어야 한다(codex 2회차). 계산한 금액이면 통과."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s, tools = session_and_tools(owner, state, ev["F1"])
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools[name].invoke({})
+    bad = tools["record_decision"].invoke({"action": "승인 요청", "reason": "선금은 50,000원이라 올려요.", "clause_ids": ["C2"]})
+    assert bad.startswith("거부") and "50,000원" in bad and s.decision is None
+    tools["calc_quote"].invoke(F1_QUOTE)
+    ok = tools["record_decision"].invoke(
+        {"action": "승인 요청", "reason": "180,000원이라 15만 원을 넘어 선금 54,000원 안내를 올려요.", "clause_ids": ["C2"]})
+    assert not ok.startswith("거부") and s.decision["action"] == "승인 요청"
+
+
+
+def test_codex_round3_old_quote_first_and_reason_pairs(tmp_path):
+    """codex 3회차: 정정 중 옛 품목 견적을 먼저 내도 옛 선금을 청구할 수 없다. 이유 칸도 정정 전 금액은 짝으로만.
+    정상 계좌 뒤 조사 '만'은 금액으로 읽지 않는다. '0 원'도 '없음'과 같다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    s, tools = session_and_tools(owner, state, ev["F3"])
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools[name].invoke({})
+    tools["calc_quote"].invoke(F1_QUOTE)  # 옛 품목(꽃다발 4개) 견적을 먼저
+    tools["calc_quote"].invoke({**F1_QUOTE, "items": [{"name": "꽃바구니", "qty": 2}]})
+    bad_reason = tools["record_decision"].invoke(
+        {"action": "처리", "reason": "선금 54,000원을 받아야 해요.", "clause_ids": ["C2"]})
+    assert bad_reason.startswith("거부")
+    tools["record_decision"].invoke(
+        {"action": "처리", "reason": "합계 180,000원 → 120,000원이라 선금은 54,000원 → 없음이에요.", "clause_ids": ["C2"]})
+    assert s.decision["action"] == "처리"
+    assert s.send_problems("선금 54,000원을 입금해 주세요.", ["C2"], check_approval=False)
+    assert s.send_problems("선금은 54,000원 → 0 원이에요.", ["C2"], check_approval=False) == []
+    assert s.send_problems("계좌 123-456-789012만 이용해 주세요.", ["C2"], check_approval=False) == []
+
+
+def test_codex_round4_id_tails_amounts_and_link_order(tmp_path, monkeypatch):
+    """codex 4회차: 알려진 번호 + 꼬리 숫자, 모르는 번호 + 금액, 번호와 같은 숫자의 금액, 축약 금액 뒤 비율,
+    정정 연결 전에 견적부터 계산, 날짜만 바꾼 정정, 원문에 나란히 쓴 번호 두 개."""
+    known = {"123456789012"}
+    assert guardrails.check_draft_ids("계좌 123-456-789012-99로 입금해 주세요.", known)
+    assert guardrails.check_draft_ids("계좌 99-123-456-789012로 입금해 주세요.", known)
+    assert guardrails.check_draft_ids("입금 계좌 123-456-789013 120000원 보내 주세요.", set())
+    assert guardrails.check_draft_ids("입금 계좌 123-456-789013\n120,000원 보내 주세요.", set())
+    assert guardrails.check_draft_ids("계좌 123-456-789012 로 120,000원 보내 주세요.", known) == []
+    assert guardrails.check_draft_ids("꽃다발 123-456-789012 3개", known) == []  # 번호 뒤 수량 조각은 번호가 아님
+    allowed = guardrails.ledger_from_text("")
+    allowed["won"].add(120000)
+    stripped = guardrails.strip_known_ids("총액 15889999원 입금해 주세요.", {"15889999"})
+    assert guardrails.check_draft_numbers(stripped, allowed)
+    assert guardrails.check_reason_amounts("총액 99만\n30%를 선금으로 받아요.", {120000})
+    assert guardrails.check_reason_amounts("총액 12만\n30%를 선금으로 받아요.", {120000}) == []
+    both = guardrails.ids_in("계좌 123-456-789012 010-1234-5678 로 연락 주세요")
+    assert guardrails.check_draft_ids("계좌 123-456-789012로 입금해 주세요.", both) == []
+    assert guardrails.check_draft_ids("010-1234-5678로 연락드릴게요.", both) == []
+
+    # 정정 연결보다 견적을 먼저 계산해도(한 번에 부른 경우) 옛 품목 견적은 장부에 안 들어간다
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    s, tools = session_and_tools(owner, state, ev["F3"])
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message"):
+        tools[name].invoke({})
+    tools["calc_quote"].invoke(F1_QUOTE)  # link_message 보다 먼저
+    assert s.link and s.link["relation"] == "정정"
+    assert 54000 not in s.ledger["won"]
+
+    # 날짜만 바꾼 정정: 주문이 그대로라 지금 견적 = 옛 견적, 정상 안내가 막히면 안 된다
+    from judge_fixtures import FACTS
+    from flow_sentinel.schemas import MessageFacts
+    monkeypatch.setitem(FACTS, "F3d", MessageFacts(kind="정정", summary="배달 시간만 4시로", target_at="2026-12-15T16:00"))
+    ev_d = ev["F3"].model_copy(update={"id": "F3d", "text": "내일 배달 3시 말고 4시로 바꿔 주세요"})
+    s2, tools2 = session_and_tools(owner, state, ev_d)
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools2[name].invoke({})
+    tools2["calc_quote"].invoke(F1_QUOTE)
+    assert 54000 in s2.ledger["won"] and 180000 in s2.ledger["won"]

@@ -59,16 +59,31 @@ def _slash_is_date(a: int, b: int, after: str) -> bool:
     return (not proper_small) or bool(_WEEKDAY_AFTER.match(after))
 
 
-def _money(text: str) -> set[int]:
-    out = set()
+def money_spans(text: str) -> list[tuple[int, int, int]]:
+    """금액과 그 위치: [(값, 시작, 끝)]. 정정 전 금액이 '→ 새 금액' 바로 앞에 있는지 볼 때 쓴다."""
+    out = []
     for m in _WON.finditer(text):
         man, cheon, one, won = m.group("man"), m.group("cheon"), m.group("one"), m.group("won")
         if man is None and cheon is None and (one is None or won is None):
             continue  # 단위가 없는 숫자("2개"의 2 같은 것)는 금액이 아니다
         if one is not None and won is None and (man or cheon):
             continue  # "15만 3개" 처럼 뒤 숫자가 다른 단위일 수 있으면 건너뛴다
-        out.add(_int(man) * 10000 + _int(cheon) * 1000 + _int(one))
-    return {v for v in out if v > 0}
+        v = _int(man) * 10000 + _int(cheon) * 1000 + _int(one)
+        if v > 0:
+            out.append((v, m.start(), m.end()))
+    return out
+
+
+def mask_non_money(text: str) -> str:
+    """비율·수량·'N월 N일' 자리를 같은 길이의 공백으로 가린다. 위치는 그대로라 money_spans 와 같이 쓴다.
+    (codex 검토 4회: "총액 99만\n30%" 에서 99만과 다음 줄 30을 한 금액 후보로 읽고 통째로 버렸다)"""
+    for pat in (_DATE, _PERCENT, _COUNT):
+        text = pat.sub(lambda m: " " * len(m.group()), text)
+    return text
+
+
+def _money(text: str) -> set[int]:
+    return {v for v, _, _ in money_spans(text)}
 
 
 def extract(text: str) -> set[Num]:

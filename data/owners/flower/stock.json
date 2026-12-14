@@ -5,5 +5,11 @@
     {"name": "근조화환", "unit_price": 85000, "stock": 3},
     {"name": "꽃바구니", "unit_price": 60000, "stock": 4}
   ],
-  "delivery": {"radius_km": 3, "free_over": 70000}
+  "delivery": {"radius_km": 3, "free_over": 70000},
+  "payment": {
+    "_note": "선금 입금 계좌. 사장님 문장의 '계좌번호 바로 보내줘'에 맞춘 시연용 가짜 계좌다(실제 은행·계좌 아님).",
+    "bank": "시연은행",
+    "account": "123-456-789012",
+    "holder": "꽃집 사장님"
+  }
 }

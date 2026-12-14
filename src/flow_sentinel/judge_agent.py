@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from fractions import Fraction
@@ -48,6 +49,12 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시
    금액·환불액·시간 차이·기한 날짜(예: 배달 전날)를 머리로 계산하지 않는다. 기한 날짜는 shift_date 로 구한다.
    '선금의 반액 환불'처럼 계산한 금액의 일부는 calc_share 로 구한다. 앞선 건의 금액이면 link_message 가 준
    old_facts 품목으로 calc_quote 를 다시 불러 그 금액부터 코드로 낸다.
+   정정이면 calc_quote 가 정정 전 견적과 바뀐 점(changes)을 같이 준다. 초안은 새 금액을 중심으로 쓰고,
+   옛 금액은 changes 처럼 "합계 180,000원 → 120,000원", "선금 54,000원 → 없음"으로 새 금액과 바로 이어서만 쓴다.
+   계획서가 '사장님께 먼저 물어보고' 하라고 정한 돈 문제(환불액 등)도 계산 도구로 금액을 먼저 낸다.
+   그 금액을 reason 에 밝혀 승인 요청으로 올린다. 승인 화면이 곧 사장님께 여쭙는 자리라, 사장님이 금액을 보고 정한다.
+   금액을 모르는 채로 "확인 후 안내"라고만 올리지 않는다. 계산 도구가 '계획서에 없다'고 하면 그때는 물음이다.
+   계좌번호처럼 가게 사실은 lookup 자료에 있는 그대로 쓴다. 자료에 없으면 지어내지 않는다.
 4. record_decision 으로 넷 중 하나를 기록한다. 메시지 한 통에 한 번만.
    reason 은 사장님 화면에 그대로 뜬다. 직원이 사장님께 말하듯 해요체로 한두 문장 쓴다.
    (예: "F1과 같은 문의라 답하지 않았어요.", "계획서엔 환불 불가인데 판례 P1은 반액이라 여쭤봐요.")
@@ -127,11 +134,18 @@ class JudgeSession:
     decision: dict | None = None  # record_decision 결과
     # 초안에 나와도 되는 숫자: 계산 도구가 낸 값. kind → 값 집합 (guardrails.CHECKED_KINDS)
     ledger: dict[str, set] = field(default_factory=lambda: {k: set() for k in guardrails.CHECKED_KINDS})
+    # 정정 전 금액 → 정정 후 금액(없어졌으면 None). 코드가 계산했지만 '지금 받을 돈'은 아니라서
+    # "180,000원 → 120,000원"처럼 새 금액과 짝지어서만 초안에 쓸 수 있다.
+    before: dict[int, set] = field(default_factory=dict)
     # 사장님이 승인 화면에서 승인한 발송의 멱등키. runner.py 가 승인 순간에 넣는다.
     owner_approved: set[str] = field(default_factory=set)
     # 사장님이 이 메시지에서 거절·취소를 눌렀나. 눌렀으면 이번 메시지에선 더 보내지 않는다(runner.py 가 막음).
     owner_stopped: str | None = None
     events: list[str] = field(default_factory=list)  # 테스트·화면용 도구 호출 기록
+    # classify_message 와 link_message 를 AI가 한 번에(병렬로) 부르면 둘이 동시에 돈다. 분류는 한 번만 하게 잠근다.
+    _classify_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    # link_message 와 calc_quote 를 한 번에 부르면 견적이 정정 연결 전에 계산될 수 있다. 연결도 한 번만, 잠가서 한다.
+    _link_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     # --- 공용 ---
     def plan_record(self) -> dict | None:
@@ -201,8 +215,28 @@ class JudgeSession:
         allowed = guardrails.ledger_from_text(self.clause_text(clause_ids))
         for k, vs in self.ledger.items():
             allowed[k] |= vs
-        problems += guardrails.check_draft_numbers(text, allowed)
+        # 이 고객의 건에 이미 기록된 배달일·수업일은 다시 말할 수 있다("내일(12/15) 주문 건은…").
+        # (평가 T07: 기존 주문 얘기에 날짜를 적은 초안이 '계산 안 한 날짜'로 막혔던 것)
+        for c in self.history.load()["cases"].values():
+            if c["customer"] == self.event.customer and c.get("facts", {}).get("target_at"):
+                d = _iso(c["facts"]["target_at"])
+                allowed["date"].add(f"{d.month:02d}-{d.day:02d}")
+        known = self.known_ids()
+        # 번호 숫자("…789012만")가 금액으로 잘못 읽히지 않게, 알려진 번호는 지우고 숫자를 대조한다
+        problems += guardrails.check_draft_numbers(guardrails.strip_known_ids(text, known), allowed, self.before)
+        problems += guardrails.check_draft_ids(text, known)
         return problems
+
+    def known_ids(self) -> set[str]:
+        """초안에 써도 되는 계좌·전화번호: 가게 사실 데이터, 지금 메시지, 이 고객이 예전에 보낸 메시지 원문에 있는 번호.
+        다른 고객의 번호, AI가 쓴 요약(notes) 속 번호는 근거가 아니다(codex 검토 반영)."""
+        texts = [self.event.text] + [json.dumps(self.fact_file(f), ensure_ascii=False) for f in self.fact_files()]
+        for c in self.history.load()["cases"].values():
+            if c.get("customer") != self.event.customer:
+                continue
+            for f in [c.get("facts", {})] + c.get("facts_history", []):
+                texts.append(str(f.get("source_text") or ""))
+        return set().union(*(guardrails.ids_in(t) for t in texts))
 
 
 def _refuse(problems: list[str]) -> str:
@@ -284,7 +318,7 @@ def make_tools(s: JudgeSession) -> list:
 
     @tool
     def lookup(name: str) -> str:
-        """가게 사실 데이터(재고·단가표·시간표·수강 정보 등)를 읽는다 (읽기 전용). name 은 파일 이름(확장자 빼고)."""
+        """가게 사실 데이터(재고·단가표·입금 계좌·시간표·수강 정보 등)를 읽는다 (읽기 전용). name 은 파일 이름(확장자 빼고)."""
         s.events.append(f"lookup:{name}")
         try:
             return json.dumps(s.fact_file(name), ensure_ascii=False)
@@ -293,25 +327,37 @@ def make_tools(s: JudgeSession) -> list:
 
     # ---------------- 판단 재료 ----------------
 
+    def ensure_facts() -> None:
+        """메시지 분류를 한 번만 한다. classify_message 와 link_message 가 같이 쓴다.
+        (실제 실행: AI가 두 도구를 한 번에 불러 link 가 먼저 돌면 매번 '거부: classify 먼저'가 trace 에 남았다)"""
+        with s._classify_lock:
+            if s.facts is not None:
+                return
+            facts = s.classifier(s.event, s.item_names()).model_dump()
+            facts["source_text"] = s.event.text  # 글자 그대로 같은 재전송을 코드가 알아보게 (linking.find_duplicate)
+            s.facts = facts
+            s.events.append(f"classify:{facts['kind']}")
+            if facts.get("target_at"):
+                d = _iso(facts["target_at"])
+                s.remember("date", f"{d.month:02d}-{d.day:02d}")
+            s.remember("count", *[i["qty"] for i in facts["items"]])
+
     @tool
     def classify_message() -> str:
         """지금 메시지를 분류하고 사실(품목·수량·날짜·대상 등)을 뽑는다. Claude 구조화 출력."""
-        facts = s.classifier(s.event, s.item_names())
-        s.facts = facts.model_dump()
-        s.facts["source_text"] = s.event.text  # 글자 그대로 같은 재전송을 코드가 알아보게 (linking.find_duplicate)
-        s.events.append(f"classify:{s.facts['kind']}")
+        ensure_facts()
         shown = {k: v for k, v in s.facts.items() if k != "source_text"}
-        if s.facts.get("target_at"):
-            d = _iso(s.facts["target_at"])
-            s.remember("date", f"{d.month:02d}-{d.day:02d}")
-        s.remember("count", *[i["qty"] for i in s.facts["items"]])
         return json.dumps(shown, ensure_ascii=False)
 
-    @tool
-    def link_message() -> str:
-        """지금 메시지가 이전 건과 어떤 관계인지 코드가 확인한다: 같은 내용 재전송(중복), 정정(바뀐 점), 새 건."""
-        if s.facts is None:
-            return _refuse(["classify_message 를 먼저 불러라"])
+    def ensure_link() -> None:
+        """이전 건과의 관계를 한 번만 정한다. link_message 와 calc_quote 가 같이 쓴다.
+        (codex 검토 4회: 두 도구를 한 번에 부르면 calc_quote 가 정정 연결 전에 옛 품목 견적을 장부에 넣을 수 있었다)"""
+        ensure_facts()  # 분류 전이면 여기서 분류한다(두 도구를 한 번에 불러도 순서가 꼬이지 않게)
+        with s._link_lock:
+            if s.link is None:
+                _compute_link()
+
+    def _compute_link() -> None:
         h = s.history.load()
         cust = s.event.customer
         dup = linking.find_duplicate(h, cust, s.facts)
@@ -337,6 +383,11 @@ def make_tools(s: JudgeSession) -> list:
         else:
             s.link = {"relation": "새 건", "case_id": None}
         s.events.append(f"link:{s.link['relation']}")
+
+    @tool
+    def link_message() -> str:
+        """지금 메시지가 이전 건과 어떤 관계인지 코드가 확인한다: 같은 내용 재전송(중복), 정정(바뀐 점), 새 건."""
+        ensure_link()
         return json.dumps(s.link, ensure_ascii=False)
 
     @tool
@@ -357,23 +408,45 @@ def make_tools(s: JudgeSession) -> list:
         try:
             data = s.fact_file(table)
         except FileNotFoundError:
-            return _refuse([f"'{table}' 데이터 없음"])
+            return _refuse([f"'{table}' 데이터 없음. 있는 것: {', '.join(s.fact_files())}"])
         dlv = data.get("delivery", {})
         q = calc.quote(items, data.get("items", []), distance_km=distance_km, radius_km=dlv.get("radius_km"),
                        free_over=dlv.get("free_over"), deposit_over=deposit_over, deposit_rate=rate)
-        s.remember("won", *q.numbers().values())
-        s.remember("count", *[ln["qty"] for ln in q.lines])
-        if rate is not None:
-            s.remember("ratio", rate)
+        def _sig(its, km):
+            return sorted((i["name"], i["qty"]) for i in its), km
+
+        ensure_facts()
+        if s.facts["kind"] == "정정":
+            ensure_link()  # 정정이면 연결을 먼저 정해야 이 견적이 옛 견적인지 안다
+        # 정정 중에 '정정 전 주문'(품목·거리)으로 견적을 내면 그건 지금 받을 돈이 아니다. 장부에 안 넣고(정정 전
+        # 금액은 아래 before 짝으로만 쓴다). (codex 검토 3회: 옛 견적을 먼저 계산하면 옛 선금을 그대로 청구할 수 있었다)
+        # 단, 날짜만 바꾼 정정처럼 주문이 그대로면 옛 견적이 곧 지금 견적이다. (codex 검토 4회: 그것까지 막았다)
+        old_quote_only = False
+        if s.link and s.link.get("relation") == "정정":
+            of, nf = s.link["old_facts"], s.link["new_facts"]
+            old_sig = _sig(of.get("items", []), of.get("distance_km"))
+            new_sig = _sig(nf.get("items", []), nf.get("distance_km"))
+            old_quote_only = old_sig != new_sig and _sig(items, distance_km) == old_sig
+        if not old_quote_only:
+            s.remember("won", *q.numbers().values())
+            s.remember("count", *[ln["qty"] for ln in q.lines])
+            if rate is not None:
+                s.remember("ratio", rate)
         out: dict[str, Any] = {"lines": q.lines, "subtotal": q.subtotal, "delivery": q.delivery,
                                "deposit": q.deposit, "deposit_rule": q.deposit_rule, "problems": q.problems}
         # 정정이면 정정 전 견적도 같은 기준으로 다시 계산해서 바뀐 숫자를 보여준다
-        if s.link and s.link.get("relation") == "정정":
+        if s.link and s.link.get("relation") == "정정" and not old_quote_only:
             old_items = s.link["old_facts"].get("items", [])
             old = calc.quote(old_items, data.get("items", []), distance_km=s.link["old_facts"].get("distance_km"),
                              radius_km=dlv.get("radius_km"), free_over=dlv.get("free_over"),
                              deposit_over=deposit_over, deposit_rate=rate)
             out["changes"] = calc.diff_quotes(old, q)
+            # 정정 전 금액도 코드가 방금 계산한 값이라 초안에 쓸 수 있다("합계 180,000원 → 120,000원").
+            # (실제 실행: 정정 초안이 옛 선금 54,000원을 '바뀌기 전'으로 적었는데 막혀서 정정 견적이 안 나갔다)
+            # 단, "180,000원 → 120,000원"처럼 새 금액과 짝지어서만이다(guardrails.check_draft_numbers 의 before).
+            s.before.setdefault(old.subtotal, set()).add(q.subtotal)
+            if old.deposit:
+                s.before.setdefault(old.deposit, set()).add(q.deposit or None)
         s.events.append("calc_quote")
         return json.dumps(out, ensure_ascii=False)
 
@@ -395,7 +468,7 @@ def make_tools(s: JudgeSession) -> list:
             rows = [r for v in data.values() if isinstance(v, list) for r in v
                     if isinstance(r, dict) and r.get("name") == person]
         except FileNotFoundError:
-            return _refuse([f"'{table}' 데이터 없음"])
+            return _refuse([f"'{table}' 데이터 없음. 있는 것: {', '.join(s.fact_files())}"])
         if not rows:
             return _refuse([f"'{person}' 기록 없음"])
         r = rows[0]
@@ -501,6 +574,12 @@ def make_tools(s: JudgeSession) -> list:
         problems = guardrails.check_precedent_ids(s.precedents.all(), precedent_ids or [], target_case)
         if problems:
             return _refuse(problems)
+        if action in ("처리", "승인 요청"):
+            # 사장님이 승인 카드에서 보는 이유의 금액도 코드 값이어야 한다
+            allowed_won = set(s.ledger["won"]) | guardrails.ledger_from_text(s.clause_text(clause_ids))["won"]
+            problems = guardrails.check_reason_amounts(reason, allowed_won, s.before)
+            if problems:
+                return _refuse(problems)
         record: dict[str, Any] = {
             "event_id": s.event.id, "customer": s.event.customer, "action": action, "reason": reason,
             "clause_ids": clause_ids, "precedent_ids": precedent_ids or [], "case_id": None,
