@@ -5,7 +5,7 @@
 직원 없는 사장님에게, 말로 만드는 부서. 사장님이 자기 일을 몇 문장으로 적으면 AI가 계획서를 만들고,
 사장님이 승인한 계획서대로만 움직인다. 목표는 [`plan/GOAL.md`](plan/GOAL.md), 구현 계획은 [`plan/PLAN.md`](plan/PLAN.md).
 
-> 지금 단계: 4단계 (평가셋 `eval`, 제출용 trace `traces`, 재현 절차). 명령은 `plan`·`run`·`eval`·`traces`·`status`·`reset`.
+> 지금 단계: 4단계 (평가셋 `eval`, 제출용 trace `traces`, 재현 절차) + 판례를 규칙으로 올리기. 명령은 `plan`·`run`·`eval`·`traces`·`status`·`reset`.
 
 ## 처음부터 재현하기 (깨끗한 clone 기준)
 
@@ -103,6 +103,7 @@ uv run flow-sentinel reset
    | `n` | 거절 | 안 보낸다. 사유가 판례(`state/<가게>/precedents.json`)로 남고, 그 메시지에선 다시 보내지 못한다 |
    | `c` | 취소 | 안 보낸다. 건을 '취소'로 닫고(코드가 기록) 사유를 판례로 남긴다. 같은 요청이 다시 오면 침묵 |
 
+   거절·취소를 누르면 바로 이어서 **"이번 판례를 규칙으로 반영해서 새 계획서를 만들까요?"** 를 묻는다. 아래 "판례를 규칙으로" 참고.
 4. 다음 메시지부터 AI는 판례를 읽는다. 같은 고객 판례가 있는데 안 읽고 판단하면 코드가 거부한다.
    판례가 계획서와 다르면 AI는 스스로 고르지 않고 '물음'으로 남긴다.
 5. '물음'은 화면에 "사장님께 물음: …" 으로 보이고 기록만 된다. 그 자리에서 답을 받지는 않는다.
@@ -111,7 +112,26 @@ uv run flow-sentinel reset
 처음부터 다시 하려면 `reset` 후 `plan` 부터.
 
 **`answers.run.json`** 은 이벤트 번호별 사장님 답이다. `approve` / `reject` / `cancel`, 거절·취소엔 `message`(사유).
+거절·취소엔 "규칙으로 넣을까요?" 답 `promote`(`true`/`false`, 없으면 아니요)를, `true` 면 새 계획서 안을 쓸지 `promote_review`(`approve`/`reject`, 없으면 보류)를 같이 적는다.
 파일에 답이 없는 발송은 보내지 않고 '보류'로 기록한다(사람이 판정한 게 아니라 판례는 안 남긴다). AI는 이 파일을 못 본다.
+
+```json
+"F6": [{"decision": "reject", "message": "확정 문자는 선금 들어온 거 내가 보고 보낼게.", "promote": true, "promote_review": "approve"}],
+"F4": [{"decision": "reject", "message": "수진 님은 단골이라 이번만 반액 환불해줘.", "promote": false}]
+```
+
+### 판례를 규칙으로
+
+판례는 저절로 규칙이 되지 않는다. 사장님이 두 번 고른 것만 계획서가 된다.
+
+1. 승인 화면에서 거절·취소 → 판례로 남은 직후 묻는다. `[y] 네, 앞으로도 이렇게 해요` / `[n] 아니요, 이번 한 번만이에요`.
+   그 손님 그때 사정의 예외(이별·사고로 당일 취소를 받아준 일, "이번만 반액")는 아니요. 판례로만 남고, 같은 손님이 또 오면 AI가 판례를 근거로 대며 묻는다.
+2. 네면 그 메시지 처리가 끝난 뒤 계획서 AI(Deep Agent)가 지금 계획서와 그 판례를 읽고 새 안을 낸다. 화면엔 **바뀐 조항만** 뜬다(`+ 새 조항`, `~ 바뀜 전/후`).
+3. 사장님은 `[y] 이 안을 새 계획서로` / `[n] 지금 계획서 그대로` 중 고르기만 한다. 고치는 글은 안 쓴다.
+4. 고르면 `state/<가게>/plans/vN.json` 새 버전(어느 판례에서 왔는지 `promoted_from`)으로 저장되고, 다음 메시지부터 그 계획서로 판단한다. 안 고른 안도 거절본으로 남는다.
+
+코드가 막는 것: 조항 지우기, 출처 '판례' 표시 없이 조항 고치기, 바뀐 게 없는 안(이런 안은 사장님께 보여주지도 않는다).
+사장님 문장이 바뀌어 계획서가 낡았으면 시작하지 않는다(`plan` 먼저). LangSmith 실행 이름은 `promote:<가게>:<판례 번호>`.
 
 ### `eval` 이 하는 일 (판단 평가)
 
@@ -151,7 +171,7 @@ uv run flow-sentinel traces --owner academy --events A2,A3          # 취소·�
 ### LangSmith 에서 보기
 
 smith.langchain.com → Tracing Projects → `flow-sentinel` → 실행 이름 `plan:flower` / `plan:academy`,
-이벤트 재생은 `run:flower:F4` 처럼 `run:<가게>:<이벤트 번호>`.
+이벤트 재생은 `run:flower:F4` 처럼 `run:<가게>:<이벤트 번호>`, 판례를 규칙으로 올린 건 `promote:<가게>:<판례 번호>`.
 사람 답을 기다릴 때마다 기록이 나뉘어 남고, 같은 thread 로 묶인다.
 
 ## 대회 조건 대조
@@ -189,6 +209,7 @@ uv run pytest
 | `src/flow_sentinel/` | 코드. `plan_agent.py`(계획서 에이전트), `storage.py`(버전·해시), `review.py`(사장님 답 받기), `cli.py` |
 | | 2단계: `judge_agent.py`(이벤트 판단 에이전트와 도구), `calc.py`(금액·환불액·시간 계산), `numbers.py`(한국어 숫자 뽑기), `linking.py`(중복·정정 연결), `guardrails.py`(가드레일), `history.py`(이력·판례) |
 | | 3단계: `runner.py`(이벤트 재생, 승인 화면, 거절·취소 기록) |
+| | 판례를 규칙으로: `promote.py`(판례 반영안 만들기, 바뀐 조항 검사·화면) |
 | | 4단계: `evals.py`(판단·빈칸 평가와 채점, LangSmith 실험), `traces.py`(공개 trace 내보내기) |
 | `data/eval/` | 평가셋: 함정 메시지(`judge_cases.json`)와 평가용 고정 계획서(`plans/`) |
 | `results/eval/` | `eval` 결과 표(.md)와 원본(.json). 제출 근거로 남길 결과만 커밋한다 |

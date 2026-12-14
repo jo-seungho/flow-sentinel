@@ -18,6 +18,10 @@ AI가 고객에게 보내려고(send_message) 하면 deepagents 가 거기서 �
 
 deepagents 의 답은 승인/거절 두 가지뿐이라 '취소'는 거절에 취소 사유를 담아 넘긴다.
 건이 끝났다는 기록은 AI 말에 맡기지 않고 여기 코드가 남긴다 (spikes/hitl/NOTES.md).
+
+거절·취소로 판례가 생기면 바로 이어서 "이번 판례를 규칙으로 반영해서 새 계획서를 만들까요?"를 묻는다.
+'네'면 그 메시지 처리가 끝난 뒤 promote.py 가 새 계획서 안을 만들고, 사장님이 그 안을 고를지 정한다.
+다음 메시지부터는 (골랐으면) 새 계획서로 판단한다.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ import sys
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -44,6 +49,7 @@ from .judge_agent import (
     load_events,
     new_session,
 )
+from .promote import PromotionResult, PromotionView, promote_precedent, render_promotion
 from .storage import Owner
 
 SAY = Callable[[str], None]
@@ -91,8 +97,16 @@ def render_request(req: SendRequest) -> str:
     return "\n".join(lines)
 
 
+PROMOTE_QUESTION = "이번 판례({pid})를 규칙으로 반영해서 새 계획서를 만들까요?"
+
+
 class Approver(Protocol):
     def decide(self, req: SendRequest) -> tuple[str, str]: ...  # (approve|reject|cancel|hold, 사유)
+
+    # 아래 둘은 판례를 규칙으로 올릴 때만 쓴다. 없는 사장님 대역(평가용 등)은 '아니요'로 본다.
+    def ask_promote(self, req: SendRequest, precedent_id: str) -> bool: ...
+
+    def review_promotion(self, view: PromotionView) -> str: ...  # approve | reject | hold
 
 
 class InteractiveApprover:
@@ -119,15 +133,40 @@ class InteractiveApprover:
             r = self.ask(prompt)
         return r.strip()
 
+    def ask_promote(self, req: SendRequest, precedent_id: str) -> bool:
+        self.say("\n" + PROMOTE_QUESTION.format(pid=precedent_id))
+        self.say("  [y] 네, 앞으로도 이렇게 해요 (새 계획서 안을 만들어 보여드려요)")
+        self.say("  [n] 아니요, 이번 한 번만이에요 (판례로만 남아요)")
+        while True:
+            d = self.ask("어떻게 할까요? [y 네 / n 아니요] > ").strip().lower()
+            if d in ("y", "yes", "네", "예", "ㅇ"):
+                return True
+            if d in ("n", "no", "아니요", "아니오", "ㄴ"):
+                return False
+
+    def review_promotion(self, view: PromotionView) -> str:
+        self.say(render_promotion(view))
+        while True:
+            d = self.ask("이 안을 새 계획서로 쓸까요? [y 네 / n 아니요] > ").strip().lower()
+            if d in ("y", "yes", "네", "예", "ㅇ"):
+                return "approve"
+            if d in ("n", "no", "아니요", "아니오", "ㄴ"):
+                return "reject"
+
 
 class ScriptedApprover:
     """answers.run.json 으로 답한다(사람 없이 재현). --ask 로 고른 이벤트만 사람에게 묻는다.
 
     파일 모양:
         {"approvals": {"F1": [{"decision": "approve"}],
-                       "F4": [{"decision": "reject", "message": "단골이라 이번만 반액"}]}}
+                       "F4": [{"decision": "reject", "message": "단골이라 이번만 반액", "promote": false}],
+                       "F6": [{"decision": "reject", "message": "확정 문자는 내가 보고", "promote": true,
+                               "promote_review": "approve"}]}}
     한 메시지에서 여러 번 보내려 하면 목록에서 순서대로 꺼낸다. 답이 없는 발송은 보내지 않고 '보류'로
     기록한다(판례는 안 남긴다. 사람이 판정한 게 아니니까).
+
+    거절·취소엔 "규칙으로 넣을까요?" 답(promote: true/false)을 같이 적는다. 없으면 '아니요'.
+    promote 가 true 면 새 계획서 안을 쓸지(promote_review: approve/reject)도 적는다. 없으면 '보류'(안 바꿈).
     """
 
     def __init__(self, data: dict, ask_ids: set[str] | None = None,
@@ -136,12 +175,17 @@ class ScriptedApprover:
         self.ask_ids = ask_ids or set()
         self.interactive = interactive
         self.say = say
+        self.last: dict[str, dict] = {}  # 이벤트별로 마지막에 꺼낸 답 (규칙 반영 답을 여기서 읽는다)
         for eid, answers in self.approvals.items():
             for a in answers:
                 if a.get("decision") not in DECISIONS:
                     raise SystemExit(f"answers 파일 {eid}: decision 은 approve / reject / cancel 중 하나여야 해요")
                 if a["decision"] != "approve" and not a.get("message"):
                     raise SystemExit(f"answers 파일 {eid}: 거절·취소엔 message(사유)가 필요해요")
+                if "promote" in a and (not isinstance(a["promote"], bool) or a["decision"] == "approve"):
+                    raise SystemExit(f"answers 파일 {eid}: promote 는 거절·취소에만, true / false 로 적어요")
+                if "promote_review" in a and (a.get("promote") is not True or a["promote_review"] not in ("approve", "reject")):
+                    raise SystemExit(f"answers 파일 {eid}: promote_review 는 promote 가 true 일 때만, approve / reject 로 적어요")
 
     @classmethod
     def from_file(cls, path: Path, **kw) -> ScriptedApprover:
@@ -158,9 +202,29 @@ class ScriptedApprover:
             self.say("→ 보류: 답 파일에 이 발송에 대한 답이 없어서 보내지 않았어요")
             return "hold", "답 파일에 답이 없음"
         a = queue.pop(0)
+        self.last[req.event.id] = a
         msg = a.get("message", "")
         self.say(f"→ {LABEL[a['decision']]}{': ' + msg if msg else ''}  (파일 답)")
         return a["decision"], msg
+
+
+    def ask_promote(self, req: SendRequest, precedent_id: str) -> bool:
+        if req.event.id in self.ask_ids and self.interactive is not None:
+            return self.interactive.ask_promote(req, precedent_id)
+        yes = bool(self.last.get(req.event.id, {}).get("promote", False))
+        self.say(f"{PROMOTE_QUESTION.format(pid=precedent_id)} → {'네' if yes else '아니요'}  (파일 답)")
+        return yes
+
+    def review_promotion(self, view: PromotionView) -> str:
+        if view.event_id in self.ask_ids and self.interactive is not None:
+            return self.interactive.review_promotion(view)
+        self.say(render_promotion(view))
+        answer = self.last.get(view.event_id, {}).get("promote_review")
+        if answer is None:
+            self.say("→ 보류: 답 파일에 promote_review 가 없어서 계획서를 바꾸지 않았어요")
+            return "hold"
+        self.say(f"→ {'새 계획서로' if answer == 'approve' else '지금 계획서 그대로'}  (파일 답)")
+        return answer
 
 
 def make_approver(answers: Path | None, ask_ids: list[str], say: SAY = print) -> Approver:
@@ -185,6 +249,7 @@ class EventOutcome:
     case_id: str | None
     owner: list[str] = field(default_factory=list)  # 사장님 답: "승인", "거절: ..." 등
     blocked: list[str] = field(default_factory=list)  # 코드가 사장님께 보여주기 전에 막은 발송
+    promotions: list[PromotionResult] = field(default_factory=list)  # 판례를 규칙으로 올린 결과
     sent: int = 0
     thread_id: str = ""
 
@@ -194,6 +259,7 @@ class _Gate:
 
     def __init__(self, s: JudgeSession, approver: Approver, out: EventOutcome, say: SAY):
         self.s, self.approver, self.out, self.say = s, approver, out, say
+        self.to_promote: list[str] = []  # 사장님이 '네, 규칙으로'를 고른 판례 (메시지 처리가 끝나면 돈다)
 
     def answer(self, req: dict) -> dict:
         s = self.s
@@ -249,11 +315,21 @@ class _Gate:
         s.history.add_decision({**base, "action": f"사장님 {word}", "precedent_ids": [pid]})
         s.owner_stopped = word
         self.say(f"[사장님 {word} → 판례 {pid}로 기록" + (f", 건 {cid} 종료" if decision == "cancel" else "") + "]")
+        self._ask_promote(sr, pid)
         if decision == "cancel":
             msg = f"사장님 취소: {reason}. 건 {cid} 는 끝났다(코드가 기록함). 아무것도 보내지 말고 여기서 끝내라."
         else:
             msg = f"사장님 거절: {reason}. 이 초안은 보내지 않았고 판례 {pid} 로 남겼다. 고쳐서 다시 보내지도 말고 여기서 끝내라."
         return {"type": "reject", "message": msg}
+
+    def _ask_promote(self, req: SendRequest, pid: str) -> None:
+        """판례가 저절로 규칙이 되진 않는다. 사장님께 묻고, 답을 판례에 적어 둔다."""
+        ask = getattr(self.approver, "ask_promote", None)
+        yes = bool(ask(req, pid)) if ask else False
+        self.s.precedents.update(pid, promotion={"answer": "네" if yes else "아니요",
+                                                 "asked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+        if yes:
+            self.to_promote.append(pid)
 
     def _block(self, problems: list[str], text: str, then: str = "같은 내용을 다시 보내지 않는다.") -> dict:
         msg = "코드 거부: " + "; ".join(problems) + "."
@@ -322,6 +398,13 @@ def handle_event(
         say(f"→ {out.action}" + (f" (건 {out.case_id})" if out.case_id else "") + f": {out.reason}")
     if out.sent:
         say(f"→ 보냄 {out.sent}통 (모의 발송: state/{owner.id}/outbox.jsonl)")
+
+    # 사장님이 '네, 규칙으로'를 고른 판례가 있으면 새 계획서 안을 만들어 고르게 한다 (promote.py)
+    review = getattr(approver, "review_promotion", None)
+    for pid in gate.to_promote:
+        if review is None:
+            continue
+        out.promotions.append(promote_precedent(owner, state_dir, model, approver, pid, event_id=event.id, say=say))
     return out
 
 

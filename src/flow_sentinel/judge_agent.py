@@ -269,6 +269,10 @@ def make_tools(s: JudgeSession) -> list:
         for p in items:
             scope = (f"사장님이 건 {p['case_id']} 하나를 끝낸 판정. 그 건의 메시지에만 해당" if p["decision"] == "취소"
                      else "사장님이 초안을 거절한 판정. 다른 건이라도 비슷한 상황(같은 종류의 요청·같은 조항)이면 근거로 댄다")
+            promo = p.get("promotion", {})
+            if promo.get("result") == "승인":
+                # 사장님이 이 판례를 계획서 조항으로 올렸다(promote.py). 이제는 그 조항이 근거다.
+                scope = f"사장님이 이 판례를 계획서 {promo['plan_version']}안 조항(출처 '판례')으로 올렸다. 계획서 조항을 근거로 댄다"
             out.append({**p, "scope": scope})
         return json.dumps(out, ensure_ascii=False)
 

@@ -206,7 +206,7 @@ def test_missing_scripted_answer_holds_without_precedent(tmp_path):
 def test_ask_lets_owner_press_reject_in_terminal(tmp_path):
     """영상 장면: 답 파일이 있어도 --ask F1 이면 그 이벤트는 사람이 직접 누른다."""
     owner, state, ev = setup_shop(tmp_path, "flower")
-    typed, shown = iter(["", "n", "선금 얘기는 내가 직접 할게"]), []
+    typed, shown = iter(["", "n", "선금 얘기는 내가 직접 할게", "n"]), []
     human = InteractiveApprover(ask=lambda _: next(typed), say=shown.append)
     boss = ScriptedApprover({"approvals": {"F1": [{"decision": "approve"}]}}, ask_ids={"F1"},
                             interactive=human, say=lambda _: None)

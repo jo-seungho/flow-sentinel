@@ -110,6 +110,8 @@ def cmd_run(args, root: Path) -> int:
             extra.append(f"코드가 막은 발송 {len(o.blocked)}건")
         if o.sent:
             extra.append(f"보냄 {o.sent}통")
+        for pr in o.promotions:
+            extra.append(f"규칙 반영 {pr.line()}")
         print(f"{o.event_id}: {o.action}" + (f"  ({', '.join(extra)})" if extra else ""))
     if result.outcomes:
         print(f"LangSmith 에서 찾을 이름: run:{owner.id}:<이벤트 번호> (예: run:{owner.id}:{result.outcomes[0].event_id})")
@@ -178,7 +180,10 @@ def cmd_status(args, root: Path) -> int:
                 print(f"  {k}: {owner.profile[k]}")
         done = HistoryStore(state_dir, oid).processed()
         if done:
-            print(f"  처리한 이벤트: {', '.join(done)} · 판례 {len(PrecedentStore(state_dir, oid).all())}개")
+            ps = PrecedentStore(state_dir, oid).all()
+            up = [p for p in ps if p.get("promotion", {}).get("result") == "승인"]
+            print(f"  처리한 이벤트: {', '.join(done)} · 판례 {len(ps)}개"
+                  + (f" (그중 규칙으로 올린 것 {', '.join(p['id'] + '→' + str(p['promotion']['plan_version']) + '안' for p in up)})" if up else ""))
     return 0
 
 
