@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flow-sentinel · 사장님 화면</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #fff; --ink: #1f2328; --muted: #6a737d; --line: #e3e1dc;
+    --accent: #2f6f4f; --warn: #b4531a; --stop: #a3302a; --ask: #6b4bb8; --quiet: #7a7f86;
+    --hl: #fff4d6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: var(--card);
+           border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  header h1 small { color: var(--muted); font-weight: normal; margin-left: 6px; }
+  .tabs { display: flex; gap: 6px; }
+  .tabs button { border-radius: 999px; }
+  .tabs button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .spacer { flex: 1; }
+  .status { color: var(--muted); font-size: 14px; }
+  .status.busy::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px;
+                         border-radius: 50%; background: var(--warn); animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .2; } }
+  button { font: inherit; padding: 7px 14px; border: 1px solid var(--line); background: var(--card);
+           border-radius: 8px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--ink); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.danger { background: var(--stop); color: #fff; border-color: var(--stop); }
+  button.ghost { color: var(--ink); }
+  main { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(380px, 1.6fr) minmax(240px, .9fr);
+         gap: 16px; padding: 16px 20px; align-items: start; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  section.panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+                  max-height: calc(100vh - 100px); overflow: auto; }
+  section.panel > h2 { font-size: 15px; margin: 0 0 10px; display: flex; gap: 8px; align-items: baseline; }
+  section.panel > h2 small { color: var(--muted); font-weight: normal; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin: 4px 0; }
+  pre.procedure { white-space: pre-wrap; font: inherit; font-size: 13px; background: var(--bg); padding: 10px;
+                  border-radius: 8px; margin: 6px 0 12px; }
+  ol.clauses { list-style: none; padding: 0; margin: 0; }
+  ol.clauses li { padding: 8px 10px; border-radius: 8px; margin-bottom: 6px; border: 1px solid var(--line); }
+  ol.clauses li.from-precedent { background: var(--hl); border-color: #e9c46a; }
+  .cid { font-weight: 600; margin-right: 6px; }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line);
+         color: var(--muted); margin-left: 4px; white-space: nowrap; }
+  .tag.approval { color: var(--warn); border-color: #e7b48f; }
+  .tag.from-p { color: #8a6100; border-color: #e9c46a; background: #fff8e3; }
+  .badge { display: inline-block; font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 6px; color: #fff; }
+  .b-처리 { background: var(--accent); } .b-침묵 { background: var(--quiet); }
+  .b-물음 { background: var(--ask); } .b-승인요청 { background: var(--warn); }
+  .event { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .event.running { border-color: var(--warn); box-shadow: 0 0 0 2px #f5d9c4; }
+  .event .head { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--muted); }
+  .event .head b { color: var(--ink); font-size: 14px; }
+  .bubble { background: #eef1f4; border-radius: 12px 12px 12px 3px; padding: 8px 11px; margin: 6px 0; max-width: 92%; }
+  .bubble.out { background: #e1f0e6; border-radius: 12px 12px 3px 12px; margin-left: auto; }
+  .bubble.out::before { content: "보낸 문자"; display: block; font-size: 12px; color: var(--accent); margin-bottom: 2px; }
+  .trace { font-size: 12.5px; color: var(--muted); border-left: 2px solid var(--line); padding-left: 8px; margin: 6px 0;
+           white-space: pre-wrap; word-break: break-word; }
+  .result { margin-top: 6px; }
+  .result p { margin: 4px 0; }
+  .owner-say { font-size: 13.5px; margin-top: 4px; }
+  .owner-say b { color: var(--stop); }
+  .precedent { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 14px; }
+  .empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
+  .error { background: #fdecea; color: var(--stop); border: 1px solid #f5c2bd; border-radius: 8px; padding: 8px 12px;
+           margin: 0 20px; white-space: pre-wrap; }
+  /* 카드(사장님 답을 기다리는 창) */
+  .overlay { position: fixed; inset: 0; background: rgba(20, 22, 26, .45); display: flex; align-items: flex-start;
+             justify-content: center; padding: 6vh 16px; overflow: auto; z-index: 10; }
+  .overlay[hidden] { display: none; }
+  .modal { background: var(--card); border-radius: 14px; width: min(680px, 100%); padding: 20px 22px;
+           box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+  .modal h3 { margin: 0 0 4px; font-size: 18px; }
+  .modal .sub { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+  .modal .row { margin: 10px 0; }
+  .modal .label { font-size: 12.5px; color: var(--muted); margin-bottom: 3px; }
+  .draft { border: 2px solid var(--accent); border-radius: 10px; padding: 10px 12px; white-space: pre-wrap; background: #f7fbf8; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  .actions button { flex: 1 1 140px; padding: 10px 12px; }
+  textarea { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; min-height: 64px; }
+  .reason-box { margin-top: 12px; padding: 12px; border-radius: 10px; background: #fbf3f2; border: 1px solid #f0d0cc; }
+  .reason-box h4 { margin: 0 0 2px; font-size: 15px; }
+  .reason-box p { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+  .formerr { color: var(--stop); font-size: 13.5px; margin-top: 8px; min-height: 1em; }
+  .diff-new { background: var(--hl); border: 1px solid #e9c46a; border-radius: 8px; padding: 8px 10px; margin: 6px 0; }
+  .diff-old { background: #f3f3f3; border-radius: 8px; padding: 8px 10px; margin: 6px 0; text-decoration: line-through;
+              color: var(--muted); }
+  .case { margin: 12px 0; }
+  .case .q { font-weight: 600; }
+  .case .why { font-size: 13px; color: var(--muted); margin: 2px 0 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>flow-sentinel<small>사장님 화면</small></h1>
+  <div class="tabs" id="tabs"></div>
+  <div class="spacer"></div>
+  <span class="status" id="status"></span>
+  <button id="btn-plan">계획서 만들기</button>
+  <button id="btn-next" class="primary">다음 메시지 받기</button>
+</header>
+<div id="error" class="error" hidden></div>
+<main>
+  <section class="panel" id="plan-panel"></section>
+  <section class="panel" id="flow-panel"></section>
+  <section class="panel" id="prec-panel"></section>
+</main>
+<div class="overlay" id="overlay" hidden><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
+
+<script>
+"use strict";
+// 이 화면은 보여주고 버튼 답을 서버에 넘기기만 한다. 판단·계산·기록은 전부 서버(엔진 코드)가 한다.
+// 고객 글·AI 글은 전부 textContent 로만 넣는다(HTML 로 해석하지 않음).
+
+let owner = new URLSearchParams(location.search).get("owner");
+let last = {};          // 패널별로 마지막에 그린 내용 (같으면 다시 안 그린다)
+let shownPending = "";  // 지금 띄운 카드 번호 (같으면 다시 안 그린다: 적던 사유가 지워지지 않게)
+let state = null;
+let clientError = "";  // 버튼을 눌렀다가 거절된 이유 (다음에 누를 때까지 보여준다)
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat(Infinity)) if (k != null && k !== false) e.append(k instanceof Node ? k : String(k));
+  return e;
+}
+// null 은 건너뛰고 붙인다 (조건부로 보여줄 줄이 많아서)
+const put = (parent, ...kids) => parent.append(...kids.flat(Infinity).filter(k => k != null && k !== false));
+const when = (iso) => iso ? iso.slice(5, 16).replace("-", "/").replace("T", " ") : "";
+const badge = (a) => el("span", { class: "badge b-" + String(a).replace(" ", "") }, a);
+
+async function api(path, body) {
+  const q = owner ? "?owner=" + encodeURIComponent(owner) : "";
+  const r = await fetch(path + q, body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ("오류 " + r.status));
+  return data;
+}
+
+function showError(msg) {
+  const box = document.getElementById("error");
+  box.hidden = !msg;
+  box.textContent = msg || "";
+}
+
+// ------------------------------------------------------------ 패널
+
+function clauseItem(c, highlight) {
+  return el("li", { class: highlight ? "from-precedent" : "" },
+    el("span", { class: "cid" }, c.id), c.when, " → ", c.then,
+    c.owner_approval ? el("span", { class: "tag approval" }, "사장님 승인") : null,
+    el("span", { class: "tag" + (c.source === "판례" ? " from-p" : "") }, c.source));
+}
+
+function renderPlan(s) {
+  const p = document.getElementById("plan-panel");
+  p.replaceChildren();
+  const plan = s.plan;
+  p.append(el("h2", {}, "계획서", plan ? el("small", {}, `${plan.version}안` +
+    (plan.promoted_from ? ` · 판례 ${plan.promoted_from}에서 올림` : "")) : null));
+  p.append(el("details", { open: !plan }, el("summary", {}, "사장님이 쓴 문장"),
+    el("pre", { class: "procedure" }, s.procedure)));
+  if (!plan) {
+    p.append(el("p", { class: "empty" }, "아직 승인된 계획서가 없어요. 위의 [계획서 만들기]를 눌러 주세요."));
+  } else {
+    if (plan.stale) p.append(el("p", { class: "owner-say" }, el("b", {}, "사장님 문장이 바뀌었어요. "),
+      "이 계획서는 낡아서 처리·발송이 막혀요. 계획서를 다시 만들어 주세요."));
+    p.append(el("p", { class: "small muted" }, plan.summary));
+    p.append(el("ol", { class: "clauses" }, plan.clauses.map(c => clauseItem(c, c.source === "판례"))));
+  }
+  const older = s.plan_versions.filter(v => !plan || v.version !== plan.version);
+  if (older.length) {
+    p.append(el("details", {}, el("summary", {}, `지난 안 ${older.length}개`),
+      el("ul", { class: "small muted" }, older.map(v => el("li", {},
+        `${v.version}안 · ${v.status === "approved" ? "승인" : "거절"}` +
+        (v.promoted_from ? ` · 판례 ${v.promoted_from}에서` : "") + (v.reason ? ` · ${v.reason}` : ""))))));
+  }
+  if (s.plan_log.length) {
+    p.append(el("details", { open: s.plan_running }, el("summary", {}, "계획서 만든 과정"),
+      el("div", { class: "trace" }, s.plan_log.join("\n"))));
+  }
+}
+
+function renderFlow(s) {
+  const p = document.getElementById("flow-panel");
+  const atBottom = p.scrollHeight - p.scrollTop - p.clientHeight < 40;
+  p.replaceChildren();
+  p.append(el("h2", {}, "고객 메시지", el("small", {}, `받은 ${s.events.length}통 · 남은 ${s.waiting.length}통`)));
+  if (!s.events.length) p.append(el("p", { class: "empty" },
+    s.plan ? "[다음 메시지 받기]를 누르면 고객 메시지가 하나씩 들어와요." : "계획서를 먼저 승인해야 메시지를 받을 수 있어요."));
+  for (const e of s.events) {
+    const card = el("div", { class: "event" + (e.running ? " running" : "") },
+      el("div", { class: "head" }, el("b", {}, e.id), e.customer, el("span", {}, when(e.received_at))),
+      el("div", { class: "bubble" }, e.text));
+    // AI 도구 순서·코드 안내 (엔진이 터미널에 찍던 줄 중 고객 메시지 줄은 빼고)
+    // ("→ …" 줄은 아래 판단 결과와 같은 내용이라 뺀다)
+    const lines = e.lines.map(l => l.trim()).filter(l => !l.startsWith("━━") && !l.startsWith("고객:") && !l.startsWith("→"));
+    if (lines.length) card.append(el("div", { class: "trace" }, lines.join("\n")));
+    if (e.running) card.append(el("p", { class: "small muted" }, "AI가 계획서·이력·판례를 읽고 판단하고 있어요…"));
+    for (const t of e.sent) card.append(el("div", { class: "bubble out" }, t));
+    const d = e.decision, o = e.outcome;
+    if (d && !e.running) {
+      const res = el("div", { class: "result" },
+        el("p", {}, badge(d.action), " ", d.reason),
+        (d.clause_ids || []).length || (d.precedent_ids || []).length ? el("p", { class: "small muted" },
+          "근거: " + [...(d.clause_ids || []), ...(d.precedent_ids || []).map(x => "판례 " + x)].join(", ")) : null);
+      if (o && o.owner.length) res.append(el("p", { class: "owner-say" }, "사장님: ",
+        o.owner.map((x, i) => [i ? " / " : "", x.startsWith("승인") ? x : el("b", {}, x)])));
+      if (o && o.promotions.length) res.append(el("p", { class: "owner-say" }, "규칙 반영: " + o.promotions.join(", ")));
+      card.append(res);
+    }
+    p.append(card);
+  }
+  if (atBottom || s.busy) p.scrollTop = p.scrollHeight;
+}
+
+function renderPrecedents(s) {
+  const p = document.getElementById("prec-panel");
+  p.replaceChildren(el("h2", {}, "판례", el("small", {}, "사장님이 거절·취소한 기록")));
+  if (!s.precedents.length) {
+    p.append(el("p", { class: "empty" }, "아직 없어요. 승인 카드에서 거절·취소하면 이유가 여기 남고, 다음 메시지부터 AI가 읽어요."));
+    return;
+  }
+  for (const x of s.precedents) {
+    const pr = x.promotion || {};
+    let up = "규칙으로 올릴지 아직 안 물었어요";
+    if (pr.answer === "아니요") up = "이번 한 번만 (판례로만 남음)";
+    else if (pr.result === "승인") up = `규칙으로 올림 → 계획서 ${pr.plan_version}안`;
+    else if (pr.result) up = `규칙으로 올리려 했지만 ${pr.result} (계획서 그대로)`;
+    else if (pr.answer === "네") up = "규칙으로 올리는 중이에요";
+    p.append(el("div", { class: "precedent" },
+      el("div", {}, el("b", {}, x.id), ` · ${x.customer} · 건 ${x.case_id} · 사장님 ${x.decision}`),
+      el("div", {}, x.reason),
+      el("div", { class: "small muted" }, up)));
+  }
+}
+
+function renderHeader(s) {
+  const tabs = document.getElementById("tabs");
+  if (last.tabs !== JSON.stringify([s.shops, s.owner.id])) {
+    last.tabs = JSON.stringify([s.shops, s.owner.id]);
+    tabs.replaceChildren(...s.shops.map(x => el("button", {
+      "aria-pressed": String(x.id === s.owner.id),
+      onclick: () => { owner = x.id; history.replaceState(null, "", "?owner=" + x.id); last = {}; shownPending = ""; tick(); }
+    }, x.name)));
+  }
+  const st = document.getElementById("status");
+  st.className = "status" + (s.busy ? " busy" : "");
+  st.textContent = s.busy ? (s.pending ? "사장님 답을 기다리고 있어요" : s.busy)
+    : s.plan ? `계획서 ${s.plan.version}안으로 일하는 중` : "계획서가 아직 없어요";
+  const next = document.getElementById("btn-next");
+  next.disabled = !!s.busy || !s.plan || !s.waiting.length;
+  next.textContent = s.waiting.length ? `다음 메시지 받기 (${s.waiting.length})` : "메시지를 다 받았어요";
+  const plan = document.getElementById("btn-plan");
+  plan.hidden = !!s.plan && !s.plan.stale;
+  plan.disabled = !!s.busy;
+}
+
+// ------------------------------------------------------------ 카드 (사장님 답)
+
+function answer(body, modal) {
+  modal.querySelectorAll("button").forEach(b => b.disabled = true);
+  api("/api/answer", { id: state.pending.id, ...body })
+    .then(() => { document.getElementById("overlay").hidden = true; tick(); })
+    .catch(err => {
+      modal.querySelectorAll("button").forEach(b => b.disabled = false);
+      modal.querySelector(".formerr").textContent = err.message;
+    });
+}
+
+function row(label, ...kids) { return el("div", { class: "row" }, el("div", { class: "label" }, label), ...kids); }
+
+function sendCard(c, modal) {
+  put(modal, 
+    el("h3", {}, "보내기 전에 확인해 주세요"),
+    el("div", { class: "sub" }, `${c.event.id} · ${c.event.customer} · 건 ${c.case_id}(v${c.version})`),
+    row("고객 메시지", el("div", { class: "bubble" }, c.event.text)),
+    row("AI 판단", el("div", {}, badge(c.action), " ", c.reason)),
+    c.clause_lines.length ? row("근거 조항", ...c.clause_lines.map(x => el("div", { class: "small" }, x))) : null,
+    c.precedents.length ? row("근거 판례", ...c.precedents.map(x =>
+      el("div", { class: "small" }, `${x.id} ${x.customer} · 사장님 ${x.decision}: ${x.reason}`))) : null,
+    row("계획서상 사장님 승인 조항", el("div", { class: "small" },
+      c.approval_clauses.length ? c.approval_clauses.join(", ") : "없음 (그래도 밖으로 나가는 문자라 확인받아요)")),
+    row("보낼 초안", el("div", { class: "draft" }, c.draft)));
+  const box = el("div", { class: "reason-box", hidden: true });
+  const area = el("textarea", { id: "reason" });
+  let mode = null;
+  const open = (m) => {
+    mode = m;
+    box.hidden = false;
+    box.replaceChildren(
+      el("h4", {}, m === "reject" ? "왜 안 보내나요?" : "왜 이 건을 끝내나요?"),
+      el("p", {}, m === "reject"
+        ? "고객에게 보낼 문장이 아니라, 안 보내는 이유를 적어 주세요. 다음 건의 판례가 돼요. 예: 단골이라 이번만 반액 환불"
+        : "건을 닫는 이유를 적어 주세요. 같은 요청이 다시 오면 AI는 조용히 넘겨요. 예: 그 주는 휴강이라 보강 안 잡음"),
+      area,
+      el("div", { class: "actions" },
+        el("button", { class: "danger", onclick: () => answer({ decision: mode, reason: area.value }, modal) },
+          m === "reject" ? "거절하고 판례로 남겨요" : "이 건을 끝내요"),
+        el("button", { class: "ghost", onclick: () => { box.hidden = true; mode = null; } }, "돌아가기")));
+    area.focus();
+  };
+  put(modal, el("div", { class: "actions" },
+    el("button", { class: "primary", onclick: () => answer({ decision: "approve" }, modal) }, "승인 · 보내요"),
+    el("button", { onclick: () => open("reject") }, "거절 · 안 보내요"),
+    el("button", { onclick: () => open("cancel") }, "취소 · 이 건을 끝내요")), box);
+}
+
+function promoteCard(c, modal) {
+  put(modal, 
+    el("h3", {}, c.question),
+    el("div", { class: "sub" }, `${c.event.id} · ${c.event.customer}에서 생긴 판례예요`),
+    el("p", { class: "small muted" }, "네를 고르면 AI가 이 판례를 넣은 새 계획서 안을 만들고, 바뀐 조항만 보여드려요. 고르는 건 사장님이에요."),
+    el("div", { class: "actions" },
+      el("button", { class: "primary", onclick: () => answer({ yes: true }, modal) }, "네, 앞으로도 이렇게 해요"),
+      el("button", { onclick: () => answer({ yes: false }, modal) }, "아니요, 이번 한 번만이에요")));
+}
+
+function promotionCard(c, modal) {
+  const p = c.precedent;
+  put(modal, 
+    el("h3", {}, `판례 ${p.id}를 규칙으로`),
+    el("div", { class: "sub" }, `${p.customer} · 사장님 ${p.decision}: ${p.reason}`),
+    el("p", { class: "small" }, `지금 계획서 ${c.base_version}안에서 바뀌는 조항만 보여드려요. 나머지 조항은 그대로예요.`));
+  for (const x of c.added) put(modal, row("새 조항", el("ol", { class: "clauses" }, clauseItem(x, true))));
+  for (const x of c.changed) put(modal, row("바뀌는 조항",
+    el("div", { class: "diff-old" }, `${x.before.id}. ${x.before.when} → ${x.before.then}`),
+    el("ol", { class: "clauses" }, clauseItem(x.after, true))));
+  put(modal, el("div", { class: "actions" },
+    el("button", { class: "primary", onclick: () => answer({ decision: "approve" }, modal) }, "이 안을 새 계획서로 써요"),
+    el("button", { onclick: () => answer({ decision: "reject" }, modal) }, "지금 계획서 그대로 둬요")));
+}
+
+function casesCard(c, modal) {
+  put(modal, 
+    el("h3", {}, "계획서 초안이 나왔어요. 몇 가지만 여쭤볼게요"),
+    el("div", { class: "sub" }, "사장님 문장만으로는 답이 안 나오는 상황이에요. 답하신 내용은 계획서 조항이 돼요."),
+    el("details", {}, el("summary", {}, `초안 조항 ${c.draft.clauses.length}개 보기`),
+      el("ol", { class: "clauses" }, c.draft.clauses.map(x => clauseItem(x, false)))));
+  const areas = c.cases.map((q, i) => {
+    const a = el("textarea", { "aria-label": `${i + 1}번 답` });
+    put(modal, el("div", { class: "case" }, el("div", { class: "q" }, `${i + 1}. ${q.question}`),
+      el("div", { class: "why" }, `왜 묻나요: ${q.why}`), a));
+    return a;
+  });
+  put(modal, el("div", { class: "actions" },
+    el("button", { class: "primary", onclick: () => answer({ answers: areas.map(a => a.value) }, modal) }, "답 보내기")));
+}
+
+function planReviewCard(c, modal) {
+  put(modal, 
+    el("h3", {}, "이 계획서로 일해도 될까요?"),
+    el("div", { class: "sub" }, "승인하면 이 계획서대로만 메시지를 처리해요. 거절하면 고칠 점을 반영해 다시 만들어요."),
+    el("p", { class: "small muted" }, c.plan.summary),
+    el("ol", { class: "clauses" }, c.plan.clauses.map(x => clauseItem(x, false))),
+    c.plan.open_questions.length ? row("아직 모르는 것", el("ul", { class: "small" }, c.plan.open_questions.map(q => el("li", {}, q)))) : null);
+  const box = el("div", { class: "reason-box", hidden: true });
+  const area = el("textarea");
+  box.append(el("h4", {}, "무엇을 고칠까요?"), el("p", {}, "예: 화환도 15만 원 넘으면 선금 30%예요"), area,
+    el("div", { class: "actions" },
+      el("button", { class: "danger", onclick: () => answer({ decision: "reject", reason: area.value }, modal) }, "거절하고 고쳐 달라고 해요")));
+  put(modal, el("div", { class: "actions" },
+    el("button", { class: "primary", onclick: () => answer({ decision: "approve" }, modal) }, "승인 · 이대로 일해요"),
+    el("button", { onclick: () => { box.hidden = false; area.focus(); } }, "거절 · 고칠 점이 있어요")), box);
+}
+
+const CARDS = { send: sendCard, promote: promoteCard, promotion: promotionCard, cases: casesCard, plan_review: planReviewCard };
+
+function renderPending(s) {
+  const overlay = document.getElementById("overlay");
+  const id = s.pending ? s.pending.id : "";
+  if (id === shownPending) return;
+  shownPending = id;
+  const modal = document.getElementById("modal");
+  modal.replaceChildren();
+  if (!s.pending) { overlay.hidden = true; return; }
+  CARDS[s.pending.kind](s.pending, modal);
+  put(modal, el("div", { class: "formerr" }));
+  overlay.hidden = false;
+  overlay.scrollTop = 0;
+}
+
+// ------------------------------------------------------------ 1초마다 서버 상태 읽기
+
+function draw(key, data, fn) {
+  const j = JSON.stringify(data);
+  if (last[key] === j) return;
+  last[key] = j;
+  fn(state);
+}
+
+async function tick() {
+  try {
+    state = await api("/api/state");
+    owner = state.owner.id;
+    renderHeader(state);
+    draw("plan", [state.plan, state.plan_versions, state.plan_log, state.procedure, state.plan_running], renderPlan);
+    draw("flow", [state.events, state.waiting, !!state.plan], renderFlow);
+    draw("prec", state.precedents, renderPrecedents);
+    renderPending(state);
+    showError(state.error ? "작업 중 문제가 생겼어요. 같은 버튼을 다시 누르면 이어서 해요.\n" + state.error : clientError);
+  } catch (err) {
+    showError("화면 서버와 연결이 끊겼어요. 터미널에서 web 명령이 켜져 있는지 봐 주세요. (" + err.message + ")");
+  }
+}
+
+function press(path) {
+  clientError = "";
+  api(path, {}).then(tick).catch(e => { clientError = e.message; showError(e.message); });
+}
+document.getElementById("btn-next").onclick = () => press("/api/next");
+document.getElementById("btn-plan").onclick = () => press("/api/plan");
+tick();
+setInterval(tick, 1000);
+</script>
+</body>
+</html>

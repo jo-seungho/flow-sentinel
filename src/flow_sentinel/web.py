@@ -1,0 +1,507 @@
+"""시연용 로컬 웹 화면 (4.5단계): `uv run flow-sentinel web`.
+
+꽃집 장면으로 보면
+------------------
+브라우저에 페이지 한 장이 열린다. 왼쪽은 계획서, 가운데는 고객 메시지 흐름, 오른쪽은 판례.
+사장님이 [다음 메시지 받기]를 누르면 F1 이 들어오고, AI가 문자를 보내려는 순간 승인 카드가 뜬다.
+[승인] [거절] [취소] 중 하나를 누르면 그 답이 엔진으로 돌아가고, 엔진은 터미널에서 답을 받았을 때와 똑같이 이어간다.
+
+엔진은 그대로다
+---------------
+runner.py(승인 화면)·plan_agent.py(계획서)·promote.py(판례를 규칙으로)는 '사장님 역할' 객체에게 묻는다.
+터미널용(InteractiveApprover·InteractiveReviewer)과 답 파일용(Scripted…)이 이미 있고, 여기 WebOwner 는
+같은 질문을 받아 화면 카드로 띄우고 버튼이 눌릴 때까지 기다리는 세 번째 '사장님 역할'일 뿐이다.
+판단·가드레일·판례·계획서 저장은 전부 엔진 코드가 하고, 이 파일은 보여주고 답을 전달하기만 한다.
+
+구조
+----
+- 파이썬 기본 웹 서버(http.server) + HTML 한 장(web_page.html). 새로 설치하는 패키지가 없다.
+- 엔진은 작업 스레드에서 돈다. 사장님 답이 필요하면 작업 스레드가 카드(pending)를 걸고 기다린다.
+- 브라우저는 1초마다 /api/state 를 읽어 화면을 그리고, 버튼을 누르면 /api/answer 로 답을 보낸다.
+- 화면에 보이는 메시지 흐름(AI 도구 순서, 보낸 문자, 사장님 답)은 state/<가게>/web_log.json 에도 남겨
+  서버를 껐다 켜도 이어서 보인다. `reset` 하면 같이 지워진다.
+- 이 컴퓨터(127.0.0.1)에서만 열린다. 다른 사이트가 몰래 버튼을 누르지 못하게 Host·Content-Type 을 확인한다.
+"""
+
+from __future__ import annotations
+
+import json
+import queue
+import sys
+import threading
+import time
+import traceback
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from langchain_core.language_models import BaseChatModel
+
+from .history import HistoryStore, PrecedentStore
+from .judge_agent import Classifier, load_events
+from .plan_agent import run_plan
+from .promote import PromotionView
+from .runner import PROMOTE_QUESTION, SendRequest, run_events
+from .storage import Owner, PlanStore, list_owners, load_owner, plan_status
+
+PAGE = Path(__file__).with_name("web_page.html")
+
+
+class UserError(Exception):
+    """화면에 그대로 보여줄 안내 (해요체)."""
+
+
+class Closed(Exception):
+    """서버가 꺼져서 답을 기다리던 작업을 멈춘다."""
+
+
+# ---------------------------------------------------------------- 화면 카드에 담을 내용
+
+
+def _clause(c: dict) -> dict:
+    return {k: c.get(k) for k in ("id", "when", "then", "owner_approval", "source")}
+
+
+def send_card(req: SendRequest) -> dict:
+    """승인 카드. 숫자·승인 필요 여부는 runner.py 가 코드로 채운 그대로 옮긴다."""
+    return {
+        "event": {"id": req.event.id, "customer": req.event.customer, "text": req.event.text},
+        "case_id": req.case_id, "version": req.version,
+        "action": req.action, "reason": req.reason,
+        "clause_lines": req.clause_lines, "approval_clauses": req.approval_clauses,
+        "precedents": [{k: p.get(k) for k in ("id", "customer", "decision", "reason")} for p in req.precedents],
+        "draft": req.text,
+    }
+
+
+def promotion_card(v: PromotionView) -> dict:
+    p = v.precedent
+    return {
+        "precedent": {k: p.get(k) for k in ("id", "customer", "decision", "reason")},
+        "base_version": v.base_version,
+        "added": [_clause(c) for c in v.added],
+        "changed": [{"before": _clause(a), "after": _clause(b)} for a, b in v.changed],
+    }
+
+
+# ---------------------------------------------------------------- 가게 하나
+
+
+@dataclass
+class Shop:
+    """가게 한 곳의 화면 상태. 작업(메시지 처리·계획서 만들기)은 한 번에 하나만 돈다."""
+
+    owner: Owner
+    state_dir: Path
+    pending: dict | None = None  # 지금 사장님께 띄운 카드
+    busy: str | None = None  # "F1 처리 중" 같은 안내
+    error: str | None = None
+    _answers: queue.Queue[dict] = field(default_factory=lambda: queue.Queue(maxsize=1))
+    _where: str = ""  # 지금 돌고 있는 일: 이벤트 번호, "plan", 또는 빈칸
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def __post_init__(self) -> None:
+        saved = self._load_web_log()
+        self.events_log: dict[str, dict] = saved.get("events", {})
+        self.plan_log: list[str] = saved.get("plan", [])
+
+    # --- 화면 기록 파일 (state/<가게>/web_log.json) ---
+    @property
+    def web_log_path(self) -> Path:
+        return self.state_dir / self.owner.id / "web_log.json"
+
+    def _load_web_log(self) -> dict:
+        try:
+            return json.loads(self.web_log_path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            return {}
+
+    def _save_web_log(self) -> None:
+        self.web_log_path.parent.mkdir(parents=True, exist_ok=True)
+        self.web_log_path.write_text(json.dumps({"events": self.events_log, "plan": self.plan_log},
+                                                ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def outbox(self) -> list[dict]:
+        p = self.state_dir / self.owner.id / "outbox.jsonl"
+        if not p.exists():
+            return []
+        return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+    def say(self, text: str) -> None:
+        """엔진이 터미널에 찍던 진행 문장을 화면 기록으로 받는다."""
+        lines = [x.rstrip() for x in str(text).strip("\n").splitlines() if x.strip()]
+        with self._lock:
+            if self._where == "plan":
+                self.plan_log.extend(lines)
+            elif self._where:
+                self.events_log.setdefault(self._where, {}).setdefault("lines", []).extend(lines)
+
+    def snapshot(self) -> tuple[dict, list[str]]:
+        """화면에 그릴 기록의 복사본 (작업 스레드가 덧붙이는 중에도 안전하게)."""
+        with self._lock:
+            return json.loads(json.dumps(self.events_log)), list(self.plan_log)
+
+
+@dataclass
+class WebOwner:
+    """화면 버튼을 기다리는 사장님 역할. runner.Approver 와 plan_agent.Reviewer 를 같은 모양으로 갖췄다."""
+
+    app: WebApp
+    shop: Shop
+
+    def decide(self, req: SendRequest) -> tuple[str, str]:
+        a = self.app.ask(self.shop, "send", send_card(req))
+        return a["decision"], a.get("reason", "")
+
+    def ask_promote(self, req: SendRequest, precedent_id: str) -> bool:
+        a = self.app.ask(self.shop, "promote", {
+            "question": PROMOTE_QUESTION.format(pid=precedent_id), "precedent_id": precedent_id,
+            "event": {"id": req.event.id, "customer": req.event.customer}})
+        return bool(a["yes"])
+
+    def review_promotion(self, view: PromotionView) -> str:
+        return self.app.ask(self.shop, "promotion", promotion_card(view))["decision"]
+
+    def answer_cases(self, draft: dict, cases: list[dict]) -> list[str]:
+        a = self.app.ask(self.shop, "cases", {
+            "draft": {"summary": draft.get("summary", ""), "clauses": [_clause(c) for c in draft.get("clauses", [])],
+                      "open_questions": draft.get("open_questions", [])},
+            "cases": [{"question": c["question"], "why": c.get("why", "")} for c in cases]})
+        return a["answers"]
+
+    def review_plan(self, plan: dict) -> tuple[str, str]:
+        a = self.app.ask(self.shop, "plan_review", {
+            "plan": {"summary": plan.get("summary", ""), "clauses": [_clause(c) for c in plan.get("clauses", [])],
+                     "open_questions": plan.get("open_questions", [])}})
+        return a["decision"], a.get("reason", "")
+
+
+def _check_answer(kind: str, pending: dict, body: dict) -> dict:
+    """버튼 답의 모양을 확인한다. 틀리면 화면에 보여줄 말로 UserError."""
+    if kind == "send":
+        d = body.get("decision")
+        if d not in ("approve", "reject", "cancel"):
+            raise UserError("승인·거절·취소 중 하나를 골라 주세요.")
+        reason = str(body.get("reason", "")).strip()
+        if d != "approve" and not reason:
+            raise UserError("왜 안 보내는지 이유를 적어 주세요. 다음 건의 판례가 돼요.")
+        return {"decision": d, "reason": reason if d != "approve" else ""}
+    if kind == "promote":
+        if not isinstance(body.get("yes"), bool):
+            raise UserError("네 또는 아니요를 골라 주세요.")
+        return {"yes": body["yes"]}
+    if kind == "promotion":
+        if body.get("decision") not in ("approve", "reject"):
+            raise UserError("새 계획서로 쓸지, 지금 계획서 그대로 둘지 골라 주세요.")
+        return {"decision": body["decision"]}
+    if kind == "cases":
+        answers = body.get("answers")
+        n = len(pending["cases"])
+        if not isinstance(answers, list) or len(answers) != n or not all(str(a).strip() for a in answers):
+            raise UserError(f"사례 질문 {n}개에 모두 답해 주세요.")
+        return {"answers": [str(a).strip() for a in answers]}
+    if kind == "plan_review":
+        d = body.get("decision")
+        if d not in ("approve", "reject"):
+            raise UserError("승인 또는 거절을 골라 주세요.")
+        reason = str(body.get("reason", "")).strip()
+        if d == "reject" and not reason:
+            raise UserError("무엇을 고칠지 적어 주세요.")
+        return {"decision": d, "reason": reason if d == "reject" else ""}
+    raise UserError("알 수 없는 카드예요.")
+
+
+# ---------------------------------------------------------------- 앱
+
+
+class WebApp:
+    """가게들의 화면 상태와 엔진 작업을 들고 있다. HTTP 와 상관없이 테스트할 수 있게 따로 뒀다."""
+
+    def __init__(self, root: Path, model_factory: Callable[[], BaseChatModel],
+                 classifier_factory: Callable[[BaseChatModel], Classifier], owner_ids: list[str] | None = None):
+        self.root = root
+        self.data_dir, self.state_dir = root / "data", root / "state"
+        self._model_factory, self._classifier_factory = model_factory, classifier_factory
+        self._model: BaseChatModel | None = None
+        self._classifier: Classifier | None = None
+        self.lock = threading.Lock()
+        self.closed = threading.Event()
+        ids = owner_ids or list_owners(self.data_dir)
+        self.shops = {oid: Shop(load_owner(self.data_dir, oid), self.state_dir) for oid in ids}
+
+    # --- 모델은 처음 쓸 때 만든다 ---
+    def model(self) -> tuple[BaseChatModel, Classifier]:
+        if self._model is None:
+            self._model = self._model_factory()
+            self._classifier = self._classifier_factory(self._model)
+        return self._model, self._classifier  # type: ignore[return-value]
+
+    def shop(self, owner_id: str | None) -> Shop:
+        if owner_id is None:
+            return next(iter(self.shops.values()))
+        if owner_id not in self.shops:
+            raise UserError(f"'{owner_id}' 가게가 없어요.")
+        return self.shops[owner_id]
+
+    # --- 작업 스레드 쪽: 카드를 걸고 버튼을 기다린다 ---
+    def ask(self, shop: Shop, kind: str, data: dict) -> dict:
+        with self.lock:
+            shop.pending = {"id": uuid.uuid4().hex[:12], "kind": kind, **data}
+        while True:
+            try:
+                answer = shop._answers.get(timeout=0.5)
+                break
+            except queue.Empty:
+                if self.closed.is_set():
+                    raise Closed()
+        with self.lock:
+            shop.pending = None
+        return answer
+
+    # --- 브라우저 쪽: 버튼 답을 넘긴다 ---
+    def answer(self, owner_id: str | None, body: dict) -> None:
+        shop = self.shop(owner_id)
+        with self.lock:
+            p = shop.pending
+            if p is None or p.get("answered") or body.get("id") != p["id"]:
+                raise UserError("이 카드는 이미 답했거나 사라졌어요. 화면을 새로 고쳐 주세요.")
+            clean = _check_answer(p["kind"], p, body)
+            shop.pending = {**p, "answered": True}  # 같은 카드를 두 번 누르지 못하게
+            shop._answers.put(clean)
+
+    # --- 작업 시작 ---
+    def _start(self, shop: Shop, busy: str, where: str, job: Callable[[BaseChatModel, Classifier], None]) -> None:
+        with self.lock:
+            if any(s.busy for s in self.shops.values()):
+                raise UserError("지금 하던 일이 끝나면 다시 눌러 주세요.")
+            model, classifier = self.model()  # 키가 없으면 여기서 멈춘다 (아직 아무것도 안 바꿈)
+            shop.busy, shop.error, shop._where = busy, None, where
+
+        def work() -> None:
+            try:
+                job(model, classifier)
+            except Closed:
+                pass
+            except BaseException as e:  # noqa: BLE001 - 화면에 보여주고 서버는 계속 돈다
+                traceback.print_exc()
+                shop.error = f"{type(e).__name__}: {e}"
+            finally:
+                with self.lock:
+                    shop.busy, shop.pending, shop._where = None, None, ""
+                    shop._save_web_log()
+
+        threading.Thread(target=work, daemon=True, name=f"web-{shop.owner.id}-{where}").start()
+
+    def next_event(self, owner_id: str | None):
+        """아직 안 받은 메시지 중 첫 번째 하나를 처리한다."""
+        shop = self.shop(owner_id)
+        st = plan_status(shop.owner, PlanStore(self.state_dir, shop.owner.id))
+        if st["approved_version"] is None:
+            raise UserError("승인된 계획서가 없어요. 먼저 [계획서 만들기]를 눌러 주세요.")
+        done = set(HistoryStore(self.state_dir, shop.owner.id).processed())
+        todo = [e for e in load_events(shop.owner) if e.id not in done]
+        if not todo:
+            raise UserError("받을 메시지를 다 받았어요.")
+        ev = todo[0]
+
+        def job(model: BaseChatModel, classifier: Classifier) -> None:
+            before = len(shop.outbox())
+            with shop._lock:
+                shop.events_log[ev.id] = {"lines": []}  # 실패 뒤 다시 누르면 새로 적는다
+            try:
+                res = run_events(shop.owner, self.state_dir, model, classifier, WebOwner(self, shop),
+                                 events=[ev], say=shop.say)
+            finally:
+                sent = [m["text"] for m in shop.outbox()[before:]]
+                with shop._lock:
+                    shop.events_log[ev.id]["sent"] = sent
+            o = res.outcomes[0]
+            with shop._lock:
+                shop.events_log[ev.id]["outcome"] = {
+                    "action": o.action, "reason": o.reason, "case_id": o.case_id, "owner": o.owner,
+                    "blocked": len(o.blocked), "promotions": [p.line() for p in o.promotions]}
+
+        self._start(shop, f"{ev.id} 메시지를 처리하고 있어요", ev.id, job)
+        return ev.id
+
+    def make_plan(self, owner_id: str | None) -> None:
+        """사장님 문장으로 계획서를 만든다 (사례 질문 → 답 → 승인/거절)."""
+        shop = self.shop(owner_id)
+
+        def job(model: BaseChatModel, _classifier: Classifier) -> None:
+            with shop._lock:
+                shop.plan_log.clear()
+            r = run_plan(shop.owner, PlanStore(self.state_dir, shop.owner.id), model, WebOwner(self, shop),
+                         say=shop.say)
+            shop.say(f"[{r.approved_version}안 승인. 이 계획서로 메시지를 받아요]" if r.approved_version
+                     else "[승인된 계획서 없이 끝났어요. 다시 만들어 주세요]")
+
+        self._start(shop, "계획서를 만들고 있어요", "plan", job)
+
+    # --- 화면에 그릴 것 전부 ---
+    def state(self, owner_id: str | None) -> dict:
+        shop = self.shop(owner_id)
+        # 엔진이 기록 파일을 쓰는 바로 그 순간에 읽으면 반쯤 쓴 파일을 볼 수 있다. 잠깐 뒤 다시 읽는다.
+        # (엔진 쪽 저장 방식은 그대로 둔다. 화면은 읽기만 한다)
+        for attempt in range(20):
+            try:
+                return self._state(shop)
+            except json.JSONDecodeError:
+                if attempt == 19:
+                    raise
+                time.sleep(0.05)
+        raise AssertionError("unreachable")
+
+    def _state(self, shop: Shop) -> dict:
+        owner = shop.owner
+        store = PlanStore(self.state_dir, owner.id)
+        st = plan_status(owner, store)
+        latest = store.latest_approved()
+        hist = HistoryStore(self.state_dir, owner.id).load()
+        done = hist.get("processed", [])
+        events = {e.id: e for e in load_events(owner)}
+        precedents = PrecedentStore(self.state_dir, owner.id).all()
+        events_log, plan_log = shop.snapshot()
+        running = shop._where
+
+        received = []
+        for eid in done + ([running] if running in events and running not in done else []):
+            e = events.get(eid)
+            if e is None:
+                continue
+            rec = events_log.get(eid, {})
+            decisions = [d for d in hist.get("decisions", []) if d.get("event_id") == eid]
+            main = next((d for d in reversed(decisions) if d.get("action") in ("처리", "침묵", "물음", "승인 요청")), None)
+            received.append({
+                "id": e.id, "customer": e.customer, "received_at": e.received_at, "text": e.text,
+                "running": eid == running and eid not in done,
+                "lines": rec.get("lines", []), "sent": rec.get("sent", []), "outcome": rec.get("outcome"),
+                "decision": main and {k: main.get(k) for k in ("action", "reason", "clause_ids", "precedent_ids", "case_id")},
+            })
+        waiting = [e.id for e in events.values() if e.id not in done and e.id != running]
+
+        with self.lock:
+            pending = None if shop.pending is None or shop.pending.get("answered") else dict(shop.pending)
+            busy, error = shop.busy, shop.error
+        return {
+            "shops": [{"id": s.owner.id, "name": s.owner.name} for s in self.shops.values()],
+            "owner": {"id": owner.id, "name": owner.name, "profile": owner.profile},
+            "procedure": owner.read_procedure(),
+            "plan": latest and {
+                "version": latest["version"], "promoted_from": latest.get("promoted_from"),
+                "summary": latest["plan"].get("summary", ""),
+                "clauses": [_clause(c) for c in latest["plan"]["clauses"]],
+                "stale": bool(st["stale"]),
+            },
+            "plan_versions": [{"version": v["version"], "status": v["status"], "promoted_from": v.get("promoted_from"),
+                               "reason": v.get("reason")} for v in store.versions()],
+            "plan_log": plan_log,
+            "plan_running": running == "plan",
+            "events": received,
+            "waiting": waiting,
+            "precedents": [{k: p.get(k) for k in ("id", "customer", "case_id", "decision", "reason")}
+                           | {"promotion": p.get("promotion")} for p in precedents],
+            "pending": pending, "busy": busy, "error": error,
+        }
+
+
+# ---------------------------------------------------------------- HTTP
+
+
+def make_handler(app: WebApp, port: int):
+    allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "flow-sentinel"
+
+        def log_message(self, fmt: str, *args: Any) -> None:  # 1초마다 오는 상태 요청은 터미널에 안 찍는다
+            pass
+
+        def _send(self, status: int, body: bytes, ctype: str) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, status: int, data: Any) -> None:
+            self._send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+        def _host_ok(self) -> bool:
+            # 다른 사이트가 이 주소 이름을 빌려 들어오는 것(DNS rebinding)을 막는다
+            if self.headers.get("Host") not in allowed_hosts:
+                self._json(HTTPStatus.FORBIDDEN, {"error": "이 컴퓨터에서만 열 수 있어요."})
+                return False
+            return True
+
+        def do_GET(self) -> None:
+            if not self._host_ok():
+                return
+            url = urlparse(self.path)
+            owner = parse_qs(url.query).get("owner", [None])[0]
+            try:
+                if url.path == "/":
+                    self._send(HTTPStatus.OK, PAGE.read_bytes(), "text/html; charset=utf-8")
+                elif url.path == "/api/state":
+                    self._json(HTTPStatus.OK, app.state(owner))
+                else:
+                    self._json(HTTPStatus.NOT_FOUND, {"error": "없는 주소예요."})
+            except UserError as e:
+                self._json(HTTPStatus.BAD_REQUEST, {"error": str(e)})
+
+        def do_POST(self) -> None:
+            if not self._host_ok():
+                return
+            # application/json 만 받는다. 다른 사이트의 폼은 이 형식으로 몰래 보낼 수 없다.
+            if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+                self._json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"error": "JSON 으로 보내 주세요."})
+                return
+            url = urlparse(self.path)
+            owner = parse_qs(url.query).get("owner", [None])[0]
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n) or b"{}") if n <= 100_000 else {}
+                if url.path == "/api/next":
+                    self._json(HTTPStatus.OK, {"started": app.next_event(owner)})
+                elif url.path == "/api/plan":
+                    app.make_plan(owner)
+                    self._json(HTTPStatus.OK, {"started": "plan"})
+                elif url.path == "/api/answer":
+                    app.answer(owner, body)
+                    self._json(HTTPStatus.OK, {"ok": True})
+                else:
+                    self._json(HTTPStatus.NOT_FOUND, {"error": "없는 주소예요."})
+            except UserError as e:
+                self._json(HTTPStatus.BAD_REQUEST, {"error": str(e)})
+            except SystemExit as e:  # 키가 없을 때 make_model 이 내는 안내
+                self._json(HTTPStatus.BAD_REQUEST, {"error": str(e)})
+            except json.JSONDecodeError:
+                self._json(HTTPStatus.BAD_REQUEST, {"error": "JSON 모양이 아니에요."})
+
+    return Handler
+
+
+def serve(app: WebApp, port: int, open_browser: bool = True) -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app, port))
+    server.daemon_threads = True
+    url = f"http://127.0.0.1:{port}/"
+    print(f"화면 주소: {url}   (끄려면 Ctrl+C)")
+    if open_browser:
+        import webbrowser
+
+        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n화면을 껐어요.", file=sys.stderr)
+    finally:
+        app.closed.set()
+        server.server_close()
+        for s in app.shops.values():
+            s._save_web_log()

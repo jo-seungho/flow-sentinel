@@ -5,7 +5,8 @@
 직원 없는 사장님에게, 말로 만드는 부서. 사장님이 자기 일을 몇 문장으로 적으면 AI가 계획서를 만들고,
 사장님이 승인한 계획서대로만 움직인다. 목표는 [`plan/GOAL.md`](plan/GOAL.md), 구현 계획은 [`plan/PLAN.md`](plan/PLAN.md).
 
-> 지금 단계: 4단계 (평가셋 `eval`, 제출용 trace `traces`, 재현 절차) + 판례를 규칙으로 올리기. 명령은 `plan`·`run`·`eval`·`traces`·`status`·`reset`.
+> 지금 단계: 4단계 (평가셋 `eval`, 제출용 trace `traces`, 재현 절차) + 판례를 규칙으로 올리기 + 시연용 웹 화면(`web`). 명령은 `plan`·`run`·`eval`·`traces`·`web`·`status`·`reset`.
+> 공식 실행·재현 경로는 명령줄(`plan`·`run`)이다. 웹 화면은 같은 엔진 위에서 사장님 답을 버튼으로 받는 보기 화면이다.
 
 ## 처음부터 재현하기 (깨끗한 clone 기준)
 
@@ -20,6 +21,7 @@ uv run flow-sentinel run  --owner flower  --answers data/owners/flower/answers.r
 uv run flow-sentinel plan --owner academy --answers data/owners/academy/answers.plan.json
 uv run flow-sentinel run  --owner academy --answers data/owners/academy/answers.run.json
 uv run flow-sentinel eval     # 함정 메시지 19개 × 3회 판단 정확도
+uv run flow-sentinel web      # (선택) 같은 과정을 브라우저 화면에서 버튼으로
 ```
 
 윈도우 PowerShell 에서는 `cp` 대신 `Copy-Item .env.example .env`. 각 명령이 하는 일은 아래에 있다.
@@ -66,6 +68,10 @@ uv run flow-sentinel traces --owner flower --events F1,F2,F4,F5
 
 # 계획서 버전과 낡음(stale) 여부, 처리한 이벤트·판례 수, 대상·목표·선호 보기
 uv run flow-sentinel status
+
+# 시연용 웹 화면: 계획서 만들기·메시지 받기·승인 카드를 브라우저에서 버튼으로 (아래 "웹 화면" 참고)
+uv run flow-sentinel web
+uv run flow-sentinel web --owner flower --port 8765 --no-open
 
 # 실행 기록(state/) 지우고 처음부터
 uv run flow-sentinel reset
@@ -135,6 +141,30 @@ uv run flow-sentinel reset
 
 새 규칙에 "선금 반액 환불"처럼 비율이 들어가면, AI는 금액을 머리로 계산하지 않고 `calc_share`(이미 코드가 계산한 금액 × 조항의 비율) 도구로 낸다.
 예: 선금 54,000원(`calc_quote`) × 반액 → 27,000원. 기준 금액이 코드 계산값이 아니거나 비율이 조항에 없으면 거부하고, 머리로 쓴 숫자는 초안에서 막힌다.
+
+### 웹 화면 (`web`, 시연용)
+
+`uv run flow-sentinel web` 을 실행하면 브라우저에 `http://127.0.0.1:8765/` 가 열린다(안 열리면 주소를 직접 연다. 끄려면 터미널에서 Ctrl+C).
+화면은 한 장이다. 왼쪽 **계획서**(조항 목록, 판례에서 올라온 조항은 노란색), 가운데 **고객 메시지 흐름**(AI 도구 순서, 판단, 보낸 문자, 사장님 답), 오른쪽 **판례**.
+위쪽 탭으로 꽃집·학원을 바꾼다. 사장님 답이 필요한 순간에만 카드가 가운데 뜬다.
+
+꽃집 영상 장면으로 보면:
+
+1. **[계획서 만들기]** → AI가 사장님 문장으로 초안을 만들고 사례 질문 3개를 카드로 묻는다. 답을 적고 [답 보내기].
+2. 계획서 카드에서 **[승인 · 이대로 일해요]** 또는 **[거절 · 고칠 점이 있어요]**(고칠 점을 적으면 AI가 고친 안을 다시 낸다).
+3. **[다음 메시지 받기]** → `events/` 의 고객 메시지가 한 통씩 들어온다. AI가 문자를 보내려는 순간 **승인 카드**가 뜬다: 고객 메시지, AI 판단과 이유, 근거 조항·판례, 계획서상 사장님 승인 조항, 보낼 초안.
+4. 버튼은 세 개뿐이다. **[승인 · 보내요] [거절 · 안 보내요] [취소 · 이 건을 끝내요]**. 초안을 고치는 버튼은 없다.
+   거절·취소를 누르면 "**왜 안 보내나요?**" 칸이 열린다. 고객에게 보낼 문장이 아니라 **안 보내는 이유**를 적는 곳이다(예: 수진 님은 단골이라 이번만 반액 환불). 이유가 판례가 된다.
+5. 바로 "**이번 판례를 규칙으로 반영해서 새 계획서를 만들까요?**" 카드 → [네]면 AI가 새 안을 만들고 **바뀐 조항만** 보여준다 → [이 안을 새 계획서로 써요]를 누르면 왼쪽 계획서가 새 버전으로 바뀐다.
+6. 다시 [다음 메시지 받기] → 다음 메시지(F5 같은)는 새 계획서로 판단한다.
+
+엔진은 `run`·`plan` 과 같다. 터미널에서 `y/n/c` 를 받던 자리에 화면 버튼을 끼웠을 뿐이라, 판단·가드레일·판례·계획서 저장·LangSmith trace 가 명령줄과 똑같이 남는다
+(`run:<가게>:<이벤트>`, `plan:<가게>`, `promote:<가게>:<판례>`). 명령줄과 같은 `state/` 를 쓰므로 `run --until F3` 으로 앞부분을 돌려 두고 화면에서 이어가도 되고, 처음부터 하려면 `reset` 후 다시 연다.
+화면에 보이는 흐름은 `state/<가게>/web_log.json` 에도 남아서 화면을 껐다 켜도 이어서 보인다.
+
+- 파이썬 기본 웹 서버와 HTML 한 장(`src/flow_sentinel/web.py`, `web_page.html`)이다. 새로 설치하는 패키지가 없다.
+- 이 컴퓨터에서만 열린다(`127.0.0.1`). 다른 사이트가 몰래 버튼을 누르지 못하게 주소 이름과 요청 형식을 확인한다.
+- 한 번에 한 가지 일만 돈다(메시지 처리 중엔 다음 버튼이 잠긴다). 키가 없으면 버튼을 누를 때 안내가 뜬다.
 
 ### `eval` 이 하는 일 (판단 평가)
 
@@ -214,6 +244,7 @@ uv run pytest
 | | 3단계: `runner.py`(이벤트 재생, 승인 화면, 거절·취소 기록) |
 | | 판례를 규칙으로: `promote.py`(판례 반영안 만들기, 바뀐 조항 검사·화면) |
 | | 4단계: `evals.py`(판단·빈칸 평가와 채점, LangSmith 실험), `traces.py`(공개 trace 내보내기) |
+| | 4.5단계: `web.py`(시연용 웹 화면 서버, 화면 버튼을 '사장님 역할'로 엔진에 끼움), `web_page.html`(화면 한 장) |
 | `data/eval/` | 평가셋: 함정 메시지(`judge_cases.json`)와 평가용 고정 계획서(`plans/`) |
 | `results/eval/` | `eval` 결과 표(.md)와 원본(.json). 제출 근거로 남길 결과만 커밋한다 |
 | `traces/` | `traces` 가 만든 제출용 trace 목록과 JSON |
