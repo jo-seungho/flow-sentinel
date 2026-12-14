@@ -231,3 +231,38 @@ def test_state_never_shows_finished_job_with_old_files(tmp_path, monkeypatch):
     app.answer("flower", {"id": wait(app)["pending"]["id"], "decision": "approve"})
     s = wait(app)
     assert s["busy"] is None and s["plan"]["version"] == 2
+
+
+def test_question_card_answer_becomes_rule(tmp_path):
+    from test_question import F4_ASK
+
+    app = web_shop(tmp_path, script(F4A, F4_ASK, PROMOTE_OK))
+    app.next_event("flower")
+    app.answer("flower", {"id": wait(app)["pending"]["id"], "decision": "approve"})
+    wait(app)
+    app.next_event("flower")
+    card = wait(app)["pending"]
+    assert card["kind"] == "question" and card["question"].startswith("출발 전") and card["clause_lines"][0].startswith("C4.")
+    with pytest.raises(UserError):  # 빈 답은 안 받는다 (나중에 볼게요는 skip)
+        app.answer("flower", {"id": card["id"], "answer": " "})
+    app.answer("flower", {"id": card["id"], "answer": "수진 님 같은 단골은 반액 환불해 줘"})
+    s = wait(app)
+    assert s["pending"]["kind"] == "promote" and s["precedents"][0]["decision"] == "답"
+    app.answer("flower", {"id": s["pending"]["id"], "yes": True})
+    app.answer("flower", {"id": wait(app)["pending"]["id"], "decision": "approve"})
+    s = wait(app)
+    assert s["plan"]["version"] == 2
+    assert s["events"][-1]["outcome"]["owner"] == ["답: 수진 님 같은 단골은 반액 환불해 줘"]
+
+
+def test_question_card_later(tmp_path):
+    from test_question import F4_ASK
+
+    app = web_shop(tmp_path, script(F4A, F4_ASK))
+    app.next_event("flower")
+    app.answer("flower", {"id": wait(app)["pending"]["id"], "decision": "approve"})
+    wait(app)
+    app.next_event("flower")
+    app.answer("flower", {"id": wait(app)["pending"]["id"], "skip": True})
+    s = wait(app)
+    assert s["precedents"] == [] and s["events"][-1]["outcome"]["owner"] == ["나중에 볼게요"]

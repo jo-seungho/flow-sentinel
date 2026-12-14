@@ -219,7 +219,7 @@ function renderFlow(s) {
         (d.clause_ids || []).length || (d.precedent_ids || []).length ? el("p", { class: "small muted" },
           "근거: " + [...(d.clause_ids || []), ...(d.precedent_ids || []).map(x => "판례 " + x)].join(", ")) : null);
       if (o && o.owner.length) res.append(el("p", { class: "owner-say" }, "사장님: ",
-        o.owner.map((x, i) => [i ? " / " : "", x.startsWith("승인") ? x : el("b", {}, x)])));
+        o.owner.map((x, i) => [i ? " / " : "", x.startsWith("승인") || x.startsWith("나중") ? x : el("b", {}, x)])));
       if (o && o.blocked) res.append(el("p", { class: "small muted" },
         `코드가 막은 초안 ${o.blocked}건 (사장님께 보여주지 않고 돌려보냈어요. 이유는 위 기록에 있어요)`));
       if (o && o.promotions.length) res.append(el("p", { class: "owner-say" }, "규칙 반영: " + o.promotions.join(", ")));
@@ -232,9 +232,9 @@ function renderFlow(s) {
 
 function renderPrecedents(s) {
   const p = document.getElementById("prec-panel");
-  p.replaceChildren(el("h2", {}, "판례", el("small", {}, "사장님이 거절·취소한 기록")));
+  p.replaceChildren(el("h2", {}, "판례", el("small", {}, "사장님이 거절·취소하거나 물음에 답한 기록")));
   if (!s.precedents.length) {
-    p.append(el("p", { class: "empty" }, "아직 없어요. 승인 카드에서 거절·취소하면 이유가 여기 남고, 다음 메시지부터 AI가 읽어요."));
+    p.append(el("p", { class: "empty" }, "아직 없어요. 승인 카드에서 거절·취소하거나 AI 물음에 답하면 여기 남고, 다음 메시지부터 AI가 읽어요."));
     return;
   }
   for (const x of s.precedents) {
@@ -245,7 +245,7 @@ function renderPrecedents(s) {
     else if (pr.result) up = `규칙으로 올리려 했지만 ${pr.result} (계획서 그대로)`;
     else if (pr.answer === "네") up = "규칙으로 올리는 중이에요";
     p.append(el("div", { class: "precedent" },
-      el("div", {}, el("b", {}, x.id), ` · ${x.customer} · 건 ${x.case_id} · 사장님 ${x.decision}`),
+      el("div", {}, el("b", {}, x.id), ` · ${x.customer}` + (x.case_id ? ` · 건 ${x.case_id}` : "") + ` · 사장님 ${x.decision}`),
       el("div", {}, x.reason),
       el("div", { class: "small muted" }, up)));
   }
@@ -322,6 +322,25 @@ function sendCard(c, modal) {
     el("button", { onclick: () => open("cancel") }, "취소 · 이 건을 끝내요")), box);
 }
 
+function questionCard(c, modal) {
+  put(modal,
+    el("h3", {}, "AI가 여쭤봐요"),
+    el("div", { class: "sub" }, `${c.event.id} · ${c.event.customer}` + (c.case_id ? ` · 건 ${c.case_id}` : "")),
+    row("고객 메시지", el("div", { class: "bubble" }, c.event.text)),
+    row("AI 물음", el("div", {}, badge("물음"), " ", c.question)),
+    c.clause_lines.length ? row("근거 조항", ...c.clause_lines.map(x => el("div", { class: "small" }, x))) : null,
+    c.precedents.length ? row("근거 판례", ...c.precedents.map(x =>
+      el("div", { class: "small" }, `${x.id} ${x.customer} · 사장님 ${x.decision}: ${x.reason}`))) : null);
+  const area = el("textarea", { id: "reason" });
+  put(modal, el("div", { class: "reason-box" },
+    el("h4", {}, "어떻게 할까요?"),
+    el("p", {}, "고객에게 보낼 문장이 아니라 사장님 판단을 적어 주세요. 판례로 남아 다음 메시지부터 AI가 근거로 써요. 예: 수진 님 같은 단골은 당일 취소해도 선금 반액 환불해 줘"),
+    area,
+    el("div", { class: "actions" },
+      el("button", { class: "primary", onclick: () => answer({ answer: area.value }, modal) }, "답하고 판례로 남겨요"),
+      el("button", { onclick: () => answer({ skip: true }, modal) }, "나중에 볼게요"))));
+}
+
 function promoteCard(c, modal) {
   put(modal, 
     el("h3", {}, c.question),
@@ -380,7 +399,7 @@ function planReviewCard(c, modal) {
     el("button", { onclick: () => { box.hidden = false; area.focus(); } }, "거절 · 고칠 점이 있어요")), box);
 }
 
-const CARDS = { send: sendCard, promote: promoteCard, promotion: promotionCard, cases: casesCard, plan_review: planReviewCard };
+const CARDS = { send: sendCard, question: questionCard, promote: promoteCard, promotion: promotionCard, cases: casesCard, plan_review: planReviewCard };
 
 function renderPending(s) {
   const overlay = document.getElementById("overlay");

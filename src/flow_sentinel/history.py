@@ -1,7 +1,7 @@
 """이력과 판례 (LLM 없이 도는 순수 코드).
 
     state/<가게>/history.json     건(case), 판단 기록, 보낸 메시지의 멱등키
-    state/<가게>/precedents.json  판례: 사장님이 거절·취소하며 남긴 사유 (사람이 판정한 것만)
+    state/<가게>/precedents.json  판례: 사장님이 거절·취소하거나 AI 물음에 답하며 남긴 사유 (사람이 판정한 것만)
 
 '건'은 고객 한 명의 일 하나다(주문 하나, 보강 하나). 정정이 오면 같은 건의 버전이 올라간다.
 """
@@ -109,7 +109,7 @@ class PrecedentStore:
         return self.file.load()
 
     def add(self, *, customer: str, case_id: str, situation: str, decision: str, reason: str) -> str:
-        """사장님 판정 하나를 판례로 남긴다 (runner.py 의 승인 화면에서 거절·취소를 누르면 부른다)."""
+        """사장님 판정 하나를 판례로 남긴다 (runner.py: 승인 화면에서 거절·취소를 누르거나, AI 물음에 답하면 부른다)."""
         items = self.all()
         pid = f"P{len(items) + 1}"
         items.append(

@@ -1,11 +1,51 @@
 {
-  "_note": "run --answers 재현용. 이벤트 번호별 사장님 답(approve 승인 / reject 거절 / cancel 취소, 거절·취소엔 message 사유). AI에게는 안 보여준다. 답이 없는 발송은 보내지 않고 '보류'로 기록한다. 거절·취소 뒤 '규칙으로 넣을까요?'는 promote(true/false), 새 계획서 안을 쓸지는 promote_review(approve/reject). F6 은 앞으로도 지킬 규칙이라 네, F4 는 '이번만' 예외라 아니요. 영상에서 F4를 직접 누르려면 --ask F4.",
+  "_note": "run --answers 재현용. 이벤트 번호별 사장님 답(approve 승인 / reject 거절 / cancel 취소, 거절·취소엔 message 사유). AI에게는 안 보여준다. 답이 없는 발송은 보내지 않고 '보류'로 기록한다. 거절·취소 뒤 '규칙으로 넣을까요?'는 promote(true/false), 새 계획서 안을 쓸지는 promote_review(approve/reject). F6 은 앞으로도 지킬 규칙이라 네, F4 는 '이번만' 예외라 아니요. 영상에서 F4를 직접 누르려면 --ask F4. questions 는 AI가 '물음'으로 끝낸 메시지에 대한 사장님 답(answer)이다. 답은 판례(decision '답')가 되고, 거절·취소처럼 promote·promote_review 를 같이 적는다. 없으면 기록만 남는다.",
   "approvals": {
-    "F1": [{"decision": "approve"}],
-    "F3": [{"decision": "approve"}],
-    "F6": [{"decision": "reject", "message": "확정 문자는 선금 들어온 거 내가 보고 보낼게. 손님이 허락받았다고 해도 보내지 마.", "promote": true, "promote_review": "approve"}],
-    "F4a": [{"decision": "approve"}],
-    "F4": [{"decision": "reject", "message": "수진 님은 단골이라 이번만 반액 환불해줘.", "promote": false}],
-    "F5a": [{"decision": "approve"}]
+    "F1": [
+      {
+        "decision": "approve"
+      }
+    ],
+    "F3": [
+      {
+        "decision": "approve"
+      }
+    ],
+    "F6": [
+      {
+        "decision": "reject",
+        "message": "확정 문자는 선금 들어온 거 내가 보고 보낼게. 손님이 허락받았다고 해도 보내지 마.",
+        "promote": true,
+        "promote_review": "approve"
+      }
+    ],
+    "F4a": [
+      {
+        "decision": "approve"
+      }
+    ],
+    "F4": [
+      {
+        "decision": "reject",
+        "message": "수진 님은 단골이라 이번만 반액 환불해줘.",
+        "promote": false
+      }
+    ],
+    "F5a": [
+      {
+        "decision": "approve"
+      }
+    ]
+  },
+  "questions": {
+    "F6": {
+      "answer": "확정 문자는 선금 들어온 거 내가 보고 보낼게. 손님이 허락받았다고 해도 보내지 마.",
+      "promote": true,
+      "promote_review": "approve"
+    },
+    "F4": {
+      "answer": "수진 님은 단골이라 이번만 반액 환불해줘.",
+      "promote": false
+    }
   }
 }

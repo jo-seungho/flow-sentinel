@@ -10,7 +10,7 @@
 ---------------
 runner.py(승인 화면)·plan_agent.py(계획서)·promote.py(판례를 규칙으로)는 '사장님 역할' 객체에게 묻는다.
 터미널용(InteractiveApprover·InteractiveReviewer)과 답 파일용(Scripted…)이 이미 있고, 여기 WebOwner 는
-같은 질문을 받아 화면 카드로 띄우고 버튼이 눌릴 때까지 기다리는 세 번째 '사장님 역할'일 뿐이다.
+같은 질문(승인 화면, AI 물음, 규칙으로 넣을까요, 계획서 사례 질문·승인)을 받아 화면 카드로 띄우고 버튼이 눌릴 때까지 기다리는 세 번째 '사장님 역할'일 뿐이다.
 판단·가드레일·판례·계획서 저장은 전부 엔진 코드가 하고, 이 파일은 보여주고 답을 전달하기만 한다.
 
 구조
@@ -46,7 +46,7 @@ from .history import HistoryStore, PrecedentStore
 from .judge_agent import Classifier, load_events
 from .plan_agent import run_plan
 from .promote import PromotionView
-from .runner import PROMOTE_QUESTION, SendRequest, run_events
+from .runner import PROMOTE_QUESTION, QuestionRequest, SendRequest, run_events
 from .storage import Owner, PlanStore, list_owners, load_owner, plan_status
 
 PAGE = Path(__file__).with_name("web_page.html")
@@ -158,7 +158,14 @@ class WebOwner:
         a = self.app.ask(self.shop, "send", send_card(req))
         return a["decision"], a.get("reason", "")
 
-    def ask_promote(self, req: SendRequest, precedent_id: str) -> bool:
+    def answer_question(self, q: QuestionRequest) -> str | None:
+        a = self.app.ask(self.shop, "question", {
+            "event": {"id": q.event.id, "customer": q.event.customer, "text": q.event.text},
+            "case_id": q.case_id, "question": q.question, "clause_lines": q.clause_lines,
+            "precedents": [{k: p.get(k) for k in ("id", "customer", "decision", "reason")} for p in q.precedents]})
+        return a.get("answer") or None
+
+    def ask_promote(self, req: SendRequest | QuestionRequest, precedent_id: str) -> bool:
         a = self.app.ask(self.shop, "promote", {
             "question": PROMOTE_QUESTION.format(pid=precedent_id), "precedent_id": precedent_id,
             "event": {"id": req.event.id, "customer": req.event.customer}})
@@ -191,6 +198,13 @@ def _check_answer(kind: str, pending: dict, body: dict) -> dict:
         if d != "approve" and not reason:
             raise UserError("왜 안 보내는지 이유를 적어 주세요. 다음 건의 판례가 돼요.")
         return {"decision": d, "reason": reason if d != "approve" else ""}
+    if kind == "question":
+        if body.get("skip") is True:
+            return {"answer": None}
+        answer = str(body.get("answer", "")).strip()
+        if not answer:
+            raise UserError("어떻게 할지 적어 주세요. 지금 정하기 어려우면 [나중에 볼게요]를 눌러 주세요.")
+        return {"answer": answer}
     if kind == "promote":
         if not isinstance(body.get("yes"), bool):
             raise UserError("네 또는 아니요를 골라 주세요.")
