@@ -80,7 +80,7 @@ def test_emergency_case_cannot_cite_cancelled_case_precedent():
     model = script(READ + [
         ("record_decision", {"action": "처리", "reason": "당일 결석이라 보강 불가예요.", "clause_ids": ["C2"],
                              "precedent_ids": ["P1"]}),
-        ("record_decision", {"action": "물음", "reason": "응급실 사정이라 원장님께 여쭤봐요.", "clause_ids": ["C2"]}),
+        ("record_decision", {"action": "물음", "question": "어떻게 할까요?", "reason": "응급실 사정이라 원장님께 여쭤봐요.", "clause_ids": ["C2"]}),
     ])
     case = CASES_BY_ID["T13"]
     out = evals.run_judge_case(case, root=REPO, model=model, classifier=classifier)

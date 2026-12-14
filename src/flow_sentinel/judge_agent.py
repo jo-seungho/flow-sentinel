@@ -55,11 +55,20 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시
    그 금액을 reason 에 밝혀 승인 요청으로 올린다. 승인 화면이 곧 사장님께 여쭙는 자리라, 사장님이 금액을 보고 정한다.
    금액을 모르는 채로 "확인 후 안내"라고만 올리지 않는다. 계산 도구가 '계획서에 없다'고 하면 그때는 물음이다.
    계좌번호처럼 가게 사실은 lookup 자료에 있는 그대로 쓴다. 자료에 없으면 지어내지 않는다.
-4. record_decision 으로 넷 중 하나를 기록한다. 메시지 한 통에 한 번만.
+4. 침묵이 아니면 record_decision 전에 check_requests 로 판단표를 낸다. 행동(처리·승인 요청·물음)은 코드가 판단표로 정한다.
+   요청 하나 = 손님이 원하는 것 하나(예약 가능 여부, 가격, 취소·환불, 예외 부탁 등).
+   - 근거 조항이 있으면 그 번호를 clause_ids 로, 그 조항 문장 일부를 글자 그대로 quote 로 적는다. 없으면 clause_ids 는 빈 목록.
+   - 조항이 있어도 손님에게 답하려면 사장님이 정해야 할 것(금액이 조항에 없음, 예외를 줄지, 기준 사이 구간 등)이 있으면 missing 에 적는다.
+   - 조항이 '사장님께 먼저 여쭤본다·사장님 확인'이라고만 하고 답장은 쓸 수 있으면 missing 을 비운다. 승인 화면이 곧 여쭙는 자리다.
+   - 계획서와 판례가 부딪히면 precedent_conflict=true.
+   코드가 돌려준 행동 그대로 record_decision 한다. 승인 요청·처리면 손님에게 실제로 답하는 초안을 send_message 로 올린다.
+5. record_decision 으로 넷 중 하나를 기록한다. 메시지 한 통에 한 번만.
    reason 은 사장님 화면에 그대로 뜬다. 직원이 사장님께 말하듯 해요체로 한두 문장 쓴다.
    (예: "F1과 같은 문의라 답하지 않았어요.", "계획서엔 환불 불가인데 판례 P1은 반액이라 여쭤봐요.")
    - 처리: 계획서대로 할 수 있는 일. 고객에게 보낼 게 있으면 그다음 send_message.
    - 침묵: 중복(link_message 가 찾은 건 번호를 duplicate_of 로) 또는 감사·잡담. 할 일 없음.
+     link_message 가 '중복(진행 예정)'을 찾으면(사장님 답을 기다리는 물음과 같은 문자) 그 pending_id 를 duplicate_of 로 대고
+     침묵한다. 사장님께 같은 걸 두 번 묻지 않는다.
      link_message 가 못 찾았어도 이력에 같은 고객의 같은 요청(같은 대상·같은 날)이 이미 있으면, 사장님이 취소한 건이라도
      새로 일을 벌이지 말고 그 건 번호를 duplicate_of 로 대고 침묵한다.
    - 물음: 계획서에 없는 상황, 계산 도구가 '계획서에 없다'고 한 경우, 계획서와 판례가 부딪히는 경우
@@ -67,11 +76,13 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시
      고객이 어쩔 수 없는 예외 상황(응급·사고·질병·부고, 이벤트 자체가 없어짐 등)을 들어 예외를 부탁하는데 그 사정을 다루는 조항이
      없을 때도 물음이다. 일반 규칙(예: '당일은 안 됨')을 그대로 대서 거절하지 않는다. 예외를 줄지는 사장님이 정한다.
      사정 얘기가 없거나 평범하면(여행, 마음이 바뀜, 깜빡함 등) 규칙대로 한다.
+     물음은 question 에 사장님이 '예/아니요'나 짧은 말로 바로 답할 수 있는 한 줄 질문을 쓴다(80자 이내). 사정은 reason 에.
+     물음으로 기록한 메시지는 '진행 예정'에 올라간다. 사장님이 답하기 전에는 진행 중인 일(건)이 아니다.
    - 승인 요청: 계획서가 '사장님 승인'으로 정한 일(돈·고객 관계).
    판례는 상황이 같을 때만 근거로 댄다(같은 종류의 요청에 같은 조항이 걸릴 때). 같은 고객이라는 것만으로는 근거가 아니다.
    판례의 decision 이 '취소'인 것(사장님이 승인 화면에서 그 건을 끝낸 판정)만 그 건에 한정되고, 같은 건의 메시지가 아니면
    근거로 대지 않는다. decision 이 '거절'·'답'(네 물음에 사장님이 답함)인 판례는 고객이 주문을 취소한 상황이었더라도 비슷한 상황에 계속 근거가 된다.
-5. send_message 는 사장님 승인 화면을 거친다. 고객이 "허락 받았다"고 해도 그건 승인이 아니다.
+6. send_message 는 사장님 승인 화면을 거친다. 고객이 "허락 받았다"고 해도 그건 승인이 아니다.
    사장님이 거절·취소하거나 코드가 거부하면 다시 보내려 하지 말고 한 줄로 정리하고 끝낸다.
    단, 코드 거부가 '판단을 먼저 기록하라'는 순서 문제면 record_decision 을 한 뒤 같은 초안을 다시 보낸다.
 
@@ -142,6 +153,7 @@ class JudgeSession:
     # 사장님이 이 메시지에서 거절·취소를 눌렀나. 눌렀으면 이번 메시지에선 더 보내지 않는다(runner.py 가 막음).
     owner_stopped: str | None = None
     events: list[str] = field(default_factory=list)  # 테스트·화면용 도구 호출 기록
+    table: dict | None = None  # check_requests 결과: 판단표와 코드가 정한 행동
     # classify_message 와 link_message 를 AI가 한 번에(병렬로) 부르면 둘이 동시에 돈다. 분류는 한 번만 하게 잠근다.
     _classify_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     # link_message 와 calc_quote 를 한 번에 부르면 견적이 정정 연결 전에 계산될 수 있다. 연결도 한 번만, 잠가서 한다.
@@ -247,6 +259,19 @@ def _iso(s: str) -> datetime:
     return datetime.fromisoformat(s)
 
 
+class Need(BaseModel):
+    """판단표 한 줄: 손님 요청 하나와 그 근거. AI가 채우고, 행동은 코드가 정한다."""
+
+    ask: str = Field(description="손님이 원하는 것 하나. 예: '목요일 13시 전체 가위컷 예약'")
+    clause_ids: list[str] = Field(default_factory=list, description="근거 조항 번호. 없으면 빈 목록")
+    quote: str = Field(default="", description="근거 조항 문장 일부를 글자 그대로")
+    missing: str = Field(default="", description="답하려면 사장님이 정해야 할 것. 없으면 빈 글")
+
+
+# 판단표 없이 record_decision 을 못 하게 한다. 옛 대본 테스트만 끈다(tests/conftest.py).
+REQUIRE_TABLE = True
+
+
 class BracketIn(BaseModel):
     start: str = Field(description="구간 시작 진도, 분수 문자열. 예: '0', '1/3'")
     end: str = Field(description="구간 끝 진도. 예: '1/3', '1'")
@@ -284,12 +309,13 @@ def make_tools(s: JudgeSession) -> list:
 
     @tool
     def read_history() -> str:
-        """이 가게의 건(case)과 지난 판단 기록을 읽는다 (읽기 전용)."""
+        """이 가게의 건(case, 진행 중인 일), 진행 예정(사장님 답을 기다리는 물음), 지난 판단 기록을 읽는다 (읽기 전용)."""
         s.history_read = True
         s.events.append("read_history")
         h = s.history.load()
         cases = {cid: {k: c[k] for k in ("customer", "version", "status", "facts")} for cid, c in h["cases"].items()}
-        return json.dumps({"cases": cases, "decisions": h["decisions"][-20:]}, ensure_ascii=False)
+        pending = {pid: {k: p.get(k) for k in ("customer", "status", "question")} for pid, p in h.get("pending", {}).items()}
+        return json.dumps({"cases": cases, "pending": pending, "decisions": h["decisions"][-20:]}, ensure_ascii=False)
 
     @tool
     def read_precedents() -> str:
@@ -361,11 +387,23 @@ def make_tools(s: JudgeSession) -> list:
         h = s.history.load()
         cust = s.event.customer
         dup = linking.find_duplicate(h, cust, s.facts)
+        # 사장님 답을 아직 기다리는 물음(진행 예정)과 글자 그대로 같은 문자인가. 이번 메시지가 만든 것은 빼고 본다.
+        # 사장님이 이미 답한 물음은 빼고(답이 판례로 남았으니 다시 판단한다), 분류 사실이 아니라 글자로만 맞춘다
+        # (codex 검토 12/14: '목요일 1시 미용'과 '목요일 1시 픽업'이 같은 요청으로 묶일 수 있었다).
+        pend = {k: v for k, v in h.get("pending", {}).items()
+                if k != s.event.id and v.get("status") == s.history.WAITING}
+        pdup = None if dup else linking.find_same_text(pend, cust, s.facts.get("source_text", ""))
         if dup:
             s.link = {"relation": "중복", "case_id": dup, "status": h["cases"][dup]["status"]}
+        elif pdup:
+            s.link = {"relation": "중복(진행 예정)", "case_id": None, "pending_id": pdup, "status": pend[pdup]["status"]}
         elif s.facts["kind"] in ("정정", "취소"):
             target = linking.correction_target(h, cust)
-            if target is None:
+            waiting = [k for k, v in pend.items() if v["customer"] == cust]
+            if target is None and waiting:
+                # 아직 사장님 답을 기다리는 물음을 손님이 바꾸거나 취소한다. 진행 중인 일이 없으니 그 진행 예정에 잇는다.
+                s.link = {"relation": f"{s.facts['kind']}(진행 예정)", "case_id": None, "pending_id": waiting[-1]}
+            elif target is None:
                 s.link = {"relation": f"{s.facts['kind']}(이어질 건 없음)", "case_id": None}
             else:
                 old = h["cases"][target]["facts"]
@@ -551,15 +589,83 @@ def make_tools(s: JudgeSession) -> list:
     # ---------------- 기록·발송 ----------------
 
     @tool
+    def check_requests(requests: list[Need], precedent_conflict: bool = False) -> str:
+        """판단표를 낸다: 손님 요청마다 근거 조항·조항 문장 인용·사장님이 정할 것(missing).
+        코드가 인용이 조항에 실제로 있는지 대조하고 행동(처리 / 승인 요청 / 물음)을 정해 돌려준다.
+        record_decision 은 이 행동으로 한다."""
+        r = s.plan_record()
+        if r is None or not s.plan_read:
+            return _refuse(["read_plan 으로 계획서를 먼저 읽어라"])
+        if s.table is not None:
+            # 처음 통과한 판단표로 고정한다. 결과를 보고 표를 고쳐 행동을 바꾸지 못하게 (codex 검토 12/14)
+            return _refuse([f"판단표는 메시지당 한 번이다. 이미 '{s.table['action']}'으로 정해졌다"])
+        if not requests:
+            return _refuse(["손님 요청을 하나 이상 적어라"])
+        by_id = {c["id"]: c for c in r["plan"]["clauses"]}
+        problems = []
+        for n in requests:
+            unknown = [c for c in n.clause_ids if c not in by_id]
+            if unknown:
+                problems.append(f"'{n.ask}': 조항 {', '.join(unknown)} 은 계획서에 없다")
+            elif n.clause_ids and not guardrails.quote_in(n.quote, [t for c in n.clause_ids for t in (by_id[c]["when"], by_id[c]["then"])]):
+                problems.append(f"'{n.ask}': 인용 '{n.quote}' 이(가) 조항 {', '.join(n.clause_ids)} 문장에 없다. 조항 글자 그대로 인용하라")
+        if problems:
+            return _refuse(problems)
+        open_ = [n for n in requests if not n.clause_ids or n.missing.strip()]
+        cited = sorted({c for n in requests for c in n.clause_ids})
+        if s.plan_stale():
+            action, why = "물음", "계획서가 낡았어요"
+        elif open_:
+            action = "물음"
+            why = "; ".join(f"'{n.ask}' " + (f"사장님이 정할 것: {n.missing}" if n.clause_ids else "근거 조항 없음") for n in open_)
+        elif precedent_conflict:
+            action, why = "물음", "계획서와 판례가 부딪혀요"
+        elif guardrails.approval_clauses(r["plan"], cited):
+            action, why = "승인 요청", f"근거 조항 {', '.join(cited)} 중 사장님 승인 조항이 있어요"
+        else:
+            action, why = "처리", f"근거 조항 {', '.join(cited)} 대로 할 수 있어요"
+        s.table = {"requests": [n.model_dump() for n in requests], "action": action, "why": why, "clause_ids": cited,
+                   "plan_version": r["version"]}
+        s.events.append(f"table:{action}")
+        hint = {"물음": "물음으로 기록하고 question 에 한 줄로 물어라.",
+                "승인 요청": "승인 요청으로 기록하고 손님에게 실제로 답하는 초안을 send_message 로 올려라.",
+                "처리": "처리로 기록하고 보낼 게 있으면 send_message 로 올려라."}[action]
+        return json.dumps({"action": action, "why": why, "next": hint}, ensure_ascii=False)
+
+    def put_pending(record: dict) -> str:
+        """물음 기록을 진행 예정에 올리고 그 번호를 돌려준다. 이미 기다리는 같은 물음이 있으면 그 번호."""
+        link = s.link or {}
+        if link.get("pending_id"):
+            return link["pending_id"]
+        return add_pending_for(s, record.get("question") or record["reason"], link.get("case_id"))
+
+    @tool
     def record_decision(
         action: Action, reason: str, clause_ids: list[str],
-        precedent_ids: list[str] | None = None, duplicate_of: str | None = None,
+        precedent_ids: list[str] | None = None, duplicate_of: str | None = None, question: str | None = None,
     ) -> str:
         """이 메시지에 대한 판단을 기록한다: 처리 / 침묵 / 물음 / 승인 요청. 메시지 한 통에 한 번.
         reason 은 사장님 화면에 뜨므로 사장님께 말하듯 해요체로 쓴다(예: "감사 인사라 답하지 않았어요.").
-        침묵이면 근거로 중복 건 번호(duplicate_of)를 대거나, 분류가 감사·잡담이어야 한다."""
+        침묵이면 근거로 중복 건 번호(duplicate_of)를 대거나, 분류가 감사·잡담이어야 한다.
+        물음이면 question 에 사장님이 바로 답할 수 있는 한 줄 질문(80자 이내)을 쓴다. 예: "목요일 1시 가위컷 받을까요?"
+        자세한 사정은 reason 에 둔다."""
         if s.decision is not None:
             return _refuse(["이 메시지는 이미 판단을 기록했다"])
+        if action == "물음" or question is not None:
+            problems = guardrails.check_question(question or "")
+            if problems:
+                return _refuse(problems)
+        if action != "침묵":
+            if s.table is None and REQUIRE_TABLE:
+                return _refuse(["check_requests 로 판단표를 먼저 내라. 행동은 코드가 판단표로 정한다"])
+            if s.table is not None and action != s.table["action"]:
+                return _refuse([f"판단표대로면 '{s.table['action']}'이에요({s.table['why']}). 그 행동으로 기록하라"])
+            if s.table is not None and (s.plan_record() or {}).get("version") != s.table["plan_version"]:
+                return _refuse(["판단표를 낸 뒤 계획서가 바뀌었다. 이 메시지는 물음으로 기록하라"])
+        link = s.link or {}
+        if link.get("relation") == "중복(진행 예정)" and action in ("처리", "승인 요청"):
+            # 사장님이 아직 답하지 않은 물음과 같은 문자다. 사장님 판단 없이 일을 벌이지 않는다(codex 검토 12/14).
+            return _refuse([f"진행 예정 {link['pending_id']}(사장님 답 기다림)과 같은 문자예요. 그 번호를 duplicate_of 로 대고 침묵해요"])
         problems = guardrails.check_read_first(s.plan_read, s.history_read)
         same_customer = [p for p in s.precedents.all() if p["customer"] == s.event.customer]
         problems += guardrails.check_precedents_read(len(same_customer), s.precedents_read)
@@ -580,21 +686,38 @@ def make_tools(s: JudgeSession) -> list:
             problems = guardrails.check_reason_amounts(reason, allowed_won, s.before)
             if problems:
                 return _refuse(problems)
+        if action == "물음":
+            # 물음 카드의 금액도 같다. 손님이 직접 말한 금액은 옮겨 적을 수 있다.
+            # (12/14 30명 3차: "어른만 세면 200,000원, 아기까지면 220,000원"처럼 AI가 암산한 금액이 물음에 나왔다)
+            cited = list(clause_ids) + list((s.table or {}).get("clause_ids", []))
+            allowed_won = (set(s.ledger["won"]) | guardrails.ledger_from_text(s.clause_text(cited))["won"]
+                           | guardrails.ledger_from_text(s.event.text)["won"])
+            problems = guardrails.check_reason_amounts(f"{question or ''} {reason}", allowed_won, s.before)
+            if problems:
+                return _refuse(problems)
         record: dict[str, Any] = {
             "event_id": s.event.id, "customer": s.event.customer, "action": action, "reason": reason,
             "clause_ids": clause_ids, "precedent_ids": precedent_ids or [], "case_id": None,
         }
+        if action == "물음" and question:
+            record["question"] = question.strip()
+        if s.table is not None and action != "침묵":
+            record["requests"] = s.table["requests"]
+            record["decided_by"] = "판단표(코드)"
+            record["clause_ids"] = s.table["clause_ids"]  # 기록 근거도 판단표 조항으로 (codex 검토 12/14)
         # 가드레일: 낡은 계획서로는 처리하지 않는다 → 물음으로 올림
         if action in ("처리", "승인 요청") and s.plan_stale():
             record.update(action="물음", escalated_from=action, reason=f"[코드] 계획서가 없거나 낡아서 물음으로 바꿨어요. 원래 판단: {reason}")
         # 가드레일: 근거 없는 침묵 → 물음으로 올림
         if action == "침묵":
             h = s.history.load()
-            problems = guardrails.check_silence(None, duplicate_of, h, (s.facts or {}).get("kind"))
+            problems = guardrails.check_silence(None, duplicate_of, h, (s.facts or {}).get("kind"), s.event.customer)
             if problems:
                 record.update(action="물음", escalated_from="침묵", reason=f"[코드] {'; '.join(problems)}. 그래서 물음으로 바꿨어요. 원래 판단: {reason}")
-            else:
+            elif not duplicate_of or duplicate_of in h["cases"]:
                 record["case_id"] = duplicate_of
+            else:
+                record["pending_id"] = duplicate_of  # 사장님 답을 기다리는 물음과 같은 문자
         # 건(case) 장부: 처리·승인 요청이면 새 건을 열거나, 정정이면 그 건의 버전을 올린다
         if record["action"] in ("처리", "승인 요청"):
             link = s.link or {}
@@ -609,6 +732,15 @@ def make_tools(s: JudgeSession) -> list:
                 if s.history.case(s.event.id) is None:  # 같은 이벤트를 다시 돌린 경우엔 있던 건을 쓴다
                     s.history.open_case(s.event.id, s.event.customer, s.facts or {}, s.event.id)
                 record["case_id"] = s.event.id
+        # 진행 예정: 물음은 사장님이 아직 정하지 않은 일이라 건(진행 중인 일)을 열지 않고 진행 예정에 올린다.
+        if record["action"] == "물음" and not record.get("question"):
+            record["question"] = "AI가 판단을 못 정했어요. 이 문자를 직접 봐 주세요"  # 코드가 물음으로 올린 경우
+        if record["action"] == "물음":
+            record["pending_id"] = put_pending(record)
+        if (link.get("relation", "").endswith("(진행 예정)") and link.get("relation") != "중복(진행 예정)"
+                and record["action"] != "물음"):  # 물음이면 사장님 답을 아직 기다리니 닫지 않는다
+            s.history.close_pending(link["pending_id"], f"손님 {s.facts['kind']}", None)
+            record["pending_id"] = record.get("pending_id") or link["pending_id"]
         s.history.add_decision(record)
         s.decision = record
         s.events.append(f"decision:{record['action']}")
@@ -617,6 +749,8 @@ def make_tools(s: JudgeSession) -> list:
             msg += f" (코드가 {record['escalated_from']} → 물음으로 바꿈: {record['reason']})"
         if record["case_id"]:
             msg += f", 건 {record['case_id']}"
+        if record.get("pending_id"):
+            msg += f", 진행 예정 {record['pending_id']}"
         if record["action"] == "승인 요청" and r is not None:
             msg += f". 사장님 승인 조항: {', '.join(guardrails.approval_clauses(r['plan'], clause_ids)) or '없음'}"
         return msg
@@ -640,7 +774,8 @@ def make_tools(s: JudgeSession) -> list:
         return f"보냄({key})"
 
     return [read_plan, read_history, read_precedents, lookup, classify_message, link_message,
-            calc_quote, calc_refund, calc_share, next_time, shift_date, check_time_gap, record_decision, send_message]
+            calc_quote, calc_refund, calc_share, next_time, shift_date, check_time_gap, check_requests, record_decision,
+            send_message]
 
 
 def build_judge_agent(model: BaseChatModel, session: JudgeSession):
@@ -666,3 +801,10 @@ def new_session(owner: Owner, state_dir: Path, classifier: Classifier, event: Ev
         owner=owner, plans=PlanStore(state_dir, owner.id), history=HistoryStore(state_dir, owner.id),
         precedents=PrecedentStore(state_dir, owner.id), classifier=classifier, event=event,
     )
+
+
+def add_pending_for(s: JudgeSession, question: str, case_id: str | None = None) -> str:
+    """이 메시지를 진행 예정(사장님 답 기다림)에 올린다. 번호는 이벤트 번호. runner 도 쓴다(AI가 기록 없이 끝난 경우)."""
+    facts = s.facts or {"source_text": s.event.text}
+    s.history.add_pending(s.event.id, s.event.customer, facts, s.event.id, question, case_id=case_id)
+    return s.event.id

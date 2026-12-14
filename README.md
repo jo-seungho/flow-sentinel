@@ -86,13 +86,13 @@ uv run flow-sentinel reset
 
 ### `plan` 이 하는 일
 
-1. AI(Deep Agent)가 `data/owners/<가게>/procedure.md` 의 사장님 문장을 읽는다.
-2. 계획서 초안을 만들고, 문장만으로는 답이 안 나오는 **함정 사례 3개**를 묻는다. 사장님이 답한다.
+1. AI(Deep Agent)가 `data/owners/<가게>/procedure.md` 의 사장님 문장과, 있으면 `store.md` 의 가게 자료(가격표·영업시간 원문)를 읽는다.
+2. 계획서 초안을 만들고, 문장·가게 자료만으로는 답이 안 나오는 **사례 3~6개**를 묻는다. 취소·환불 기준, 예약을 누가 확정하나, 가격을 어디까지 안내하나 중 답이 없는 것을 먼저 묻고, 가게별 함정 사례 3개를 더한다. 사장님이 답한다.
 3. 답을 반영한 계획서를 제출한다. 사장님이 **승인**하면 저장, **거절**하면 사유를 반영해 고친 안을 다시 낸다.
 4. 계획서는 `state/<가게>/plans/v1.json`, `v2.json` … 으로 남는다(거절본 포함). 승인본에는 사장님 문장의 지문(절차 해시)이 같이 저장된다.
-5. 나중에 `procedure.md` 문장을 고치면 지문이 달라져 `status` 에 "stale"로 뜬다. `plan` 을 다시 돌리면 된다.
+5. 나중에 `procedure.md` 문장이나 `store.md` 가게 자료를 고치면 지문이 달라져 `status` 에 "stale"로 뜬다. `plan` 을 다시 돌리면 된다.
 
-순서는 코드가 지킨다. 사례 질문 없이 제출하거나 사례가 3개가 아니면 사장님께 보여주지도 않고 돌려보낸다.
+순서는 코드가 지킨다. 사례 질문 없이 제출하거나 사례가 3~6개가 아니면 사장님께 보여주지도 않고 돌려보낸다.
 승인하는 사이 사장님 문장이 바뀌면 저장하지 않는다.
 
 ### `run` 이 하는 일
@@ -153,7 +153,7 @@ AI가 '물음'으로 끝낸 메시지의 답은 `questions` 에 적는다(`answe
 
 꽃집 영상 장면으로 보면:
 
-1. **[계획서 만들기]** → AI가 사장님 문장으로 초안을 만들고 사례 질문 3개를 카드로 묻는다. 답을 적고 [답 보내기].
+1. **[계획서 만들기]** → AI가 사장님 문장으로 초안을 만들고 사례 질문 3~6개를 카드로 묻는다. 답을 적고 [답 보내기].
 2. 계획서 카드에서 **[승인 · 이대로 일해요]** 또는 **[거절 · 고칠 점이 있어요]**(고칠 점을 적으면 AI가 고친 안을 다시 낸다).
 3. **[다음 메시지 받기]** → `events/` 의 고객 메시지가 한 통씩 들어온다. AI가 문자를 보내려는 순간 **승인 카드**가 뜬다: 고객 메시지, AI 판단과 이유, 근거 조항·판례, 계획서상 사장님 승인 조항, 보낼 초안.
 4. 버튼은 세 개뿐이다. **[승인 · 보내요] [거절 · 안 보내요] [취소 · 이 건을 끝내요]**. 초안을 고치는 버튼은 없다.
@@ -191,6 +191,21 @@ AI가 '물음'으로 끝낸 메시지의 답은 `questions` 에 적는다(`answe
 짚었는지 채점 AI(Claude 한 번, `FLOW_SENTINEL_EVAL_JUDGE_MODEL` 로 변경)가 판정한다. 숨은 빈칸은 채점 AI만 보고 계획서 에이전트는 못 본다.
 
 비용 감: 판단 평가 한 번(19개 × 3회)은 판단 에이전트 실행 57번이다. 먼저 `--only` 와 `--reps 1` 로 몇 개만 돌려 보고 전체를 돌리면 좋다.
+
+### 처음 보는 사장님 30명 시험 (`scripts/testset_eval.py`)
+
+`data/testset/` 에 다른 AI(Gemini·ChatGPT)가 만든 사장님 30명이 있다. 한 명마다 사장님 문장, 가게 자료, 숨은 빈틈, 사장님 머릿속 답,
+손님 문자 5통과 기대 행동이 들어 있다. 스크립트는 사장님마다 빈 가게를 만들어 계획서 → 가짜 사장님 답(머릿속 답만 봄) → 승인 →
+손님 문자 5통 판단까지 실제 Claude 로 돌리고, `data/testset/criteria.md` 기준으로 채점한다. 결과는 `results/testset/<시각>/`.
+
+```bash
+uv run python scripts/testset_eval.py --only G01,G02,G03        # 몇 명만 (키는 .env)
+uv run python scripts/testset_eval.py                           # 30명 전체 (약 $8, LangSmith 추정)
+uv run python scripts/testset_eval.py --judge-only results/testset/<시각> --only G01,G12 --reps 3   # 계획서 고정, 판단만 3회
+uv run python scripts/testset_eval.py --rescore results/testset/<시각>                            # 다시 돌리지 않고 채점만
+```
+
+`.env` 가 다른 폴더에 있으면 `--env <경로>`. 결과와 해석은 `results/testset/REPORT*.md`.
 
 ### 제출용 trace (`traces`)
 
@@ -251,6 +266,7 @@ uv run pytest
 | | 4.5단계: `web.py`(시연용 웹 화면 서버, 화면 버튼을 '사장님 역할'로 엔진에 끼움), `web_page.html`(화면 한 장) |
 | `data/eval/` | 평가셋: 함정 메시지(`judge_cases.json`)와 평가용 고정 계획서(`plans/`) |
 | `results/eval/` | `eval` 결과 표(.md)와 원본(.json). 제출 근거로 남길 결과만 커밋한다 |
+| `data/testset/`, `scripts/testset_eval.py`, `results/testset/` | 처음 보는 사장님 30명 시험셋·채점 기준, 시험 스크립트, 결과와 보고서(`REPORT*.md`). 결과 폴더의 `work/`(임시 가게·상태)는 커밋하지 않는다 |
 | `traces/` | `traces` 가 만든 제출용 trace 목록과 JSON |
 | `data/owners/` | 두 사장님 예제 데이터 ([설명](data/README.md)) |
 | `tests/` | LLM 없이 도는 테스트 |

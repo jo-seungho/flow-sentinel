@@ -258,18 +258,47 @@ def check_not_sent(already_sent: bool, key: str) -> list[str]:
 # ---------- 2. 침묵 검증 ----------
 
 
+def _plain(text: str) -> str:
+    return re.sub(r"[^0-9A-Za-z가-힣]", "", text or "")
+
+
+def quote_in(quote: str, clause_texts: list[str]) -> bool:
+    """AI가 든 인용이 조항 문장에 글자 그대로 있나(띄어쓰기·문장부호는 무시). 네 글자 미만이면 인용으로 안 본다.
+    (대회 참고 예시 '타이리': AI가 든 근거 문장이 원문에 실제로 있는지 서버가 검사한다)"""
+    q = _plain(quote)
+    return len(q) >= 4 and any(q in _plain(t) for t in clause_texts)
+
+
+QUESTION_MAX = 80  # 사장님 폰에 한 줄로 보이는 길이 (2026-12-14 자기: 정확성·신뢰도·간결성)
+
+
+def check_question(question: str) -> list[str]:
+    """물음은 사장님이 바로 답할 수 있는 한 줄이어야 한다. 긴 사정은 reason 에 둔다."""
+    q = (question or "").strip()
+    if not q:
+        return ["물음의 question 이 비었어요. 사장님이 바로 답할 한 줄 질문을 써요"]
+    if "\n" in q or len(q) > QUESTION_MAX:
+        return [f"물음의 question 은 한 줄 {QUESTION_MAX}자 이내로 써요(지금 {len(q)}자). 사정은 reason 에 둬요"]
+    return []
+
+
 def check_silence(
-    reason_kind: str | None, duplicate_of: str | None, history: dict, classified_kind: str | None
+    reason_kind: str | None, duplicate_of: str | None, history: dict, classified_kind: str | None,
+    customer: str | None = None,
 ) -> list[str]:
     """침묵에는 코드로 확인되는 근거가 있어야 한다. 없으면 문제 목록을 돌려주고, 호출한 쪽이 '물음'으로 올린다.
 
     근거 두 가지:
-    - 중복/기처리: duplicate_of 건이 이력에 실제로 있어야 한다.
+    - 중복/기처리: duplicate_of 건(또는 진행 예정)이 이력에 실제로 있어야 한다.
     - 잡담: 분류 도구가 이 메시지를 '감사·잡담'으로 분류했어야 한다.
     """
     if duplicate_of:
-        if duplicate_of not in history["cases"]:
+        # 진행 예정(사장님 답을 기다리는 물음)과 같은 문자도 근거가 된다. 사장님께 같은 걸 두 번 묻지 않는다.
+        item = history["cases"].get(duplicate_of) or history.get("pending", {}).get(duplicate_of)
+        if item is None:
             return [f"침묵 근거로 댄 건 {duplicate_of} 이(가) 이력에 없어요"]
+        if customer is not None and item.get("customer") != customer:
+            return [f"침묵 근거로 댄 건 {duplicate_of} 은(는) 다른 손님의 일이에요"]
         return []
     if classified_kind == "감사·잡담":
         return []

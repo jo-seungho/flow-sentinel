@@ -48,6 +48,7 @@ from .judge_agent import (
     Classifier,
     Event,
     JudgeSession,
+    add_pending_for,
     build_judge_agent,
     kickoff_message,
     load_events,
@@ -107,14 +108,18 @@ class QuestionRequest:
 
     event: Event
     case_id: str | None
-    question: str  # AI가 record_decision 에 적은 이유 = 사장님께 묻는 말
+    question: str  # 사장님께 묻는 한 줄 (AI가 record_decision 의 question 에 쓴 것. 없으면 이유 전체)
     clause_lines: list[str]
     precedents: list[dict]
+    detail: str = ""  # 자세한 사정(이유). 화면에선 접어서 보여준다
+    pending_id: str | None = None  # 진행 예정 번호 (사장님 답을 기다리는 칸)
 
 
 def render_question(q: QuestionRequest) -> str:
     lines = ["", f"┌─ AI가 여쭤봐요 · {q.event.id} · {q.event.customer}" + (f" · 건 {q.case_id}" if q.case_id else ""),
              f"│ 고객 메시지: {q.event.text}", f"│ AI 물음: {q.question}"]
+    if q.detail:
+        lines.append(f"│ 사정: {q.detail}")
     lines += [f"│ 근거 조항: {cl}" for cl in q.clause_lines]
     lines += [f"│ 근거 판례: {p['id']} {p['customer']} · 사장님 {p['decision']}: {p['reason']}" for p in q.precedents]
     lines.append("└─ 어떻게 할지 적어 주시면 판례로 남아 다음 판단 근거가 돼요. (그냥 Enter 면 나중에 볼게요)")
@@ -406,15 +411,25 @@ def _ask_owner(s: JudgeSession, gate: _Gate, approver: Approver, out: EventOutco
     plan = (s.plan_record() or {}).get("plan", {"clauses": []})
     by_id = {c["id"]: c for c in plan["clauses"]}
     cited_p = {p["id"]: p for p in s.precedents.all()}
+    pending_id = dec.get("pending_id")
+    if pending_id and pending_id != s.event.id:
+        waiting = s.history.pending(pending_id) or {}
+        if waiting.get("status") == s.history.WAITING:
+            # 같은 물음이 이미 사장님 답을 기다리고 있다. 사장님 폰에 두 번 띄우지 않는다.
+            out.owner.append(f"같은 물음이 진행 예정 {pending_id}에서 답을 기다려요")
+            return
     q = QuestionRequest(
-        event=s.event, case_id=dec.get("case_id"), question=dec.get("reason", ""),
+        event=s.event, case_id=dec.get("case_id"), question=dec.get("question") or dec.get("reason", ""),
         clause_lines=[f"{c}. {by_id[c]['when']} → {by_id[c]['then']}" for c in dec.get("clause_ids", []) if c in by_id],
         precedents=[cited_p[p] for p in dec.get("precedent_ids", []) if p in cited_p],
+        detail=dec.get("reason", "") if dec.get("question") else "", pending_id=pending_id,
     )
     answer = ask(q)
     if not answer:
-        out.owner.append("나중에 볼게요")
+        out.owner.append("나중에 볼게요")  # 진행 예정에 그대로 남는다
         return
+    if pending_id:
+        s.history.close_pending(pending_id, "사장님 답함", answer)
     pid = s.precedents.add(customer=s.event.customer, case_id=q.case_id or "",
                            situation=f"고객: {s.event.text} / AI 물음: {q.question}", decision="답", reason=answer)
     s.history.add_decision({"event_id": s.event.id, "customer": s.event.customer, "case_id": q.case_id,
@@ -469,6 +484,7 @@ def handle_event(
         s.decision = {"event_id": event.id, "customer": event.customer, "action": "물음",
                       "reason": "[코드] AI가 판단을 기록하지 않고 끝났어요. 사장님이 직접 봐 주세요",
                       "clause_ids": [], "precedent_ids": [], "case_id": None}
+        s.decision["pending_id"] = add_pending_for(s, s.decision["reason"])
         s.history.add_decision(s.decision)
     s.history.mark_processed(event.id)
 

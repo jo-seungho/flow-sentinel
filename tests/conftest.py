@@ -46,3 +46,10 @@ def data_dir(tmp_path: Path) -> Path:
     (d / "owner.json").write_text(json.dumps({"name": "꽃집 사장님"}), encoding="utf-8")
     (d / "procedure.md").write_text("<!-- 메모 -->\n10만 원 넘으면 선금 50%.\n", encoding="utf-8")
     return tmp_path / "data"
+
+
+@pytest.fixture(autouse=True)
+def _old_scripts_without_table(monkeypatch):
+    """판단표(check_requests) 전에 쓴 대본 테스트는 판단표 없이 돈다. 판단표 테스트는 이걸 다시 켠다."""
+    from flow_sentinel import judge_agent
+    monkeypatch.setattr(judge_agent, "REQUIRE_TABLE", False)

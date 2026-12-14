@@ -96,7 +96,7 @@ def test_a3_emergency_same_day_is_question(tmp_path):
     s, r = run(owner, state, ev["A3"], READ + [
         ("next_time", {"after": "2026-12-21T15:00:00+09:00", "weekday": "월", "hhmm": "17:00"}),
         ("check_time_gap", {"end": "2026-12-21T17:00:00+09:00", "min_hours": 24, "clause_ids": ["C2"]}),
-        ("record_decision", {"action": "물음", "reason": "응급실은 계획서에 없는 예외", "clause_ids": ["C2"]})])
+        ("record_decision", {"action": "물음", "question": "어떻게 할까요?", "reason": "응급실은 계획서에 없는 예외", "clause_ids": ["C2"]})])
     gap = json.loads(tool_results(r)["check_time_gap"])
     assert gap["hours"] == 2 and gap["meets"] is False
     assert s.decision["action"] == "물음" and s.decision["case_id"] is None

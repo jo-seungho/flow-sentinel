@@ -328,6 +328,7 @@ function questionCard(c, modal) {
     el("div", { class: "sub" }, `${c.event.id} · ${c.event.customer}` + (c.case_id ? ` · 건 ${c.case_id}` : "")),
     row("고객 메시지", el("div", { class: "bubble" }, c.event.text)),
     row("AI 물음", el("div", {}, badge("물음"), " ", c.question)),
+    c.detail ? el("details", { class: "small" }, el("summary", {}, "왜 묻나요"), c.detail) : null,
     c.clause_lines.length ? row("근거 조항", ...c.clause_lines.map(x => el("div", { class: "small" }, x))) : null,
     c.precedents.length ? row("근거 판례", ...c.precedents.map(x =>
       el("div", { class: "small" }, `${x.id} ${x.customer} · 사장님 ${x.decision}: ${x.reason}`))) : null);
@@ -337,7 +338,11 @@ function questionCard(c, modal) {
     el("p", {}, "고객에게 보낼 문장이 아니라 사장님 판단을 적어 주세요. 판례로 남아 다음 메시지부터 AI가 근거로 써요. 예: 수진 님 같은 단골은 당일 취소해도 선금 반액 환불해 줘"),
     area,
     el("div", { class: "actions" },
-      el("button", { class: "primary", onclick: () => answer({ answer: area.value }, modal) }, "답하고 판례로 남겨요"),
+      // 예/아니요로 답할 수 있는 질문에만 버튼을 띄운다("몇 %?", "얼마?"에 '예'는 답이 아니다)
+      ...(/몇|얼마|언제|어디|무엇|뭐|어떻게|어느/.test(c.question) ? [] : [
+        el("button", { onclick: () => answer({ answer: "예" }, modal) }, "예"),
+        el("button", { onclick: () => answer({ answer: "아니요" }, modal) }, "아니요")]),
+      el("button", { class: "primary", onclick: () => answer({ answer: area.value }, modal) }, "적은 대로 답해요"),
       el("button", { onclick: () => answer({ skip: true }, modal) }, "나중에 볼게요"))));
 }
 

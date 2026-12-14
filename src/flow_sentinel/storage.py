@@ -3,6 +3,7 @@
 폴더 구조:
     data/owners/<가게>/owner.json       가게 이름, 대상·목표·선호 이름표 (저장소에 들어감)
     data/owners/<가게>/procedure.md     사장님이 말로 쓴 업무 절차 (저장소에 들어감)
+    data/owners/<가게>/store.md         (있으면) 가게 자료 원문: 가격표·영업시간·계좌 등. 계획서 AI가 문장과 같이 읽는다
     state/<가게>/plans/v1.json, v2.json 계획서 1안, 2안 ... (실행하면 생기고, 저장소엔 안 들어감)
 
 '절차 해시'는 procedure.md 내용의 지문이다. 계획서를 승인할 때 지문을 같이 저장해 두고,
@@ -51,11 +52,27 @@ class Owner:
     def procedure_path(self) -> Path:
         return self.dir / "procedure.md"
 
+    @property
+    def store_path(self) -> Path:
+        return self.dir / "store.md"
+
     def read_procedure(self) -> str:
         return clean_procedure(self.procedure_path.read_text(encoding="utf-8"))
 
+    def snapshot(self) -> tuple[str, str, str]:
+        """(정리된 사장님 문장, 정리된 가게 자료, 지문)을 파일을 한 번만 읽어서 만든다.
+        가게 자료는 형식에 억지로 맞추지 않고 사장님이 준 글 그대로 둔다(없으면 빈 글).
+        (2026-12-14 30명 시험: 형식에 맞춰 넣으면 '4만원부터', 옵션 추가금, '1호 / 2호' 같은 맥락이 빠졌다)
+        AI가 읽은 글과 승인 때 저장할 지문이 어긋나지 않게 (codex 검토 12/14)."""
+        proc = self.procedure_path.read_text(encoding="utf-8")
+        store = self.store_path.read_text(encoding="utf-8") if self.store_path.exists() else None
+        raw = proc if store is None else proc + "\n\n[가게 자료]\n" + store
+        return clean_procedure(proc), clean_procedure(store) if store else "", procedure_hash(raw)
+
     def current_hash(self) -> str:
-        return procedure_hash(self.procedure_path.read_text(encoding="utf-8"))
+        """사장님 문장 + 가게 자료의 지문. 둘 중 하나만 바뀌어도 계획서가 낡은 것(stale)으로 보인다.
+        가게 자료가 없는 가게(꽃집·학원)는 예전과 같은 지문이다."""
+        return self.snapshot()[2]
 
 
 def list_owners(data_dir: Path) -> list[str]:
