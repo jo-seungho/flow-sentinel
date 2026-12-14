@@ -231,8 +231,9 @@ def test_guard_messages_shown_to_owner_are_polite():
         + guardrails.check_read_first(False, False)
         + guardrails.check_precedents_read(1, False)
         + guardrails.check_case_open("취소", "A2")
+        + guardrails.check_draft_ids("123-456-789012", set())
     )
-    assert len(msgs) == 12
+    assert len(msgs) == 13
     for m in msgs:
         assert not m.rstrip(")").endswith("다"), m
 
@@ -251,3 +252,31 @@ def test_deadline_date_from_shift_date_can_appear_in_draft(tmp_path):
     assert tools["shift_date"].invoke({"base": "2026-12-15T15:00", "days": -1, "hhmm": "18:00", "clause_ids": []}).startswith("거부")
     assert tools["shift_date"].invoke({"base": "2026-12-15T15:00", "days": -1, "hhmm": "18:00", "clause_ids": ["C2"]}) == "2026-12-14T18:00:00"
     assert s.send_problems(draft, ["C2"], check_approval=False) == []
+
+
+def test_f3_correction_draft_may_say_old_amount_as_before(tmp_path):
+    """실제 실행(PC 3회차): 정정 초안에 옛 선금 54,000원을 '바뀌기 전'으로 적었는데 막혀서 정정 견적이 안 나갔다.
+    정정 전 견적도 calc_quote 가 같은 기준으로 계산한 값이라 이제 통과한다. 계산 안 한 숫자는 여전히 막힌다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    quote = {**F1_QUOTE, "items": [{"name": "꽃바구니", "qty": 2}]}
+    s, _ = run(owner, state, ev["F3"], READ + [("calc_quote", quote),
+               ("record_decision", {"action": "처리", "reason": "품목 정정", "clause_ids": ["C1"]})])
+    draft = ("꽃바구니 2개로 바꿔 드렸어요. 합계는 180,000원에서 120,000원으로 바뀌고, "
+             "15만 원 이하라 앞서 안내드린 선금 54,000원은 안 내셔도 돼요.")
+    assert s.send_problems(draft, ["C2"], check_approval=False) == []
+    wrong = draft.replace("54,000원", "50,000원")
+    assert any("50,000원" in p for p in s.send_problems(wrong, ["C2"], check_approval=False))
+
+
+def test_guard_account_and_phone_numbers_must_come_from_data(tmp_path):
+    """계좌번호는 가게 자료(stock.json payment), 전화번호는 고객 메시지에 있는 것만. 한 자리라도 다르면 막는다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s, _ = handle_f1(owner, state, ev)
+    ok = "선금은 시연은행 123-456-789012(꽃집 사장님)로 보내 주세요. 받는 분 010-1234-5678 확인했어요."
+    assert s.send_problems(ok, ["C1"], check_approval=False) == []
+    assert s.send_problems(ok.replace("010-1234-5678", "01012345678"), ["C1"], check_approval=False) == []
+    bad = s.send_problems(ok.replace("789012", "789013"), ["C1"], check_approval=False)
+    assert bad == ["초안의 번호 123456789013 은(는) 가게 자료나 고객 메시지에 있는 번호가 아니에요"]
+    # 날짜(8자리)는 번호로 안 본다
+    assert guardrails.ids_in("배달은 2026-12-15 오후 3시") == set()

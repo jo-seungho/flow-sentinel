@@ -48,6 +48,12 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시
    금액·환불액·시간 차이·기한 날짜(예: 배달 전날)를 머리로 계산하지 않는다. 기한 날짜는 shift_date 로 구한다.
    '선금의 반액 환불'처럼 계산한 금액의 일부는 calc_share 로 구한다. 앞선 건의 금액이면 link_message 가 준
    old_facts 품목으로 calc_quote 를 다시 불러 그 금액부터 코드로 낸다.
+   정정이면 calc_quote 가 정정 전 견적과 바뀐 점(changes)을 같이 준다. 초안은 새 금액을 중심으로 쓰고,
+   옛 금액은 "합계 180,000원 → 120,000원"처럼 '바뀌기 전'으로만 쓴다.
+   계획서가 '사장님께 먼저 물어보고' 하라고 정한 돈 문제(환불액 등)도 계산 도구로 금액을 먼저 낸다.
+   그 금액을 reason 에 밝혀 승인 요청으로 올린다. 승인 화면이 곧 사장님께 여쭙는 자리라, 사장님이 금액을 보고 정한다.
+   금액을 모르는 채로 "확인 후 안내"라고만 올리지 않는다. 계산 도구가 '계획서에 없다'고 하면 그때는 물음이다.
+   계좌번호처럼 가게 사실은 lookup 자료에 있는 그대로 쓴다. 자료에 없으면 지어내지 않는다.
 4. record_decision 으로 넷 중 하나를 기록한다. 메시지 한 통에 한 번만.
    reason 은 사장님 화면에 그대로 뜬다. 직원이 사장님께 말하듯 해요체로 한두 문장 쓴다.
    (예: "F1과 같은 문의라 답하지 않았어요.", "계획서엔 환불 불가인데 판례 P1은 반액이라 여쭤봐요.")
@@ -202,7 +208,16 @@ class JudgeSession:
         for k, vs in self.ledger.items():
             allowed[k] |= vs
         problems += guardrails.check_draft_numbers(text, allowed)
+        problems += guardrails.check_draft_ids(text, self.known_ids())
         return problems
+
+    def known_ids(self) -> set[str]:
+        """초안에 써도 되는 계좌·전화번호: 가게 사실 데이터, 지금 메시지, 이력에 남은 고객 메시지에 있는 번호."""
+        texts = [self.event.text] + [json.dumps(self.fact_file(f), ensure_ascii=False) for f in self.fact_files()]
+        for c in self.history.load()["cases"].values():
+            for f in [c.get("facts", {})] + c.get("facts_history", []):
+                texts += [str(f.get("source_text") or ""), str(f.get("notes") or "")]
+        return set().union(*(guardrails.ids_in(t) for t in texts))
 
 
 def _refuse(problems: list[str]) -> str:
@@ -284,7 +299,7 @@ def make_tools(s: JudgeSession) -> list:
 
     @tool
     def lookup(name: str) -> str:
-        """가게 사실 데이터(재고·단가표·시간표·수강 정보 등)를 읽는다 (읽기 전용). name 은 파일 이름(확장자 빼고)."""
+        """가게 사실 데이터(재고·단가표·입금 계좌·시간표·수강 정보 등)를 읽는다 (읽기 전용). name 은 파일 이름(확장자 빼고)."""
         s.events.append(f"lookup:{name}")
         try:
             return json.dumps(s.fact_file(name), ensure_ascii=False)
@@ -374,6 +389,10 @@ def make_tools(s: JudgeSession) -> list:
                              radius_km=dlv.get("radius_km"), free_over=dlv.get("free_over"),
                              deposit_over=deposit_over, deposit_rate=rate)
             out["changes"] = calc.diff_quotes(old, q)
+            # 정정 전 금액도 코드가 방금 계산한 값이라 초안에 쓸 수 있다("합계 180,000원 → 120,000원").
+            # (실제 실행: 정정 초안이 옛 선금 54,000원을 '바뀌기 전'으로 적었는데 막혀서 정정 견적이 안 나갔다)
+            s.remember("won", *old.numbers().values())
+            s.remember("count", *[ln["qty"] for ln in old.lines])
         s.events.append("calc_quote")
         return json.dumps(out, ensure_ascii=False)
 

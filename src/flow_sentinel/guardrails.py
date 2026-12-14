@@ -5,6 +5,7 @@
 | 우선 | 장치 | 함수 |
 |---|---|---|
 | 1 | 초안 숫자 대조 | check_draft_numbers |
+| 1 | 초안 번호 대조(계좌·전화) | check_draft_ids |
 | 1 | 승인·계약 검사 | check_contract, approval_clauses |
 | 2 | 멱등키 | send_key, check_not_sent |
 | 2 | 침묵 검증 | check_silence |
@@ -18,6 +19,7 @@
 
 from __future__ import annotations
 
+import re
 from fractions import Fraction
 
 from . import numbers
@@ -67,6 +69,30 @@ def check_draft_numbers(draft: str, allowed: dict[str, set]) -> list[str]:
         if b and b[1] not in allowed.get(b[0], set()) | ALWAYS_ALLOWED.get(b[0], set()):
             problems.append(f"초안의 {_fmt(*b)} 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요")
     return sorted(problems)
+
+
+# ---------- 1. 초안 번호 대조 (계좌·전화번호) ----------
+
+# 숫자 9자리 이상인 번호: "123-456-789012", "010-1234-5678", "01012345678".
+# 날짜 "2026-12-15" 는 8자리라 안 걸린다.
+_ID = re.compile(r"(?<![\d-])\d{2,6}(?:-\d{2,6}){1,4}(?![\d-])|(?<![\d-])\d{9,}(?![\d-])")
+
+
+def ids_in(text: str) -> set[str]:
+    """문장 속 계좌·전화번호를 숫자만 남겨서 뽑는다(하이픈 표기가 달라도 같은 번호로 본다)."""
+    out = set()
+    for m in _ID.finditer(text):
+        digits = re.sub(r"\D", "", m.group())
+        if len(digits) >= 9:
+            out.add(digits)
+    return out
+
+
+def check_draft_ids(draft: str, known: set[str]) -> list[str]:
+    """초안의 계좌·전화번호는 가게 자료(lookup)나 고객이 보낸 메시지에 있는 번호여야 한다.
+    번호 한 자리만 틀려도 돈이 엉뚱한 데로 가니, 금액처럼 코드가 대조한다."""
+    bad = sorted(ids_in(draft) - known)
+    return [f"초안의 번호 {b} 은(는) 가게 자료나 고객 메시지에 있는 번호가 아니에요" for b in bad]
 
 
 # ---------- 1. 승인·계약 검사 ----------
