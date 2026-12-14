@@ -220,6 +220,8 @@ function renderFlow(s) {
           "근거: " + [...(d.clause_ids || []), ...(d.precedent_ids || []).map(x => "판례 " + x)].join(", ")) : null);
       if (o && o.owner.length) res.append(el("p", { class: "owner-say" }, "사장님: ",
         o.owner.map((x, i) => [i ? " / " : "", x.startsWith("승인") ? x : el("b", {}, x)])));
+      if (o && o.blocked) res.append(el("p", { class: "small muted" },
+        `코드가 막은 초안 ${o.blocked}건 (사장님께 보여주지 않고 돌려보냈어요. 이유는 위 기록에 있어요)`));
       if (o && o.promotions.length) res.append(el("p", { class: "owner-say" }, "규칙 반영: " + o.promotions.join(", ")));
       card.append(res);
     }
