@@ -5,6 +5,9 @@
     uv run flow-sentinel plan --owner academy --answers data/owners/academy/answers.plan.json
     uv run flow-sentinel run --owner flower
     uv run flow-sentinel run --owner flower --answers data/owners/flower/answers.run.json --ask F4
+    uv run flow-sentinel eval                 # 함정 메시지 평가셋 × 3회
+    uv run flow-sentinel eval --suite plan    # 계획서 사례 질문이 숨은 빈칸을 짚나 × 3회
+    uv run flow-sentinel traces --owner flower --events F1,F2,F4,F5
     uv run flow-sentinel status
     uv run flow-sentinel reset --owner flower
 """
@@ -113,6 +116,50 @@ def cmd_run(args, root: Path) -> int:
     return 0
 
 
+def cmd_eval(args, root: Path) -> int:
+    from . import evals
+    from .judge_agent import make_classifier
+
+    model = make_model(args.model)
+    only = [x.strip() for x in (args.only or "").split(",") if x.strip()]
+    suite = evals.make_suite(
+        args.suite, root, model,
+        classifier=make_classifier(model) if args.suite == "judge" else None,
+        gap_judge=evals.make_gap_judge(make_model(os.getenv("FLOW_SENTINEL_EVAL_JUDGE_MODEL", args.model)))
+        if args.suite == "plan" else None,
+        only=only or None,
+    )
+    has_ls = bool(os.getenv("LANGSMITH_API_KEY"))
+    use_ls = has_ls and not args.local
+    print(f"평가 시작: {args.suite} {len(suite.items)}개 × {args.reps}회 (모델 {args.model}, "
+          + ("LangSmith 실험으로 올림" if use_ls else "로컬만" + ("" if has_ls else ", LANGSMITH_API_KEY 없음")) + ")")
+    experiment = None
+    if use_ls:
+        rows, experiment = evals.run_langsmith(suite, args.reps, args.concurrency, prefix=f"{args.suite}-{args.model}")
+    else:
+        rows = evals.run_local(suite, args.reps, args.concurrency)
+    summary = evals.summarize(suite, rows)
+    report = evals.render_report(suite, rows, summary, model=args.model, reps=args.reps, experiment=experiment)
+    path = evals.save_report(root, suite, rows, report)
+    print()
+    print(report.split("\n\n| 번호")[0].split("\n## ")[0])
+    print(f"\n결과 표: {path.relative_to(root)}  (원본 기록은 같은 이름의 .json)")
+    if experiment:
+        print(f"LangSmith: Datasets & Experiments → {evals.dataset_name(suite)} → 실험 {experiment}")
+    return 0
+
+
+def cmd_traces(args, root: Path) -> int:
+    from .traces import export_traces
+
+    if not os.getenv("LANGSMITH_API_KEY"):
+        raise SystemExit("LANGSMITH_API_KEY 가 없어요. trace 를 공개하려면 LangSmith 키가 필요해요 (README 참고).")
+    events = [x.strip() for x in args.events.split(",") if x.strip()]
+    project = os.getenv("LANGSMITH_PROJECT", "flow-sentinel")
+    export_traces(root, project, args.owner, events, share=not args.no_share)
+    return 0
+
+
 def cmd_status(args, root: Path) -> int:
     data_dir, state_dir = root / "data", root / "state"
     owners = [args.owner] if args.owner else list_owners(data_dir)
@@ -126,6 +173,9 @@ def cmd_status(args, root: Path) -> int:
         else:
             msg = f"{s['approved_version']}안 승인됨, 최신"
         print(f"{owner.name}({oid}): {msg}")
+        for k in ("대상", "목표", "선호"):
+            if owner.profile.get(k):
+                print(f"  {k}: {owner.profile[k]}")
         done = HistoryStore(state_dir, oid).processed()
         if done:
             print(f"  처리한 이벤트: {', '.join(done)} · 판례 {len(PrecedentStore(state_dir, oid).all())}개")
@@ -164,6 +214,20 @@ def main(argv: list[str] | None = None) -> int:
     pv.add_argument("--until", metavar="이벤트", help="이 이벤트까지만 돌고 멈춘다. 다시 run 하면 이어서 돈다")
     pv.add_argument("--model", default=os.getenv("FLOW_SENTINEL_MODEL", DEFAULT_MODEL))
 
+    pe = sub.add_parser("eval", help="평가셋으로 판단 정확도(또는 숨은 빈칸 적중률)를 잰다")
+    pe.add_argument("--suite", choices=["judge", "plan"], default="judge",
+                    help="judge: 함정 메시지 판단(기본), plan: 계획서 사례 질문이 숨은 빈칸을 짚나")
+    pe.add_argument("--reps", type=int, default=3, help="같은 항목을 몇 번 돌리나 (기본 3)")
+    pe.add_argument("--only", metavar="번호", help="이 항목만. 예: --only T13,T14")
+    pe.add_argument("--local", action="store_true", help="LangSmith 키가 있어도 올리지 않고 로컬에서만")
+    pe.add_argument("--concurrency", type=int, default=4, help="동시에 몇 개 돌리나 (기본 4)")
+    pe.add_argument("--model", default=os.getenv("FLOW_SENTINEL_MODEL", DEFAULT_MODEL))
+
+    pt = sub.add_parser("traces", help="run 의 LangSmith trace 를 공개 링크로 만들고 traces/ 에 저장한다")
+    pt.add_argument("--owner", required=True)
+    pt.add_argument("--events", required=True, help="이벤트 번호들, 쉼표로. 예: F1,F2,F4,F5")
+    pt.add_argument("--no-share", action="store_true", help="공개 링크는 만들지 않고 JSON 만 저장")
+
     ps = sub.add_parser("status", help="계획서 버전과 stale 여부를 본다")
     ps.add_argument("--owner")
 
@@ -171,7 +235,8 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--owner")
 
     args = p.parse_args(argv)
-    return {"plan": cmd_plan, "run": cmd_run, "status": cmd_status, "reset": cmd_reset}[args.cmd](args, root)
+    cmds = {"plan": cmd_plan, "run": cmd_run, "eval": cmd_eval, "traces": cmd_traces, "status": cmd_status, "reset": cmd_reset}
+    return cmds[args.cmd](args, root)
 
 
 if __name__ == "__main__":

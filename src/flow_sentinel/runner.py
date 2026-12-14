@@ -279,7 +279,8 @@ def handle_event(
         "configurable": {"thread_id": thread_id},
         "run_name": f"run:{owner.id}:{event.id}",
         "tags": ["run", owner.id, event.id],
-        "metadata": {"owner": owner.id, "event": event.id, "procedure_hash": owner.current_hash()},
+        "metadata": {"owner": owner.id, "event": event.id, "procedure_hash": owner.current_hash(),
+                     "thread_id": thread_id},  # traces 명령이 멈추기 전·후 기록을 이걸로 묶는다
         "recursion_limit": 60,
     }
     out = EventOutcome(event_id=event.id, action="", reason="", case_id=None, thread_id=thread_id)

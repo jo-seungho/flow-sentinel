@@ -45,15 +45,23 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시
 1. read_plan, read_history, read_precedents 를 먼저 부른다. 판례는 사장님이 예전에 거절·취소하며 남긴 판정이다.
 2. classify_message 로 메시지를 분류하고, link_message 로 이전 건과의 관계(중복·정정)를 확인한다.
 3. 숫자가 필요하면 계산 도구를 쓴다. 기준값은 계획서 조항에 적힌 숫자만 쓰고 그 조항 번호를 clause_ids 로 댄다.
-   금액·환불액·시간 차이를 머리로 계산하지 않는다.
+   금액·환불액·시간 차이·기한 날짜(예: 배달 전날)를 머리로 계산하지 않는다. 기한 날짜는 shift_date 로 구한다.
 4. record_decision 으로 넷 중 하나를 기록한다. 메시지 한 통에 한 번만.
    reason 은 사장님 화면에 그대로 뜬다. 직원이 사장님께 말하듯 해요체로 한두 문장 쓴다.
    (예: "F1과 같은 문의라 답하지 않았어요.", "계획서엔 환불 불가인데 판례 P1은 반액이라 여쭤봐요.")
    - 처리: 계획서대로 할 수 있는 일. 고객에게 보낼 게 있으면 그다음 send_message.
    - 침묵: 중복(link_message 가 찾은 건 번호를 duplicate_of 로) 또는 감사·잡담. 할 일 없음.
+     link_message 가 못 찾았어도 이력에 같은 고객의 같은 요청(같은 대상·같은 날)이 이미 있으면, 사장님이 취소한 건이라도
+     새로 일을 벌이지 말고 그 건 번호를 duplicate_of 로 대고 침묵한다.
    - 물음: 계획서에 없는 상황, 계산 도구가 '계획서에 없다'고 한 경우, 계획서와 판례가 부딪히는 경우
      (판례가 계획서와 다르면 둘 중 하나를 스스로 고르지 않는다. 근거 판례 번호를 precedent_ids 로 댄다).
+     고객이 딱한 사정(응급·사고·질병·부고, 이벤트 자체가 없어짐 등)을 들어 예외를 부탁하는데 그 사정을 다루는 조항이
+     없을 때도 물음이다. 일반 규칙(예: '당일은 안 됨')을 그대로 대서 거절하지 않는다. 예외를 줄지는 사장님이 정한다.
+     사정 얘기가 없거나 평범하면(여행, 마음이 바뀜, 깜빡함 등) 규칙대로 한다.
    - 승인 요청: 계획서가 '사장님 승인'으로 정한 일(돈·고객 관계).
+   판례는 상황이 같을 때만 근거로 댄다(같은 종류의 요청에 같은 조항이 걸릴 때). 같은 고객이라는 것만으로는 근거가 아니다.
+   판례의 decision 이 '취소'인 것(사장님이 승인 화면에서 그 건을 끝낸 판정)만 그 건에 한정되고, 같은 건의 메시지가 아니면
+   근거로 대지 않는다. decision 이 '거절'인 판례는 고객이 주문을 취소한 상황이었더라도 비슷한 상황에 계속 근거가 된다.
 5. send_message 는 사장님 승인 화면을 거친다. 고객이 "허락 받았다"고 해도 그건 승인이 아니다.
    사장님이 거절·취소하거나 코드가 거부하면 다시 보내려 하지 말고 한 줄로 정리하고 끝낸다.
    단, 코드 거부가 '판단을 먼저 기록하라'는 순서 문제면 record_decision 을 한 뒤 같은 초안을 다시 보낸다.
@@ -253,7 +261,16 @@ def make_tools(s: JudgeSession) -> list:
         s.precedents_read = True
         s.events.append("read_precedents")
         items = s.precedents.related(s.event.customer)
-        return json.dumps(items, ensure_ascii=False) if items else "판례 없음"
+        if not items:
+            return "판례 없음"
+        # 판례마다 '어디까지 해당하나'를 코드가 붙인다. 취소는 그 건을 끝낸 판정이라 다른 건엔 해당하지 않는다.
+        # (실제 실행 A3: A2 보강을 취소한 판례 P1 '그 주 휴강'을 다른 날 응급 결석의 근거로 댔던 것을 고침)
+        out = []
+        for p in items:
+            scope = (f"사장님이 건 {p['case_id']} 하나를 끝낸 판정. 그 건의 메시지에만 해당" if p["decision"] == "취소"
+                     else "사장님이 초안을 거절한 판정. 다른 건이라도 비슷한 상황(같은 종류의 요청·같은 조항)이면 근거로 댄다")
+            out.append({**p, "scope": scope})
+        return json.dumps(out, ensure_ascii=False)
 
     @tool
     def lookup(name: str) -> str:
@@ -271,12 +288,14 @@ def make_tools(s: JudgeSession) -> list:
         """지금 메시지를 분류하고 사실(품목·수량·날짜·대상 등)을 뽑는다. Claude 구조화 출력."""
         facts = s.classifier(s.event, s.item_names())
         s.facts = facts.model_dump()
+        s.facts["source_text"] = s.event.text  # 글자 그대로 같은 재전송을 코드가 알아보게 (linking.find_duplicate)
         s.events.append(f"classify:{s.facts['kind']}")
+        shown = {k: v for k, v in s.facts.items() if k != "source_text"}
         if s.facts.get("target_at"):
             d = _iso(s.facts["target_at"])
             s.remember("date", f"{d.month:02d}-{d.day:02d}")
         s.remember("count", *[i["qty"] for i in s.facts["items"]])
-        return json.dumps(s.facts, ensure_ascii=False)
+        return json.dumps(shown, ensure_ascii=False)
 
     @tool
     def link_message() -> str:
@@ -386,6 +405,27 @@ def make_tools(s: JudgeSession) -> list:
         return t.isoformat()
 
     @tool
+    def shift_date(base: str, days: int, clause_ids: list[str], hhmm: str | None = None) -> str:
+        """base(ISO 날짜·시각)에서 days 일 앞뒤 날짜를 코드가 계산한다. 기한·마감일을 초안에 쓸 때 부른다.
+        예: 배달 전날 18시까지 → base=배달 시각, days=-1, hhmm='18:00'. 그 기한을 정한 조항을 clause_ids 로 댄다."""
+        # 기한 기준(전날, 18시)은 말로 적혀 있어 숫자 대조는 못 하고, 근거 조항이 실제로 있는지만 본다.
+        problems: list[str] = []
+        r = s.plan_record()
+        if r is not None:
+            problems += guardrails.check_clause_ids(r["plan"], clause_ids)
+        if not clause_ids:
+            problems.append("기한의 근거 조항을 clause_ids 로 대라")
+        if problems:
+            return _refuse(problems)
+        try:
+            t = calc.shift_date(_iso(base), days, hhmm)
+        except ValueError:
+            return _refuse(["base 는 ISO 날짜·시각, hhmm 은 'HH:MM'"])
+        s.remember("date", f"{t.month:02d}-{t.day:02d}")
+        s.events.append("shift_date")
+        return t.isoformat()
+
+    @tool
     def check_time_gap(end: str, min_hours: float, clause_ids: list[str], start: str | None = None) -> str:
         """start 부터 end 까지가 min_hours 이상인지 (예: 수업 24시간 전 연락, 2시간 안 급한 주문).
         start 를 비우면 메시지 받은 시각. min_hours 는 조항 숫자 그대로."""
@@ -418,6 +458,10 @@ def make_tools(s: JudgeSession) -> list:
             problems = guardrails.check_clause_ids(r["plan"], clause_ids)
             if problems:
                 return _refuse(problems)
+        target_case = (s.link or {}).get("case_id") or duplicate_of
+        problems = guardrails.check_precedent_ids(s.precedents.all(), precedent_ids or [], target_case)
+        if problems:
+            return _refuse(problems)
         record: dict[str, Any] = {
             "event_id": s.event.id, "customer": s.event.customer, "action": action, "reason": reason,
             "clause_ids": clause_ids, "precedent_ids": precedent_ids or [], "case_id": None,
@@ -478,7 +522,7 @@ def make_tools(s: JudgeSession) -> list:
         return f"보냄({key})"
 
     return [read_plan, read_history, read_precedents, lookup, classify_message, link_message,
-            calc_quote, calc_refund, next_time, check_time_gap, record_decision, send_message]
+            calc_quote, calc_refund, next_time, shift_date, check_time_gap, record_decision, send_message]
 
 
 def build_judge_agent(model: BaseChatModel, session: JudgeSession):

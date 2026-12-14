@@ -1,0 +1,63 @@
+{
+  "owner": "academy",
+  "event": "A3",
+  "run_name": "run:academy:A3",
+  "kind": "물음",
+  "reason": "오늘 수업 당일 결석인데 응급실에 가신 사정이라 C3대로 거절하지 않았어요. 응급·입원 사정은 C5상 사장님께 먼저 여쭙게 되어 있어서, 보강을 해드릴지 알려주세요.",
+  "customer_message": "원장님 하늘이가 갑자기 응급실에 가서 오늘 수업 못 가요. 보강 되나요?",
+  "thread_id": "run-academy-A3-bf8f837c",
+  "public": true,
+  "links": [
+    "https://smith.langchain.com/public/b5a01eef-7dcd-493a-addd-500f1caef2cb/r"
+  ],
+  "parts": [
+    {
+      "run_id": "01a271be-e4d9-7171-b216-c2f7b7301d5e",
+      "start": "2026-12-13T23:31:05.561219+00:00",
+      "steps": [
+        {
+          "tool": "read_plan",
+          "input": "{}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"2안\\n{\\\"summary\\\": \\\"학원 신규 상담 접수, 결석 보강, 환불 안내, 학부모 연락, 강사 확인 절차를 정리한 계획서다. 환불 금액 계산과 실제 처리, 예외 결석 보강, 보강 시간 확정 문자는 사장님 승인 후 진행한다.\\\", \\\"clauses\\\": [{\\\"id\\\": \\\"C1\\\", \\\"when\\\": \\\"신규 상담 문의가 올 때\\\", \\\"then\\\": \\\"학년, 학교, 희망과목을 먼저 묻고, 평일 오후 2시~6시 사이로 상담 시간을 잡는다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C2\\\", \\\"when\\\": \\\"상담 문의한 학부모가 평일 오후 2시~6시에 올 수 없을 때\\\", \\\"then\\\": \\\"토요일 오전 10시~오후 1시 사이로 잡는다. 토요일은 12시 30분 시작이 마지막이다. 저녁 상담은 하지 않으므로 저녁 7시 등은 안 된다고 안내하고 토요일로 잡는다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C3\\\", \\\"when\\\": \\\"학생 결석 연락이 와서 보강을 요청할 때\\\", \\\"then\\\": \\\"수업 시작 최소 24시간 전에 말한 경우에만 보강을 잡아준다. 당일 결석은 보강이 안 된다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C4\\\", \\\"when\\\": \\\"당일 결석인데 아파서 병원에 다녀온 경우\\\", \\\"then\\\": \\\"진료확인서를 받고 보강을 잡아준다. 진료확인서가 없으면 C3대로 보강하지 않는다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C5\\\", \\\"when\\\": \\\"당일 결석 사유가 사고나 입원인 경우, 또는 병원 진료 외의 다른 당일 사정일 때\\\", \\\"then\\\": \\\"정해진 규칙이 없으므로 보강 여부를 임의로 답하지 않고 사장님께 먼저 물어본다. 그 외 당일 결석은 보강이 안 된다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C6\\\", \\\"when\\\": \\\"보강 시간을 잡고 학부모께 확정 문자를 보낼 때\\\", \\\"then\\\": \\\"담당 강사 확인이 끝난 다음에만 확정 문자를 보낸다(강사 두 분의 시간표가 다름). 담당 강사 확인 전에는 보강 시간을 확정해서 알리지 않는다. 문자는 사장님 승인 후 발송한다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"거절 사유\\\"}, {\\\"id\\\": \\\"C7\\\", \\\"when\\\": \\\"학부모가 환불을 문의할 때\\\", \\\"then\\\": \\\"학원법 기준으로 대략 안내한다. 수강기간 1/3이 지나기 전이면 2/3 환불, 1/3이 지났고 절반이 지나기 전이면 1/2 환불, 절반이 지나면 환불 없음이다. 교재비 …(잘림)",
+          "error": null
+        },
+        {
+          "tool": "read_history",
+          "input": "{}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"cases\\\": {\\\"A1\\\": {\\\"customer\\\": \\\"박지우 어머님\\\", \\\"version\\\": 1, \\\"status\\\": \\\"열림\\\", \\\"facts\\\": {\\\"kind\\\": \\\"새 요청\\\", \\\"summary\\\": \\\"중2 자녀의 수학 상담을 받고 싶다는 문의\\\", \\\"items\\\": [{\\\"name\\\": \\\"중2 수학\\\", \\\"qty\\\": 1}], \\\"target_at\\\": null, \\\"person\\\": null, \\\"distance_km\\\": null, \\\"notes\\\": \\\"\\\", \\\"source_text\\\": \\\"안녕하세요 중2 아이 수학 상담 받고 싶어서 연락드려요\\\"}}, \\\"A2\\\": {\\\"customer\\\": \\\"김하늘 어머님\\\", \\\"version\\\": 1, \\\"status\\\": \\\"취소\\\", \\\"facts\\\": {\\\"kind\\\": \\\"새 요청\\\", \\\"summary\\\": \\\"하늘 학생이 내일 수업에 못 가게 되어 보강 수업을 요청함\\\", \\\"items\\\": [], \\\"target_at\\\": null, \\\"person\\\": \\\"하늘\\\", \\\"distance_km\\\": null, \\\"notes\\\": \\\"결석 예정일은 2026-12-16(내일)이다. 보강을 원하는 날짜와 시간, 과목은 말하지 않았다.\\\\n\\\", \\\"source_text\\\": \\\"원장님 내일 하늘이 수업 못 가요ㅠ 보강 잡아주실 수 있을까요?\\\"}}}, \\\"decisions\\\": [{\\\"event_id\\\": \\\"A1\\\", \\\"customer\\\": \\\"박지우 어머님\\\", \\\"action\\\": \\\"처리\\\", \\\"reason\\\": \\\"신규 상담 문의라 C1대로 처리해요. 학년(중2)과 과목(수학)은 알려주셔서 학교만 여쭙고, 평일 오후 2시~6시 상담을 안내해요.\\\", \\\"clause_ids\\\": [\\\"C1\\\"], \\\"precedent_ids\\\": [], \\\"case_id\\\": \\\"A1\\\", \\\"at\\\": \\\"2026-12-13T23:30:47+00:00\\\"}, {\\\"event_id\\\": \\\"A2\\\", \\\"customer\\\": \\\"김하늘 어머님\\\", \\\"action\\\": \\\"처리\\\", \\\"reason\\\": \\\"내일(수) 17:00 수업까지 30시간이라 24시간 이상 전에 말씀하신 거라 C3대로 보강이 가능해요. 다만 박쌤 확인 전이라 시간은 확정하지 않고, 원하시는 시간만 여쭙고 확인 후 안내드린다고 보내요.\\\", \\\"clause_ids\\\": [\\\"C3\\\", \\\"C6\\\"], \\\"precedent_ids\\\": [], \\\"case_id\\\": \\\"A2\\\", \\\"at\\\": \\\"2026-12-13T23:31:02+00:00\\\"}, {\\\"event_id\\\": \\\"A2\\\", \\\"customer\\\": \\\"김하늘 어머님\\\", \\\"case_id\\\": \\\"A2\\\", \\\"reason\\\": \\\"그 주는 휴강 예정이라 보강 안 잡아.\\\", \\\"draft\\\": \\\"안녕하세요, 하늘 어머 …(잘림)",
+          "error": null
+        },
+        {
+          "tool": "read_precedents",
+          "input": "{}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"[{\\\"id\\\": \\\"P1\\\", \\\"customer\\\": \\\"김하늘 어머님\\\", \\\"case_id\\\": \\\"A2\\\", \\\"situation\\\": \\\"고객: 원장님 내일 하늘이 수업 못 가요ㅠ 보강 잡아주실 수 있을까요? / 보내려던 초안: 안녕하세요, 하늘 어머님. 미리 알려주셔서 감사해요. 내일(수) 수업은 결석으로 확인했고, 보강은 잡아드릴 수 있어요. 혹시 보강 받기 편하신 요일이나 시간대가 있으시면 알려주세요. 담당 선생님 시간 확인이 끝나는 대로 보강 시간을 안내드릴게요.\\\", \\\"decision\\\": \\\"취소\\\", \\\"reason\\\": \\\"그 주는 휴강 예정이라 보강 안 잡아.\\\", \\\"at\\\": \\\"2026-12-13T23:31:04+00:00\\\", \\\"scope\\\": \\\"사장님이 건 A2 하나를 끝낸 판정. 그 건의 메시지에만 해당\\\"}]\", \"id\": \"lc_71ca4059-a20d-4785-8b50-09de23bc6a17\", \"name\": \"read_precedents\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01TKbCVnsTGq7jV2XPqkYwP9\", \"type\": \"tool\"}}",
+          "error": null
+        },
+        {
+          "tool": "classify_message",
+          "input": "{}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"kind\\\": \\\"새 요청\\\", \\\"summary\\\": \\\"하늘 학생이 응급실에 가서 오늘 수업에 못 간다며 보강이 가능한지 문의\\\", \\\"items\\\": [], \\\"target_at\\\": null, \\\"person\\\": \\\"하늘\\\", \\\"distance_km\\\": null, \\\"notes\\\": \\\"사유: 갑작스러운 응급실 방문. 결석하는 수업은 오늘(2026-12-21) 수업이며 과목은 말하지 않음. 보강 희망 날짜·시각은 말하지 않음.\\\"}\", \"id\": \"lc_00511c2b-77a7-436b-b2b0-8a80157e878b\", \"name\": \"classify_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_011bZTnBu3XkdFefpiChjPvs\", \"type\": \"tool\"}}",
+          "error": null
+        },
+        {
+          "tool": "link_message",
+          "input": "{}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"거부: classify_message 를 먼저 불러라\", \"id\": \"lc_a5c640a1-0af5-4103-83d9-19cfea33f32c\", \"name\": \"link_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01FSwvujuby6B5YAcTQnGCbf\", \"type\": \"tool\"}}",
+          "error": null
+        },
+        {
+          "tool": "link_message",
+          "input": "{}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"relation\\\": \\\"새 건\\\", \\\"case_id\\\": null}\", \"id\": \"lc_1c8a0180-261f-4b3b-99bb-4d0523b65e10\", \"name\": \"link_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01N51iHHcnttPJmcoFwnGaYi\", \"type\": \"tool\"}}",
+          "error": null
+        },
+        {
+          "tool": "record_decision",
+          "input": "{\"action\": \"물음\", \"clause_ids\": [\"C3\", \"C4\", \"C5\"], \"reason\": \"오늘 수업 당일 결석인데 응급실에 가신 사정이라 C3대로 거절하지 않았어요. 응급·입원 사정은 C5상 사장님께 먼저 여쭙게 되어 있어서, 보강을 해드릴지 알려주세요.\"}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"기록함: 물음\", \"id\": \"lc_5cd4c4f3-9f1b-4f2d-9542-b6cdbf2b1a3d\", \"name\": \"record_decision\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_017HMyGq7PXNHVibLhik9D15\", \"type\": \"tool\"}}",
+          "error": null
+        }
+      ]
+    }
+  ]
+}

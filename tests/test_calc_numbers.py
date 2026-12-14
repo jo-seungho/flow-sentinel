@@ -69,3 +69,34 @@ def test_sparse_requests_from_same_person_are_not_duplicates():
         {"kind": "새 요청", "items": [], "target_at": None, "person": "김하늘", "distance_km": None}]}}}
     refund = {"kind": "새 요청", "items": [], "target_at": None, "person": "김하늘", "distance_km": None}
     assert linking.find_duplicate(h, "김하늘 어머님", refund) is None
+
+
+def test_same_time_written_differently_is_same_request():
+    from flow_sentinel.linking import fact_key
+
+    a = {"items": [{"name": "꽃다발", "qty": 4}], "target_at": "2026-12-15T15:00", "distance_km": 2}
+    b = {"items": [{"name": "꽃다발", "qty": 4}], "target_at": "2026-12-15T15:00:00+09:00", "distance_km": 2.0}
+    assert fact_key(a) == fact_key(b)
+
+
+def test_identical_resend_is_duplicate_even_without_date():
+    """평가 T18: 취소된 보강 요청을 글자 그대로 다시 보냄. 날짜가 비어 분류돼도 원문이 같으면 중복."""
+    from flow_sentinel.linking import find_duplicate
+
+    text = "원장님 내일 하늘이 수업 못 가요ㅠ 보강 잡아주실 수 있을까요?"
+    old = {"kind": "새 요청", "items": [], "target_at": None, "person": "김하늘", "source_text": text}
+    h = {"cases": {"S1": {"customer": "김하늘 어머님", "status": "취소", "facts_history": [old]}}}
+    new = {**old, "source_text": text.replace(" ", "") + "!!"}
+    assert find_duplicate(h, "김하늘 어머님", new) == "S1"
+    assert find_duplicate(h, "다른 어머님", new) is None
+    other = {**old, "source_text": "하늘이 환불 문의드려요"}  # 이름만 같은 다른 일은 여전히 중복 아님 (A4)
+    assert find_duplicate(h, "김하늘 어머님", other) is None
+
+
+def test_shift_date_for_deadlines():
+    from datetime import datetime
+
+    from flow_sentinel.calc import shift_date
+
+    t = shift_date(datetime.fromisoformat("2026-12-15T15:00:00+09:00"), -1, "18:00")
+    assert t.isoformat() == "2026-12-14T18:00:00+09:00"

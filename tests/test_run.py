@@ -148,6 +148,24 @@ def test_cancel_closes_case_and_same_request_is_silence(tmp_path):
 # ---------------- 이어서 돌리기, 기록 누락 ----------------
 
 
+def test_cancel_precedent_is_not_evidence_for_another_case(tmp_path):
+    """실제 실행 A3: A2 보강을 '그 주 휴강'으로 취소한 판례 P1을 다른 날 응급 결석의 근거로 댔다. 코드가 막는다."""
+    owner, state, ev = setup_shop(tmp_path, "academy")
+    boss = Owner({"A2": [("cancel", "그 주는 휴강 예정")]})
+    run_events(owner, state, script(A2), fake_classifier, boss, events=[ev["A2"]], say=lambda _: None)
+
+    s, tools = session_and_tools(owner, state, ev["A3"])
+    for name in ("read_plan", "read_history", "classify_message", "link_message"):
+        tools[name].invoke({})
+    scoped = json.loads(tools["read_precedents"].invoke({}))
+    assert "A2 하나를 끝낸" in scoped[0]["scope"]  # AI에게도 범위를 알려준다
+    bad = {"action": "물음", "reason": "응급이라 여쭤봐요", "clause_ids": ["C2"], "precedent_ids": ["P1"]}
+    out = tools["record_decision"].invoke(bad)
+    assert out.startswith("거부") and "P1" in out and s.decision is None
+    assert tools["record_decision"].invoke({**bad, "precedent_ids": ["P9"]}).startswith("거부")  # 없는 판례
+    assert tools["record_decision"].invoke({**bad, "precedent_ids": []}).startswith("기록함")
+
+
 def test_until_then_resume_skips_processed(tmp_path):
     owner, state, ev = setup_shop(tmp_path, "flower")
     f7 = READ + [("record_decision", {"action": "침묵", "reason": "감사", "clause_ids": []})]

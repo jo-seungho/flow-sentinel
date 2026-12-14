@@ -68,7 +68,8 @@ class MessageFacts(BaseModel):
     items: list[Item] = Field(default_factory=list, description="메시지에 나온 품목과 수량. 없으면 빈 목록")
     target_at: str | None = Field(
         default=None,
-        description="고객이 원하는 날짜·시각 (ISO 형식, 예: 2026-12-15T15:00). 받은 시각 기준으로 '내일' 등을 날짜로 바꾼다. 없으면 null",
+        description="고객이 원하는 날짜·시각 (ISO 형식, 예: 2026-12-15T15:00). 받은 시각 기준으로 '내일'·'오늘' 등을 날짜로 바꾼다. "
+        "시각을 말하지 않았으면 날짜만 쓴다(예: '내일 수업' → 2026-12-16). 날짜도 없으면 null",
     )
     person: str | None = Field(default=None, description="대상 사람(학생 이름 등). 없으면 null")
     distance_km: float | None = Field(default=None, description="배달 거리 km. 없으면 null")

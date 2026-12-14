@@ -1,7 +1,7 @@
 """사장님 데이터 읽기와 계획서 버전 저장 (LLM 없이 도는 순수 코드).
 
 폴더 구조:
-    data/owners/<가게>/owner.json       가게 이름 등 (저장소에 들어감)
+    data/owners/<가게>/owner.json       가게 이름, 대상·목표·선호 이름표 (저장소에 들어감)
     data/owners/<가게>/procedure.md     사장님이 말로 쓴 업무 절차 (저장소에 들어감)
     state/<가게>/plans/v1.json, v2.json 계획서 1안, 2안 ... (실행하면 생기고, 저장소엔 안 들어감)
 
@@ -15,7 +15,7 @@ import hashlib
 import json
 import re
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -45,6 +45,7 @@ class Owner:
     id: str  # 폴더 이름: flower, academy
     name: str  # 화면에 보일 이름
     dir: Path
+    profile: dict[str, str] = field(default_factory=dict)  # owner.json 의 대상·목표·선호 이름표 (사람용)
 
     @property
     def procedure_path(self) -> Path:
@@ -69,7 +70,8 @@ def load_owner(data_dir: Path, owner_id: str) -> Owner:
         raise SystemExit(f"'{owner_id}' 사장님 데이터가 없어요. 있는 것: {known}")
     meta_path = d / "owner.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
-    return Owner(id=owner_id, name=meta.get("name", owner_id), dir=d)
+    profile = {k: v for k, v in meta.get("user", {}).items() if not k.startswith("_")}
+    return Owner(id=owner_id, name=meta.get("name", owner_id), dir=d, profile=profile)
 
 
 class PlanStore:

@@ -54,3 +54,15 @@ def test_reset_only_touches_state(data_dir, tmp_path):
     assert not (state / "flower").exists()
     assert (data_dir / "owners" / "flower" / "procedure.md").exists()
     assert reset_owner(state, "flower") is False
+
+
+def test_both_owners_name_target_goal_preference():
+    """대회 '사용자 정의' 조건: 두 가게 모두 대상·목표·선호를 각각 하나씩 적어 둔다."""
+    from pathlib import Path
+
+    from flow_sentinel.storage import list_owners
+
+    data = Path(__file__).resolve().parents[1] / "data"
+    for oid in list_owners(data):
+        prof = load_owner(data, oid).profile
+        assert all(prof.get(k) for k in ("대상", "목표", "선호")), oid
