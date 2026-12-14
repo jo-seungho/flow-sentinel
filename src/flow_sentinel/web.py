@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import queue
+import re
 import sys
 import threading
 import time
@@ -87,6 +88,59 @@ def promotion_card(v: PromotionView) -> dict:
         "added": [_clause(c) for c in v.added],
         "changed": [{"before": _clause(a), "after": _clause(b)} for a, b in v.changed],
     }
+
+
+# ---------------------------------------------------------------- 도구 이름을 한글로
+
+# 엔진은 터미널·기록에 영어 도구 이름(read_plan 등)을 남긴다. LangSmith trace·평가(evals.py)가 그 이름을 쓴다.
+# 사장님 화면에서만 한글로 바꿔 보여준다. web_log.json 에는 원래 줄을 그대로 둔다.
+TOOL_KO = {
+    "read_plan": "계획서 확인", "read_history": "이력 확인", "read_precedents": "판례 확인",
+    "calc_quote": "견적 계산", "calc_refund": "환불 계산", "calc_share": "비율 계산",
+    "shift_date": "날짜 계산", "next_time": "다음 수업 시각 계산", "check_time_gap": "시간 간격 확인",
+    "lookup": "가게 자료 확인", "classify_message": "메시지 종류 확인", "link_message": "이어진 건 확인",
+    "record_decision": "판단 기록", "send_message": "보내기 요청",
+    "read_procedure": "사장님 문장 확인", "read_approved_plan": "지난 계획서 확인",
+    "ask_owner_cases": "사례 질문", "submit_plan": "계획서 제출",
+}
+FACT_KO = {"stock": "재고", "students": "학생 명단", "timetable": "시간표"}
+# "AI 도구:" 줄에 찍히는 '이름:값' 꼴
+STEP_KO = {
+    "lookup": lambda v: f"{FACT_KO.get(v, v)} 확인",
+    "classify": lambda v: f"메시지 종류: {v}",
+    "link": lambda v: f"이어진 건: {v}",
+    "time_gap": lambda v: "시간 간격 " + {"ok": "충분", "short": "부족"}.get(v, v),
+    "decision": lambda v: f"판단: {v}",
+    "send": lambda v: {"ok": "보냄", "refused": "보내기 막힘(코드 검사)"}.get(v, v),
+}
+_TOOL_RE = re.compile(r"\b(" + "|".join(sorted(TOOL_KO, key=len, reverse=True)) + r")\b( ?(?:으로|로))?")
+
+
+def _with_ro(word: str) -> str:
+    """받침에 맞춰 '으로/로'를 붙인다 (받침 없음·ㄹ받침 → 로)."""
+    last = word[-1]
+    jong = (ord(last) - 0xAC00) % 28 if "가" <= last <= "힣" else 0
+    return word + ("로" if jong in (0, 8) else "으로")
+
+
+def korean_step(step: str) -> str:
+    name, _, value = step.partition(":")
+    if value and name in STEP_KO:
+        return STEP_KO[name](value)
+    return TOOL_KO.get(step, step)
+
+
+def korean_line(line: str) -> str:
+    """화면용: 'AI 도구: read_plan → …' → 'AI가 한 일: 계획서 확인 → …', 코드 안내 속 도구 이름도 한글로."""
+    head, sep, rest = line.partition("AI 도구: ")
+    if sep:
+        return head + "AI가 한 일: " + " → ".join(korean_step(x) for x in rest.split(" → "))
+
+    def sub(m: re.Match) -> str:
+        ko = TOOL_KO[m.group(1)]
+        return f"'{ko}'" + (_with_ro(ko)[len(ko):] if m.group(2) else "")
+
+    return _TOOL_RE.sub(sub, line)
 
 
 # ---------------------------------------------------------------- 가게 하나
@@ -398,7 +452,7 @@ class WebApp:
             received.append({
                 "id": e.id, "customer": e.customer, "received_at": e.received_at, "text": e.text,
                 "running": eid == running and eid not in done,
-                "lines": rec.get("lines", []), "sent": rec.get("sent", []), "outcome": rec.get("outcome"),
+                "lines": [korean_line(x) for x in rec.get("lines", [])], "sent": rec.get("sent", []), "outcome": rec.get("outcome"),
                 "decision": main and {k: main.get(k) for k in ("action", "reason", "clause_ids", "precedent_ids", "case_id")},
             })
         waiting = [e.id for e in events.values() if e.id not in done and e.id != running]
@@ -415,7 +469,7 @@ class WebApp:
             },
             "plan_versions": [{"version": v["version"], "status": v["status"], "promoted_from": v.get("promoted_from"),
                                "reason": v.get("reason")} for v in store.versions()],
-            "plan_log": plan_log,
+            "plan_log": [korean_line(x) for x in plan_log],
             "plan_running": running == "plan",
             "events": received,
             "waiting": waiting,

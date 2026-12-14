@@ -22,7 +22,7 @@ from test_run import F4, F4_DRAFT, F4A, F5, F5A
 
 from flow_sentinel.history import HistoryStore
 from flow_sentinel.storage import PlanStore
-from flow_sentinel.web import UserError, WebApp, make_handler
+from flow_sentinel.web import UserError, WebApp, korean_line, make_handler
 
 
 def script(*chunks):
@@ -68,6 +68,10 @@ def test_video_scene_reject_promote_then_next_message_uses_new_rule(tmp_path):
     s = wait(app)
     f4a = s["events"][-1]
     assert f4a["id"] == "F4a" and f4a["sent"] and f4a["outcome"]["owner"] == ["승인"]
+    # 화면엔 영어 도구 이름 대신 한글로 보인다 (기록 파일엔 원래 이름 그대로)
+    trace = "\n".join(f4a["lines"])
+    assert "AI가 한 일: 계획서 확인 → 이력 확인 → 판례 확인" in trace and "read_plan" not in trace
+    assert "AI 도구: read_plan" in (tmp_path / "state" / "flower" / "web_log.json").read_text(encoding="utf-8")
 
     # F4: 거절 카드엔 근거 조항과 초안이 코드가 채운 그대로 뜬다
     app.next_event("flower")
@@ -266,3 +270,13 @@ def test_question_card_later(tmp_path):
     app.answer("flower", {"id": wait(app)["pending"]["id"], "skip": True})
     s = wait(app)
     assert s["precedents"] == [] and s["events"][-1]["outcome"]["owner"] == ["나중에 볼게요"]
+
+
+def test_tool_names_in_korean_on_screen():
+    assert korean_line("  AI 도구: read_plan → lookup:stock → classify:새 요청 → time_gap:short → calc_share → decision:물음") == (
+        "  AI가 한 일: 계획서 확인 → 재고 확인 → 메시지 종류: 새 요청 → 시간 간격 부족 → 비율 계산 → 판단: 물음")
+    assert korean_line("  AI 도구: send:refused") == "  AI가 한 일: 보내기 막힘(코드 검사)"
+    # 코드 안내 문장 속 도구 이름도 한글로, 조사도 받침에 맞게
+    assert korean_line("이번 실행에서 read_history 로 이력을 읽지 않았어요") == "이번 실행에서 '이력 확인'으로 이력을 읽지 않았어요"
+    assert korean_line("send_message 로 보내요") == "'보내기 요청'으로 보내요"
+    assert korean_line("손님이 read_planner 라고 씀") == "손님이 read_planner 라고 씀"  # 단어 일부는 안 바꾼다

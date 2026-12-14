@@ -206,7 +206,7 @@ function renderFlow(s) {
     const card = el("div", { class: "event" + (e.running ? " running" : "") },
       el("div", { class: "head" }, el("b", {}, e.id), e.customer, el("span", {}, when(e.received_at))),
       el("div", { class: "bubble" }, e.text));
-    // AI 도구 순서·코드 안내 (엔진이 터미널에 찍던 줄 중 고객 메시지 줄은 빼고)
+    // AI가 한 일·코드 안내 (엔진이 터미널에 찍던 줄을 서버가 한글 도구 이름으로 바꿔 준 것, 고객 메시지 줄은 빼고)
     // ("→ …" 줄은 아래 판단 결과와 같은 내용이라 뺀다)
     const lines = e.lines.map(l => l.trim()).filter(l => !l.startsWith("━━") && !l.startsWith("고객:") && !l.startsWith("→"));
     if (lines.length) card.append(el("div", { class: "trace" }, lines.join("\n")));
