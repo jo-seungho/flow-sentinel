@@ -205,7 +205,7 @@ def test_http_only_local_and_json(tmp_path):
 def test_state_never_shows_finished_job_with_old_files(tmp_path, monkeypatch):
     """작업 상태를 파일보다 먼저 읽는다. 파일 읽기가 느린 PC(자기 PC 실제 실행)에서 '작업 끝인데 계획서는 옛 버전'이
     한 번 보이던 문제를, 파일 읽기를 일부러 늦춰서 재현한다."""
-    import flow_sentinel.web as web
+    from flow_sentinel import web
 
     real_save = web.PlanStore.save
 
