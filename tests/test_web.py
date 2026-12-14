@@ -200,3 +200,34 @@ def test_http_only_local_and_json(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_state_never_shows_finished_job_with_old_files(tmp_path, monkeypatch):
+    """작업 상태를 파일보다 먼저 읽는다. 파일 읽기가 느린 PC(자기 PC 실제 실행)에서 '작업 끝인데 계획서는 옛 버전'이
+    한 번 보이던 문제를, 파일 읽기를 일부러 늦춰서 재현한다."""
+    import flow_sentinel.web as web
+
+    real_save = web.PlanStore.save
+
+    class SlowHistory(web.HistoryStore):  # 화면 쪽 읽기만 느리게 (엔진은 자기 HistoryStore 를 그대로 쓴다)
+        def load(self):
+            r = super().load()
+            time.sleep(0.3)  # 화면이 계획서를 읽은 뒤, 그사이 작업이 끝날 틈을 넓힌다
+            return r
+
+    def slow_save(self, *a, **kw):
+        time.sleep(0.1)  # 새 계획서 저장이 화면의 계획서 읽기보다 살짝 늦게 끝나게
+        return real_save(self, *a, **kw)
+
+    monkeypatch.setattr(web, "HistoryStore", SlowHistory)
+    monkeypatch.setattr(web.PlanStore, "save", slow_save)
+    app = web_shop(tmp_path, script(F4A, F4, PROMOTE_OK))
+    app.next_event("flower")
+    app.answer("flower", {"id": wait(app)["pending"]["id"], "decision": "approve"})
+    wait(app)
+    app.next_event("flower")
+    app.answer("flower", {"id": wait(app)["pending"]["id"], "decision": "reject", "reason": "단골은 반액"})
+    app.answer("flower", {"id": wait(app)["pending"]["id"], "yes": True})
+    app.answer("flower", {"id": wait(app)["pending"]["id"], "decision": "approve"})
+    s = wait(app)
+    assert s["busy"] is None and s["plan"]["version"] == 2

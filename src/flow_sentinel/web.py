@@ -358,6 +358,11 @@ class WebApp:
         raise AssertionError("unreachable")
 
     def _state(self, shop: Shop) -> dict:
+        # 작업 상태(busy·카드)를 파일보다 먼저 읽는다. 거꾸로 읽으면 파일을 읽은 뒤 작업이 끝났을 때
+        # "작업 끝"인데 계획서는 옛 버전인 화면이 한 번 나온다(자기 PC 실제 실행에서 확인).
+        with self.lock:
+            pending = None if shop.pending is None or shop.pending.get("answered") else dict(shop.pending)
+            busy, error, running = shop.busy, shop.error, shop._where
         owner = shop.owner
         store = PlanStore(self.state_dir, owner.id)
         st = plan_status(owner, store)
@@ -367,7 +372,6 @@ class WebApp:
         events = {e.id: e for e in load_events(owner)}
         precedents = PrecedentStore(self.state_dir, owner.id).all()
         events_log, plan_log = shop.snapshot()
-        running = shop._where
 
         received = []
         for eid in done + ([running] if running in events and running not in done else []):
@@ -385,9 +389,6 @@ class WebApp:
             })
         waiting = [e.id for e in events.values() if e.id not in done and e.id != running]
 
-        with self.lock:
-            pending = None if shop.pending is None or shop.pending.get("answered") else dict(shop.pending)
-            busy, error = shop.busy, shop.error
         return {
             "shops": [{"id": s.owner.id, "name": s.owner.name} for s in self.shops.values()],
             "owner": {"id": owner.id, "name": owner.name, "profile": owner.profile},
