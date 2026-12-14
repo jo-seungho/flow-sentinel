@@ -94,6 +94,8 @@
 
 각 장치는 API 키 없이 도는 결정론 테스트로 고정한다. 거부 사유는 도구 결과로 돌아가 trace에 남는다.
 
+**알려진 한계(12/14 codex 검토로 확인, 설명서 한계에 적는다).** 숫자 대조는 "이 숫자가 코드 계산값·계획서·자료에 있나"만 보고, 문장 속 어느 자리에 쓰였는지는 못 본다. 그래서 같은 고객의 다른 주문 날짜를 이번 주문 날짜처럼 쓰거나, 고객이 알려준 환불 계좌를 가게 입금 계좌처럼 쓰는 실수는 코드가 못 막는다. 그 대신 정정 전 금액은 '바뀐 것'을 말하는 문장(→, 앞서, 바뀌… 등)에서만 허용하고, 번호는 그 고객 본인의 원문과 가게 자료만 근거로 삼는다. 돈이 걸린 발송은 계획서상 사장님 승인 카드를 거치는 것이 마지막 방어선이다.
+
 ## 8. 기술 스택
 
 Python 3.11+, `deepagents`(`create_deep_agent` + `interrupt_on` + checkpointer, 버전은 1단계에서 최신 확인), `langchain-anthropic`, LangSmith(`LANGSMITH_TRACING=true`, `LANGSMITH_PROJECT=flow-sentinel`), CLI(argparse). 모델은 환경변수로 바꿀 수 있게. 자기는 LangChain·LangSmith가 처음이라, 각 PR은 키 설정과 실행 방법을 README에 단계별로 적는다.

@@ -61,29 +61,56 @@ def _fmt(kind: str, v: object) -> str:
 # ---------- 1. 초안 숫자 대조 ----------
 
 
-def check_draft_numbers(draft: str, allowed: dict[str, set]) -> list[str]:
-    """초안 속 금액·비율·수량·날짜가 전부 allowed(코드 계산값 + 인용한 계획서 조항의 숫자)에 있어야 한다."""
-    problems = []
-    for n in numbers.extract(draft):
-        b = _bucket(n)
-        if b and b[1] not in allowed.get(b[0], set()) | ALWAYS_ALLOWED.get(b[0], set()):
-            problems.append(f"초안의 {_fmt(*b)} 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요")
+def check_draft_numbers(draft: str, allowed: dict[str, set], before: dict[str, set] | None = None) -> list[str]:
+    """초안 속 금액·비율·수량·날짜가 전부 allowed(코드 계산값 + 인용한 계획서 조항의 숫자)에 있어야 한다.
+
+    before 는 정정 전 견적처럼 '지금 받을 돈이 아닌' 코드 계산값이다. 바뀐 걸 말하는 문장
+    ("180,000원 → 120,000원", "앞서 안내드린 선금 54,000원은…") 안에서만 허용한다.
+    (codex 검토: 옛 금액을 아무 데나 허용하면 "선금 54,000원 입금해 주세요" 같은 잘못된 청구가 통과했다)
+    """
+    problems = set()
+    for sentence in _sentences(draft):
+        ok = {k: set(v) for k, v in allowed.items()}
+        if before and _CHANGE.search(sentence):
+            for k, vs in before.items():
+                ok.setdefault(k, set()).update(vs)
+        for n in numbers.extract(sentence):
+            b = _bucket(n)
+            if b and b[1] not in ok.get(b[0], set()) | ALWAYS_ALLOWED.get(b[0], set()):
+                problems.add(f"초안의 {_fmt(*b)} 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요")
     return sorted(problems)
+
+
+# 문장 나누기: 마침표·물음표·느낌표·줄바꿈. "1.5km" 같은 소수점은 자르지 않는다.
+_SPLIT = re.compile(r"(?<!\d)[.!?](?!\d)|\n")
+# '바뀐 것'을 말하는 표시. 이게 있는 문장에서만 정정 전 금액을 쓸 수 있다.
+_CHANGE = re.compile(r"→|->|원에서|바뀌|바꿔|바꾸|변경|대신|원래|앞서|기존|이전")
+
+
+def _sentences(text: str) -> list[str]:
+    return [s for s in _SPLIT.split(text) if s.strip()]
 
 
 # ---------- 1. 초안 번호 대조 (계좌·전화번호) ----------
 
-# 숫자 9자리 이상인 번호: "123-456-789012", "010-1234-5678", "01012345678".
-# 날짜 "2026-12-15" 는 8자리라 안 걸린다.
-_ID = re.compile(r"(?<![\d-])\d{2,6}(?:-\d{2,6}){1,4}(?![\d-])|(?<![\d-])\d{9,}(?![\d-])")
+# 계좌·전화번호 후보. 하이픈·점·공백 한 칸·괄호로 끊어 써도 한 번호로 본다:
+# "123-456-789012", "010-1234-5678", "01012345678", "123 456 789012", "(010) 9999-8888", "1588-9999".
+# 금액("180000000원", "180,000,000원")은 번호가 아니다.
+_ID = re.compile(
+    r"(?<!\d)(?<!\d,)\(?\d{2,7}\)?(?:[-. ]\(?\d{2,8}\)?){1,4}(?!\d|,\d|\s*(?:원|만|천))"
+    r"|(?<!\d)(?<!\d,)\d{9,}(?!\d|,\d|\s*(?:원|만|천))"
+)
+_SHORT_SERVICE = re.compile(r"^\d{4}-\d{4}$")  # 1588-9999 같은 대표번호(8자리)
 
 
 def ids_in(text: str) -> set[str]:
-    """문장 속 계좌·전화번호를 숫자만 남겨서 뽑는다(하이픈 표기가 달라도 같은 번호로 본다)."""
+    """문장 속 계좌·전화번호를 숫자만 남겨서 뽑는다(표기가 달라도 같은 번호로 본다).
+    9자리 미만은 날짜("2026-12-15")·시각과 헷갈려서 빼고, 1588-9999 같은 대표번호 모양만 넣는다."""
     out = set()
     for m in _ID.finditer(text):
-        digits = re.sub(r"\D", "", m.group())
-        if len(digits) >= 9:
+        raw = m.group().strip()
+        digits = re.sub(r"\D", "", raw)
+        if len(digits) >= 9 or _SHORT_SERVICE.match(raw):
             out.add(digits)
     return out
 

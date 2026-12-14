@@ -134,6 +134,8 @@ class JudgeSession:
     decision: dict | None = None  # record_decision 결과
     # 초안에 나와도 되는 숫자: 계산 도구가 낸 값. kind → 값 집합 (guardrails.CHECKED_KINDS)
     ledger: dict[str, set] = field(default_factory=lambda: {k: set() for k in guardrails.CHECKED_KINDS})
+    # 정정 전 견적 숫자: 코드가 계산했지만 '지금 받을 돈'은 아니다. 바뀐 걸 말하는 문장에서만 쓸 수 있다.
+    before: dict[str, set] = field(default_factory=lambda: {k: set() for k in guardrails.CHECKED_KINDS})
     # 사장님이 승인 화면에서 승인한 발송의 멱등키. runner.py 가 승인 순간에 넣는다.
     owner_approved: set[str] = field(default_factory=set)
     # 사장님이 이 메시지에서 거절·취소를 눌렀나. 눌렀으면 이번 메시지에선 더 보내지 않는다(runner.py 가 막음).
@@ -216,16 +218,19 @@ class JudgeSession:
             if c["customer"] == self.event.customer and c.get("facts", {}).get("target_at"):
                 d = _iso(c["facts"]["target_at"])
                 allowed["date"].add(f"{d.month:02d}-{d.day:02d}")
-        problems += guardrails.check_draft_numbers(text, allowed)
+        problems += guardrails.check_draft_numbers(text, allowed, self.before)
         problems += guardrails.check_draft_ids(text, self.known_ids())
         return problems
 
     def known_ids(self) -> set[str]:
-        """초안에 써도 되는 계좌·전화번호: 가게 사실 데이터, 지금 메시지, 이력에 남은 고객 메시지에 있는 번호."""
+        """초안에 써도 되는 계좌·전화번호: 가게 사실 데이터, 지금 메시지, 이 고객이 예전에 보낸 메시지 원문에 있는 번호.
+        다른 고객의 번호, AI가 쓴 요약(notes) 속 번호는 근거가 아니다(codex 검토 반영)."""
         texts = [self.event.text] + [json.dumps(self.fact_file(f), ensure_ascii=False) for f in self.fact_files()]
         for c in self.history.load()["cases"].values():
+            if c.get("customer") != self.event.customer:
+                continue
             for f in [c.get("facts", {})] + c.get("facts_history", []):
-                texts += [str(f.get("source_text") or ""), str(f.get("notes") or "")]
+                texts.append(str(f.get("source_text") or ""))
         return set().union(*(guardrails.ids_in(t) for t in texts))
 
 
@@ -407,8 +412,9 @@ def make_tools(s: JudgeSession) -> list:
             out["changes"] = calc.diff_quotes(old, q)
             # 정정 전 금액도 코드가 방금 계산한 값이라 초안에 쓸 수 있다("합계 180,000원 → 120,000원").
             # (실제 실행: 정정 초안이 옛 선금 54,000원을 '바뀌기 전'으로 적었는데 막혀서 정정 견적이 안 나갔다)
-            s.remember("won", *old.numbers().values())
-            s.remember("count", *[ln["qty"] for ln in old.lines])
+            # 단, '바뀐 걸 말하는 문장'에서만이다(guardrails.check_draft_numbers 의 before).
+            s.before["won"].update(old.numbers().values())
+            s.before["count"].update(ln["qty"] for ln in old.lines)
         s.events.append("calc_quote")
         return json.dumps(out, ensure_ascii=False)
 

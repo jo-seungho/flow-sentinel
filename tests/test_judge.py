@@ -307,3 +307,78 @@ def test_draft_may_mention_date_of_customers_existing_order(tmp_path):
     tools["record_decision"].invoke({"action": "승인 요청", "reason": "확정 문자 요청", "clause_ids": ["C2"]})
     assert s.send_problems("내일(12/15) 주문 건은 선금 확인 뒤 확정 안내드릴게요.", ["C2"], check_approval=False) == []
     assert s.send_problems("12/16 주문 건은 선금 확인 뒤 안내드릴게요.", ["C2"], check_approval=False)
+
+
+# ---------------- codex 검토 반영 (12/14) ----------------
+
+
+def test_old_amount_only_in_sentence_about_the_change(tmp_path):
+    """정정 전 금액은 '바뀐 것'을 말하는 문장에서만 쓸 수 있다. 지금 받을 돈처럼 쓰면 막는다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    quote = {**F1_QUOTE, "items": [{"name": "꽃바구니", "qty": 2}]}
+    s, _ = run(owner, state, ev["F3"], READ + [("calc_quote", quote),
+               ("record_decision", {"action": "처리", "reason": "품목 정정", "clause_ids": ["C1"]})])
+    ok = "합계는 180,000원 → 120,000원이에요. 앞서 안내드린 선금 54,000원은 안 내셔도 돼요."
+    assert s.send_problems(ok, ["C2"], check_approval=False) == []
+    wrong = "합계는 120,000원이에요. 선금 54,000원을 입금해 주세요."
+    assert any("54,000원" in p for p in s.send_problems(wrong, ["C2"], check_approval=False))
+
+
+def test_other_customers_number_and_ai_notes_are_not_allowed(tmp_path):
+    """다른 고객 이력의 번호, AI가 쓴 요약(notes) 속 번호는 초안 번호의 근거가 아니다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)  # 민지 님 010-1234-5678
+    s, tools = session_and_tools(owner, state, ev["F4a"])  # 수진 님 010-2222-3333
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools[name].invoke({})
+    tools["record_decision"].invoke({"action": "승인 요청", "reason": "선금 안내", "clause_ids": ["C2"]})
+    assert s.send_problems("받는 분 010-2222-3333 확인했어요.", ["C2"], check_approval=False) == []
+    assert s.send_problems("받는 분 010-1234-5678 확인했어요.", ["C2"], check_approval=False)
+    case = s.history.case("F4a")
+    case["facts"]["notes"] = "연락처 010-9999-8888"  # AI가 원문에 없는 번호를 요약에 넣었다고 치자
+    s.history.revise_case("F4a", case["facts"], "F4a")
+    assert s.send_problems("받는 분 010-9999-8888 확인했어요.", ["C2"], check_approval=False)
+
+
+def test_number_formats_and_amounts():
+    """띄어 쓰거나 괄호를 쳐도 같은 번호로 본다. '원'이 붙은 숫자나 날짜는 번호가 아니다."""
+    ids = guardrails.ids_in
+    assert ids("계좌 123 456 789012") == {"123456789012"}
+    assert ids("(010) 9999-8888") == {"01099998888"}
+    assert ids("123-4567890-12") == {"123456789012"}
+    assert ids("문의 1588-9999") == {"15889999"}
+    assert ids("받는 분 010-1234-5678, 리본") == {"01012345678"}
+    assert ids("합계는 180000000원입니다") == set()
+    assert ids("180,000,000원, 2026-12-15") == set()
+    assert guardrails.check_draft_ids("선금은 123 456 789013 으로", {"123456789012"})
+
+
+def test_classify_and_link_called_at_the_same_time(tmp_path):
+    """AI가 두 도구를 한 번에 부르면 실제로 동시에 돈다. 분류는 한 번만 하고 둘 다 정상 결과를 낸다."""
+    import threading
+    import time
+
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    s, tools = session_and_tools(owner, state, ev["F3"])
+    calls = []
+    real = s.classifier
+
+    def slow(e, names):
+        calls.append(e.id)
+        time.sleep(0.2)  # 분류가 도는 사이에 link 가 들어오게
+        return real(e, names)
+
+    s.classifier = slow
+    out = {}
+    threads = [threading.Thread(target=lambda n=n: out.__setitem__(n, tools[n].invoke({})))
+               for n in ("classify_message", "link_message")]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert calls == ["F3"]
+    assert json.loads(out["classify_message"])["kind"] == "정정"
+    assert json.loads(out["link_message"])["relation"] == "정정"
+    assert 2 in s.ledger["count"]  # 분류가 뽑은 수량이 장부에 들어갔다
