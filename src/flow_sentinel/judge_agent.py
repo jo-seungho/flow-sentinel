@@ -219,8 +219,10 @@ class JudgeSession:
             if c["customer"] == self.event.customer and c.get("facts", {}).get("target_at"):
                 d = _iso(c["facts"]["target_at"])
                 allowed["date"].add(f"{d.month:02d}-{d.day:02d}")
-        problems += guardrails.check_draft_numbers(text, allowed, self.before)
-        problems += guardrails.check_draft_ids(text, self.known_ids())
+        known = self.known_ids()
+        # 번호 숫자("…789012만")가 금액으로 잘못 읽히지 않게, 알려진 번호는 지우고 숫자를 대조한다
+        problems += guardrails.check_draft_numbers(guardrails.strip_known_ids(text, known), allowed, self.before)
+        problems += guardrails.check_draft_ids(text, known)
         return problems
 
     def known_ids(self) -> set[str]:
@@ -398,14 +400,22 @@ def make_tools(s: JudgeSession) -> list:
         dlv = data.get("delivery", {})
         q = calc.quote(items, data.get("items", []), distance_km=distance_km, radius_km=dlv.get("radius_km"),
                        free_over=dlv.get("free_over"), deposit_over=deposit_over, deposit_rate=rate)
-        s.remember("won", *q.numbers().values())
-        s.remember("count", *[ln["qty"] for ln in q.lines])
-        if rate is not None:
-            s.remember("ratio", rate)
+        def _norm(its):
+            return sorted((i["name"], i["qty"]) for i in its)
+
+        # 정정 중에 '정정 전 품목'으로 견적을 내면 그건 지금 받을 돈이 아니다. 장부에 안 넣고(정정 전 금액은
+        # 아래 before 짝으로만 쓴다). (codex 검토 3회: 옛 견적을 먼저 계산하면 옛 선금을 그대로 청구할 수 있었다)
+        old_quote_only = bool(s.link and s.link.get("relation") == "정정"
+                              and _norm(items) == _norm(s.link["old_facts"].get("items", [])))
+        if not old_quote_only:
+            s.remember("won", *q.numbers().values())
+            s.remember("count", *[ln["qty"] for ln in q.lines])
+            if rate is not None:
+                s.remember("ratio", rate)
         out: dict[str, Any] = {"lines": q.lines, "subtotal": q.subtotal, "delivery": q.delivery,
                                "deposit": q.deposit, "deposit_rule": q.deposit_rule, "problems": q.problems}
         # 정정이면 정정 전 견적도 같은 기준으로 다시 계산해서 바뀐 숫자를 보여준다
-        if s.link and s.link.get("relation") == "정정":
+        if s.link and s.link.get("relation") == "정정" and not old_quote_only:
             old_items = s.link["old_facts"].get("items", [])
             old = calc.quote(old_items, data.get("items", []), distance_km=s.link["old_facts"].get("distance_km"),
                              radius_km=dlv.get("radius_km"), free_over=dlv.get("free_over"),
@@ -546,8 +556,8 @@ def make_tools(s: JudgeSession) -> list:
             return _refuse(problems)
         if action in ("처리", "승인 요청"):
             # 사장님이 승인 카드에서 보는 이유의 금액도 코드 값이어야 한다
-            allowed_won = set(s.ledger["won"]) | set(s.before) | guardrails.ledger_from_text(s.clause_text(clause_ids))["won"]
-            problems = guardrails.check_reason_amounts(reason, allowed_won)
+            allowed_won = set(s.ledger["won"]) | guardrails.ledger_from_text(s.clause_text(clause_ids))["won"]
+            problems = guardrails.check_reason_amounts(reason, allowed_won, s.before)
             if problems:
                 return _refuse(problems)
         record: dict[str, Any] = {

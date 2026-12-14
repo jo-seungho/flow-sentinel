@@ -362,8 +362,14 @@ def test_number_formats_and_amounts():
     assert ids("계좌 123–456–789013") == {"123456789013"}
     assert ids("1588 9998") == {"15889998"}
     assert ids("배송 2026-12-15 15:00") == set()
-    assert ids("123-456-789012 010-1234-5678") == {"123456789012", "01012345678"}
+    assert guardrails.check_draft_ids("123-456-789012 010-1234-5678", {"123456789012", "01012345678"}) == []
     assert ids("꽃다발 18만 원") == set()
+    # codex 3회차: 날짜 모양이 낀 계좌, 섞인 구분자, 구분자 없는 대표번호, 같은 번호 다른 표기
+    known = {"123456789012", "01012345678"}
+    for bad in ("계좌 1234-56-789013으로 입금해 주세요", "계좌 123-456 789013으로", "문의 15889998"):
+        assert guardrails.check_draft_ids(bad, known), bad
+    for ok in ("계좌 1234-56-789012", "연락처 010 1234-5678", "(010)1234.5678", "배송 2026-12-15 15:00"):
+        assert guardrails.check_draft_ids(ok, known) == [], ok
 
 
 def test_classify_and_link_called_at_the_same_time(tmp_path):
@@ -409,3 +415,25 @@ def test_reason_amounts_must_come_from_code(tmp_path):
     ok = tools["record_decision"].invoke(
         {"action": "승인 요청", "reason": "180,000원이라 15만 원을 넘어 선금 54,000원 안내를 올려요.", "clause_ids": ["C2"]})
     assert not ok.startswith("거부") and s.decision["action"] == "승인 요청"
+
+
+
+def test_codex_round3_old_quote_first_and_reason_pairs(tmp_path):
+    """codex 3회차: 정정 중 옛 품목 견적을 먼저 내도 옛 선금을 청구할 수 없다. 이유 칸도 정정 전 금액은 짝으로만.
+    정상 계좌 뒤 조사 '만'은 금액으로 읽지 않는다. '0 원'도 '없음'과 같다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    handle_f1(owner, state, ev)
+    s, tools = session_and_tools(owner, state, ev["F3"])
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools[name].invoke({})
+    tools["calc_quote"].invoke(F1_QUOTE)  # 옛 품목(꽃다발 4개) 견적을 먼저
+    tools["calc_quote"].invoke({**F1_QUOTE, "items": [{"name": "꽃바구니", "qty": 2}]})
+    bad_reason = tools["record_decision"].invoke(
+        {"action": "처리", "reason": "선금 54,000원을 받아야 해요.", "clause_ids": ["C2"]})
+    assert bad_reason.startswith("거부")
+    tools["record_decision"].invoke(
+        {"action": "처리", "reason": "합계 180,000원 → 120,000원이라 선금은 54,000원 → 없음이에요.", "clause_ids": ["C2"]})
+    assert s.decision["action"] == "처리"
+    assert s.send_problems("선금 54,000원을 입금해 주세요.", ["C2"], check_approval=False)
+    assert s.send_problems("선금은 54,000원 → 0 원이에요.", ["C2"], check_approval=False) == []
+    assert s.send_problems("계좌 123-456-789012만 이용해 주세요.", ["C2"], check_approval=False) == []

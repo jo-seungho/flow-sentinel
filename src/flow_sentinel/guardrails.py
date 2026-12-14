@@ -95,7 +95,7 @@ def _has_pair(text: str, end: int, news: set) -> bool:
     if not m:
         return False
     rest = text[m.end():m.end() + 15]
-    if None in news and rest.startswith(("없", "0원")):
+    if None in news and (rest.startswith("없") or re.match(r"0\s*원", rest)):
         return True
     spans = numbers.money_spans(rest)
     return bool(spans) and spans[0][1] == 0 and spans[0][0] in news
@@ -107,47 +107,70 @@ def _paired_old_amounts(text: str, before: dict[int, set]) -> set[int]:
 
 # ---------- 1. 초안 번호 대조 (계좌·전화번호) ----------
 
-# 계좌·전화번호 후보. 하이픈(여러 모양)·점·괄호로 끊거나, 공백(한두 칸)으로 끊어 써도 한 번호로 본다:
-# "123-456-789012", "010-1234-5678", "(010) 9999-8888", "123–456–789012", "123  456  789012", "01012345678".
-# 하이픈 묶음과 공백 묶음은 섞지 않는다(나란히 쓴 번호 두 개를 하나로 붙이지 않게).
-# 금액("180000000원", "18만 원")은 번호가 아니다. 번호 뒤 조사 '만'("…789013만 이용")은 금액이 아니다.
-_ID_END = r"(?!\d|,\d|\s*(?:원|만\s*원|천\s*원))"
-_ID = re.compile(
-    r"(?<!\d)(?<!\d,)(?:\(\d{2,4}\)\s?)?\d{2,7}(?:[-‐‑–—.]\d{2,8}){1,4}" + _ID_END
-    + r"|(?<!\d)(?<!\d,)\d{2,7}(?:\s{1,2}\d{2,8}){1,4}" + _ID_END
-    + r"|(?<!\d)(?<!\d,)\d{9,}" + _ID_END
+# 번호는 '모르는 모양이면 막는다'(fail-closed)로 본다. 정규식으로 번호 모양을 하나하나 맞히는 방식은
+# codex 검토 때마다 새 표기("123-456 789013", "1234-56-789013")로 빠져나가는 구멍이 나왔다.
+# 1) 알려진 번호(가게 자료·그 고객 원문)를 어떤 표기로 썼든 먼저 지우고
+# 2) 날짜·시각을 지운 뒤
+# 3) 남은 글에서 숫자 덩어리(숫자 사이에 하이픈·점·공백·괄호가 두 글자 이하로 끼어도 한 덩어리)가
+#    8자리 이상이면 모르는 번호로 보고 막는다. 금액("180000000원")은 뒤에 '원'이 붙어 빼 준다.
+_SEP = r"[\s\-‐‑–—.()]"
+_CLUSTER = re.compile(r"\d(?:" + _SEP + r"{0,2}\d)*")
+_MONEY_AFTER = re.compile(r"\s*(?:원|만\s*원|천\s*원)")
+_DATE_TIME = re.compile(
+    r"(?<!\d)\d{4}[-./]\s?(?:0?[1-9]|1[0-2])[-./]\s?(?:0?[1-9]|[12]\d|3[01])(?!\d)"  # 2026-12-15, 2026. 12. 15
+    r"|(?<!\d)\d{1,2}:\d{2}(?!\d)"  # 15:00
 )
-_SHORT_SERVICE = re.compile(r"^\d{4}[-‐‑–— ]{1,2}\d{4}$")  # 1588-9999, 1588 9999 같은 대표번호(8자리)
-# 날짜·시각은 번호 찾기 전에 지운다("2026-12-15 15:00" 을 2026121515 로 읽지 않게)
-_DATE_TIME = re.compile(r"\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}:\d{2}")
+ID_MIN_DIGITS = 8  # 1588-9999 같은 대표번호부터 번호로 본다
 
 
-def ids_in(text: str) -> set[str]:
-    """문장 속 계좌·전화번호를 숫자만 남겨서 뽑는다(표기가 달라도 같은 번호로 본다).
-    9자리 미만은 날짜·시각과 헷갈려서 빼고, 1588-9999 같은 대표번호 모양만 넣는다."""
+def _flex(digits: str) -> re.Pattern:
+    """같은 번호를 어떤 구분자로 끊어 써도 찾는 패턴: 0-1-0 사이사이에 구분자 0~2글자."""
+    return re.compile(r"(?<!\d)" + (_SEP + "{0,2}").join(digits) + r"(?!\d)")
+
+
+def strip_known_ids(text: str, known: set[str]) -> str:
+    """알려진 번호를 글에서 지운다(표기 무관). 번호 숫자가 금액으로 잘못 읽히지 않게 숫자 대조 전에도 쓴다."""
+    for d in sorted(known, key=len, reverse=True):
+        text = _flex(d).sub(" ", text)
+    return text
+
+
+def _unknown_clusters(text: str) -> list[str]:
     text = _DATE_TIME.sub(" ", text)
-    out = set()
-    for m in _ID.finditer(text):
-        raw = m.group().strip()
-        digits = re.sub(r"\D", "", raw)
-        if len(digits) >= 9 or _SHORT_SERVICE.match(raw):
-            out.add(digits)
+    out = []
+    for m in _CLUSTER.finditer(text):
+        digits = re.sub(r"\D", "", m.group())
+        if len(digits) >= ID_MIN_DIGITS and not _MONEY_AFTER.match(text, m.end()):
+            out.append(digits)
     return out
 
 
+def ids_in(text: str) -> set[str]:
+    """글에 나온 계좌·전화번호(숫자 8자리 이상 덩어리)를 숫자만 남겨서 뽑는다. 가게 자료·고객 원문에서 '알려진 번호'를 만들 때."""
+    return set(_unknown_clusters(text))
+
+
 def check_draft_ids(draft: str, known: set[str]) -> list[str]:
-    """초안의 계좌·전화번호는 가게 자료(lookup)나 고객이 보낸 메시지에 있는 번호여야 한다.
-    번호 한 자리만 틀려도 돈이 엉뚱한 데로 가니, 금액처럼 코드가 대조한다."""
-    bad = sorted(ids_in(draft) - known)
+    """초안의 계좌·전화번호는 가게 자료(lookup)나 그 고객이 보낸 메시지에 있는 번호여야 한다.
+    번호 한 자리만 틀려도 돈이 엉뚱한 데로 가니, 금액처럼 코드가 대조한다. 모르는 모양의 숫자 덩어리도 막는다."""
+    bad = sorted(set(_unknown_clusters(strip_known_ids(draft, known))))
     return [f"초안의 번호 {b} 은(는) 가게 자료나 고객 메시지에 있는 번호가 아니에요" for b in bad]
 
 
-def check_reason_amounts(reason: str, allowed_won: set) -> list[str]:
+def check_reason_amounts(reason: str, allowed_won: set, before: dict[int, set] | None = None) -> list[str]:
     """사장님이 승인 카드에서 보고 정하는 이유(reason) 속 금액도 코드 계산값·계획서 숫자여야 한다.
+    정정 전 금액은 초안과 똑같이 "180,000원 → 120,000원" 짝으로만 쓸 수 있다.
     (codex 검토: 손님 문자 금액만 대조하고, 사장님이 보는 이유 칸 금액은 AI가 아무 숫자나 써도 통과했다)"""
-    bad = sorted(n.value for n in numbers.extract(reason) if n.kind == "won" and n.value not in allowed_won)
+    before = before or {}
+    bad = set()
+    for v, _, end in numbers.money_spans(reason):
+        if v in allowed_won:
+            continue
+        if v in before and _has_pair(reason, end, before[v]):
+            continue
+        bad.add(v)
     return [f"사장님께 보일 이유의 {_fmt('won', v)} 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요. "
-            "계산 도구로 구하거나 금액을 빼 주세요" for v in bad]
+            "계산 도구로 구하거나 금액을 빼 주세요" for v in sorted(bad)]
 
 
 # ---------- 1. 승인·계약 검사 ----------
