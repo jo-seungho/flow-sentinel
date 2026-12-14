@@ -61,51 +61,71 @@ def _fmt(kind: str, v: object) -> str:
 # ---------- 1. 초안 숫자 대조 ----------
 
 
-def check_draft_numbers(draft: str, allowed: dict[str, set], before: dict[str, set] | None = None) -> list[str]:
+def check_draft_numbers(draft: str, allowed: dict[str, set], before: dict[int, set] | None = None) -> list[str]:
     """초안 속 금액·비율·수량·날짜가 전부 allowed(코드 계산값 + 인용한 계획서 조항의 숫자)에 있어야 한다.
 
-    before 는 정정 전 견적처럼 '지금 받을 돈이 아닌' 코드 계산값이다. 바뀐 걸 말하는 문장
-    ("180,000원 → 120,000원", "앞서 안내드린 선금 54,000원은…") 안에서만 허용한다.
-    (codex 검토: 옛 금액을 아무 데나 허용하면 "선금 54,000원 입금해 주세요" 같은 잘못된 청구가 통과했다)
+    before 는 정정 전 금액 → 정정 후 금액(없어졌으면 None) 짝이다. 정정 전 금액은 "180,000원 → 120,000원",
+    "54,000원에서 없음으로"처럼 바로 뒤에 그 짝(새 금액이나 '없음')이 이어질 때만 쓸 수 있다.
+    (codex 검토 2회: 옛 금액을 아무 데나, 또 '앞서' 같은 말만 붙으면 허용했더니 "선금 54,000원 입금해 주세요" 같은
+    잘못된 청구가 통과했다)
     """
+    before = before or {}
     problems = set()
-    for sentence in _sentences(draft):
-        ok = {k: set(v) for k, v in allowed.items()}
-        if before and _CHANGE.search(sentence):
-            for k, vs in before.items():
-                ok.setdefault(k, set()).update(vs)
-        for n in numbers.extract(sentence):
-            b = _bucket(n)
-            if b and b[1] not in ok.get(b[0], set()) | ALWAYS_ALLOWED.get(b[0], set()):
-                problems.add(f"초안의 {_fmt(*b)} 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요")
+    paired_ok = _paired_old_amounts(draft, before)
+    for n in numbers.extract(draft):
+        b = _bucket(n)
+        if b is None or b[1] in allowed.get(b[0], set()) | ALWAYS_ALLOWED.get(b[0], set()):
+            continue
+        if b[0] == "won" and b[1] in before and b[1] in paired_ok:
+            continue
+        problems.add(f"초안의 {_fmt(*b)} 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요")
+    # 짝 없이 쓰인 정정 전 금액이 한 군데라도 있으면 막는다(같은 금액이 다른 데서 짝지어 쓰였어도)
+    for v, start, end in numbers.money_spans(draft):
+        if v in before and v not in allowed.get("won", set()) and not _has_pair(draft, end, before[v]):
+            problems.add(f"초안의 {_fmt('won', v)} 은(는) 정정 전 금액이라 '→ 새 금액'과 같이만 쓸 수 있어요")
     return sorted(problems)
 
 
-# 문장 나누기: 마침표·물음표·느낌표·줄바꿈. "1.5km" 같은 소수점은 자르지 않는다.
-_SPLIT = re.compile(r"(?<!\d)[.!?](?!\d)|\n")
-# '바뀐 것'을 말하는 표시. 이게 있는 문장에서만 정정 전 금액을 쓸 수 있다.
-_CHANGE = re.compile(r"→|->|원에서|바뀌|바꿔|바꾸|변경|대신|원래|앞서|기존|이전")
+# 정정 전 금액 바로 뒤에 올 수 있는 연결: "→", "->", "에서"
+_PAIR_LINK = re.compile(r"\s*(?:→|->|에서)\s*")
 
 
-def _sentences(text: str) -> list[str]:
-    return [s for s in _SPLIT.split(text) if s.strip()]
+def _has_pair(text: str, end: int, news: set) -> bool:
+    m = _PAIR_LINK.match(text, end)
+    if not m:
+        return False
+    rest = text[m.end():m.end() + 15]
+    if None in news and rest.startswith(("없", "0원")):
+        return True
+    spans = numbers.money_spans(rest)
+    return bool(spans) and spans[0][1] == 0 and spans[0][0] in news
+
+
+def _paired_old_amounts(text: str, before: dict[int, set]) -> set[int]:
+    return {v for v, _, end in numbers.money_spans(text) if v in before and _has_pair(text, end, before[v])}
 
 
 # ---------- 1. 초안 번호 대조 (계좌·전화번호) ----------
 
-# 계좌·전화번호 후보. 하이픈·점·공백 한 칸·괄호로 끊어 써도 한 번호로 본다:
-# "123-456-789012", "010-1234-5678", "01012345678", "123 456 789012", "(010) 9999-8888", "1588-9999".
-# 금액("180000000원", "180,000,000원")은 번호가 아니다.
+# 계좌·전화번호 후보. 하이픈(여러 모양)·점·괄호로 끊거나, 공백(한두 칸)으로 끊어 써도 한 번호로 본다:
+# "123-456-789012", "010-1234-5678", "(010) 9999-8888", "123–456–789012", "123  456  789012", "01012345678".
+# 하이픈 묶음과 공백 묶음은 섞지 않는다(나란히 쓴 번호 두 개를 하나로 붙이지 않게).
+# 금액("180000000원", "18만 원")은 번호가 아니다. 번호 뒤 조사 '만'("…789013만 이용")은 금액이 아니다.
+_ID_END = r"(?!\d|,\d|\s*(?:원|만\s*원|천\s*원))"
 _ID = re.compile(
-    r"(?<!\d)(?<!\d,)\(?\d{2,7}\)?(?:[-. ]\(?\d{2,8}\)?){1,4}(?!\d|,\d|\s*(?:원|만|천))"
-    r"|(?<!\d)(?<!\d,)\d{9,}(?!\d|,\d|\s*(?:원|만|천))"
+    r"(?<!\d)(?<!\d,)(?:\(\d{2,4}\)\s?)?\d{2,7}(?:[-‐‑–—.]\d{2,8}){1,4}" + _ID_END
+    + r"|(?<!\d)(?<!\d,)\d{2,7}(?:\s{1,2}\d{2,8}){1,4}" + _ID_END
+    + r"|(?<!\d)(?<!\d,)\d{9,}" + _ID_END
 )
-_SHORT_SERVICE = re.compile(r"^\d{4}-\d{4}$")  # 1588-9999 같은 대표번호(8자리)
+_SHORT_SERVICE = re.compile(r"^\d{4}[-‐‑–— ]{1,2}\d{4}$")  # 1588-9999, 1588 9999 같은 대표번호(8자리)
+# 날짜·시각은 번호 찾기 전에 지운다("2026-12-15 15:00" 을 2026121515 로 읽지 않게)
+_DATE_TIME = re.compile(r"\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}:\d{2}")
 
 
 def ids_in(text: str) -> set[str]:
     """문장 속 계좌·전화번호를 숫자만 남겨서 뽑는다(표기가 달라도 같은 번호로 본다).
-    9자리 미만은 날짜("2026-12-15")·시각과 헷갈려서 빼고, 1588-9999 같은 대표번호 모양만 넣는다."""
+    9자리 미만은 날짜·시각과 헷갈려서 빼고, 1588-9999 같은 대표번호 모양만 넣는다."""
+    text = _DATE_TIME.sub(" ", text)
     out = set()
     for m in _ID.finditer(text):
         raw = m.group().strip()
@@ -120,6 +140,14 @@ def check_draft_ids(draft: str, known: set[str]) -> list[str]:
     번호 한 자리만 틀려도 돈이 엉뚱한 데로 가니, 금액처럼 코드가 대조한다."""
     bad = sorted(ids_in(draft) - known)
     return [f"초안의 번호 {b} 은(는) 가게 자료나 고객 메시지에 있는 번호가 아니에요" for b in bad]
+
+
+def check_reason_amounts(reason: str, allowed_won: set) -> list[str]:
+    """사장님이 승인 카드에서 보고 정하는 이유(reason) 속 금액도 코드 계산값·계획서 숫자여야 한다.
+    (codex 검토: 손님 문자 금액만 대조하고, 사장님이 보는 이유 칸 금액은 AI가 아무 숫자나 써도 통과했다)"""
+    bad = sorted(n.value for n in numbers.extract(reason) if n.kind == "won" and n.value not in allowed_won)
+    return [f"사장님께 보일 이유의 {_fmt('won', v)} 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요. "
+            "계산 도구로 구하거나 금액을 빼 주세요" for v in bad]
 
 
 # ---------- 1. 승인·계약 검사 ----------

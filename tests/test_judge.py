@@ -232,8 +232,9 @@ def test_guard_messages_shown_to_owner_are_polite():
         + guardrails.check_precedents_read(1, False)
         + guardrails.check_case_open("취소", "A2")
         + guardrails.check_draft_ids("123-456-789012", set())
+        + guardrails.check_reason_amounts("5만 원이에요", set())
     )
-    assert len(msgs) == 13
+    assert len(msgs) == 14
     for m in msgs:
         assert not m.rstrip(")").endswith("다"), m
 
@@ -263,7 +264,7 @@ def test_f3_correction_draft_may_say_old_amount_as_before(tmp_path):
     s, _ = run(owner, state, ev["F3"], READ + [("calc_quote", quote),
                ("record_decision", {"action": "처리", "reason": "품목 정정", "clause_ids": ["C1"]})])
     draft = ("꽃바구니 2개로 바꿔 드렸어요. 합계는 180,000원에서 120,000원으로 바뀌고, "
-             "15만 원 이하라 앞서 안내드린 선금 54,000원은 안 내셔도 돼요.")
+             "15만 원 이하라 선금은 54,000원 → 없음이에요.")
     assert s.send_problems(draft, ["C2"], check_approval=False) == []
     wrong = draft.replace("54,000원", "50,000원")
     assert any("50,000원" in p for p in s.send_problems(wrong, ["C2"], check_approval=False))
@@ -319,10 +320,13 @@ def test_old_amount_only_in_sentence_about_the_change(tmp_path):
     quote = {**F1_QUOTE, "items": [{"name": "꽃바구니", "qty": 2}]}
     s, _ = run(owner, state, ev["F3"], READ + [("calc_quote", quote),
                ("record_decision", {"action": "처리", "reason": "품목 정정", "clause_ids": ["C1"]})])
-    ok = "합계는 180,000원 → 120,000원이에요. 앞서 안내드린 선금 54,000원은 안 내셔도 돼요."
+    ok = "합계는 180,000원 → 120,000원이에요. 선금은 54,000원에서 없음으로 바뀌었어요."
     assert s.send_problems(ok, ["C2"], check_approval=False) == []
-    wrong = "합계는 120,000원이에요. 선금 54,000원을 입금해 주세요."
-    assert any("54,000원" in p for p in s.send_problems(wrong, ["C2"], check_approval=False))
+    for wrong in ("합계는 120,000원이에요. 선금 54,000원을 입금해 주세요.",
+                  "앞서 안내드린 선금 54,000원을 입금해 주세요.",  # codex 2회차: '앞서'만 붙여도 통과하던 것
+                  "기존 주문번호 123. 선금 54,000원을 입금해 주세요.",
+                  "합계는 180,000원 → 150,000원이에요."):  # 짝이 계산값과 다르면 안 됨
+        assert s.send_problems(wrong, ["C2"], check_approval=False), wrong
 
 
 def test_other_customers_number_and_ai_notes_are_not_allowed(tmp_path):
@@ -352,6 +356,14 @@ def test_number_formats_and_amounts():
     assert ids("합계는 180000000원입니다") == set()
     assert ids("180,000,000원, 2026-12-15") == set()
     assert guardrails.check_draft_ids("선금은 123 456 789013 으로", {"123456789012"})
+    # codex 2회차: 조사 '만', 두 칸 공백, 다른 모양 대시, 날짜·시각 옆 번호, 나란히 쓴 번호 두 개
+    assert ids("계좌 123-456-789013만 이용해 주세요") == {"123456789013"}
+    assert ids("계좌 123  456  789013") == {"123456789013"}
+    assert ids("계좌 123–456–789013") == {"123456789013"}
+    assert ids("1588 9998") == {"15889998"}
+    assert ids("배송 2026-12-15 15:00") == set()
+    assert ids("123-456-789012 010-1234-5678") == {"123456789012", "01012345678"}
+    assert ids("꽃다발 18만 원") == set()
 
 
 def test_classify_and_link_called_at_the_same_time(tmp_path):
@@ -382,3 +394,18 @@ def test_classify_and_link_called_at_the_same_time(tmp_path):
     assert json.loads(out["classify_message"])["kind"] == "정정"
     assert json.loads(out["link_message"])["relation"] == "정정"
     assert 2 in s.ledger["count"]  # 분류가 뽑은 수량이 장부에 들어갔다
+
+
+
+def test_reason_amounts_must_come_from_code(tmp_path):
+    """사장님이 승인 카드에서 보는 이유의 금액도 계산값이어야 한다(codex 2회차). 계산한 금액이면 통과."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s, tools = session_and_tools(owner, state, ev["F1"])
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools[name].invoke({})
+    bad = tools["record_decision"].invoke({"action": "승인 요청", "reason": "선금은 50,000원이라 올려요.", "clause_ids": ["C2"]})
+    assert bad.startswith("거부") and "50,000원" in bad and s.decision is None
+    tools["calc_quote"].invoke(F1_QUOTE)
+    ok = tools["record_decision"].invoke(
+        {"action": "승인 요청", "reason": "180,000원이라 15만 원을 넘어 선금 54,000원 안내를 올려요.", "clause_ids": ["C2"]})
+    assert not ok.startswith("거부") and s.decision["action"] == "승인 요청"

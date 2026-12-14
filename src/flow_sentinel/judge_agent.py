@@ -50,7 +50,7 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시
    '선금의 반액 환불'처럼 계산한 금액의 일부는 calc_share 로 구한다. 앞선 건의 금액이면 link_message 가 준
    old_facts 품목으로 calc_quote 를 다시 불러 그 금액부터 코드로 낸다.
    정정이면 calc_quote 가 정정 전 견적과 바뀐 점(changes)을 같이 준다. 초안은 새 금액을 중심으로 쓰고,
-   옛 금액은 "합계 180,000원 → 120,000원"처럼 '바뀌기 전'으로만 쓴다.
+   옛 금액은 changes 처럼 "합계 180,000원 → 120,000원", "선금 54,000원 → 없음"으로 새 금액과 바로 이어서만 쓴다.
    계획서가 '사장님께 먼저 물어보고' 하라고 정한 돈 문제(환불액 등)도 계산 도구로 금액을 먼저 낸다.
    그 금액을 reason 에 밝혀 승인 요청으로 올린다. 승인 화면이 곧 사장님께 여쭙는 자리라, 사장님이 금액을 보고 정한다.
    금액을 모르는 채로 "확인 후 안내"라고만 올리지 않는다. 계산 도구가 '계획서에 없다'고 하면 그때는 물음이다.
@@ -134,8 +134,9 @@ class JudgeSession:
     decision: dict | None = None  # record_decision 결과
     # 초안에 나와도 되는 숫자: 계산 도구가 낸 값. kind → 값 집합 (guardrails.CHECKED_KINDS)
     ledger: dict[str, set] = field(default_factory=lambda: {k: set() for k in guardrails.CHECKED_KINDS})
-    # 정정 전 견적 숫자: 코드가 계산했지만 '지금 받을 돈'은 아니다. 바뀐 걸 말하는 문장에서만 쓸 수 있다.
-    before: dict[str, set] = field(default_factory=lambda: {k: set() for k in guardrails.CHECKED_KINDS})
+    # 정정 전 금액 → 정정 후 금액(없어졌으면 None). 코드가 계산했지만 '지금 받을 돈'은 아니라서
+    # "180,000원 → 120,000원"처럼 새 금액과 짝지어서만 초안에 쓸 수 있다.
+    before: dict[int, set] = field(default_factory=dict)
     # 사장님이 승인 화면에서 승인한 발송의 멱등키. runner.py 가 승인 순간에 넣는다.
     owner_approved: set[str] = field(default_factory=set)
     # 사장님이 이 메시지에서 거절·취소를 눌렀나. 눌렀으면 이번 메시지에선 더 보내지 않는다(runner.py 가 막음).
@@ -393,7 +394,7 @@ def make_tools(s: JudgeSession) -> list:
         try:
             data = s.fact_file(table)
         except FileNotFoundError:
-            return _refuse([f"'{table}' 데이터 없음"])
+            return _refuse([f"'{table}' 데이터 없음. 있는 것: {', '.join(s.fact_files())}"])
         dlv = data.get("delivery", {})
         q = calc.quote(items, data.get("items", []), distance_km=distance_km, radius_km=dlv.get("radius_km"),
                        free_over=dlv.get("free_over"), deposit_over=deposit_over, deposit_rate=rate)
@@ -412,9 +413,10 @@ def make_tools(s: JudgeSession) -> list:
             out["changes"] = calc.diff_quotes(old, q)
             # 정정 전 금액도 코드가 방금 계산한 값이라 초안에 쓸 수 있다("합계 180,000원 → 120,000원").
             # (실제 실행: 정정 초안이 옛 선금 54,000원을 '바뀌기 전'으로 적었는데 막혀서 정정 견적이 안 나갔다)
-            # 단, '바뀐 걸 말하는 문장'에서만이다(guardrails.check_draft_numbers 의 before).
-            s.before["won"].update(old.numbers().values())
-            s.before["count"].update(ln["qty"] for ln in old.lines)
+            # 단, "180,000원 → 120,000원"처럼 새 금액과 짝지어서만이다(guardrails.check_draft_numbers 의 before).
+            s.before.setdefault(old.subtotal, set()).add(q.subtotal)
+            if old.deposit:
+                s.before.setdefault(old.deposit, set()).add(q.deposit or None)
         s.events.append("calc_quote")
         return json.dumps(out, ensure_ascii=False)
 
@@ -436,7 +438,7 @@ def make_tools(s: JudgeSession) -> list:
             rows = [r for v in data.values() if isinstance(v, list) for r in v
                     if isinstance(r, dict) and r.get("name") == person]
         except FileNotFoundError:
-            return _refuse([f"'{table}' 데이터 없음"])
+            return _refuse([f"'{table}' 데이터 없음. 있는 것: {', '.join(s.fact_files())}"])
         if not rows:
             return _refuse([f"'{person}' 기록 없음"])
         r = rows[0]
@@ -542,6 +544,12 @@ def make_tools(s: JudgeSession) -> list:
         problems = guardrails.check_precedent_ids(s.precedents.all(), precedent_ids or [], target_case)
         if problems:
             return _refuse(problems)
+        if action in ("처리", "승인 요청"):
+            # 사장님이 승인 카드에서 보는 이유의 금액도 코드 값이어야 한다
+            allowed_won = set(s.ledger["won"]) | set(s.before) | guardrails.ledger_from_text(s.clause_text(clause_ids))["won"]
+            problems = guardrails.check_reason_amounts(reason, allowed_won)
+            if problems:
+                return _refuse(problems)
         record: dict[str, Any] = {
             "event_id": s.event.id, "customer": s.event.customer, "action": action, "reason": reason,
             "clause_ids": clause_ids, "precedent_ids": precedent_ids or [], "case_id": None,
