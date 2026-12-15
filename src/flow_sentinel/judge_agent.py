@@ -178,10 +178,11 @@ class JudgeSession:
         self.ledger[kind].update(values)
 
     def fact_file(self, name: str) -> dict:
-        path = self.owner.dir / f"{name}.json"
-        if path.name in NOT_FACT_FILES or not path.exists():
+        # fact_files() 목록에 글자 그대로 있는 이름만 연다. 대소문자('Hidden_Gaps')·폴더('events/01_F1')·
+        # 상위 폴더('../academy/...')로 이름을 바꿔 막힌 파일을 여는 것을 막는다.
+        if name not in self.fact_files():
             raise FileNotFoundError(name)
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads((self.owner.dir / f"{name}.json").read_text(encoding="utf-8"))
 
     def fact_files(self) -> list[str]:
         return sorted(p.stem for p in self.owner.dir.glob("*.json") if p.name not in NOT_FACT_FILES)

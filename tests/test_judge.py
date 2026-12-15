@@ -206,6 +206,22 @@ def test_hidden_gaps_never_shown_to_agent(tmp_path):
     assert "hidden_gaps" not in tools["lookup"].invoke({"name": "nope"})
 
 
+def test_fact_file_opens_only_listed_names(tmp_path):
+    """대소문자·점·폴더·상위 폴더로 이름을 바꿔도 막힌 파일은 안 열린다. 목록에 있는 이름만 연다."""
+    setup_shop(tmp_path, "academy")  # '../academy/...' 로 옆 가게 파일을 여는지 보려고 같이 둔다
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s, tools = session_and_tools(owner, state, ev["F1"])
+    blocked = ["Hidden_Gaps", "Answers.run", "events/01_F1", "../academy/Hidden_Gaps", "hidden_gaps", "owner"]
+    for name in blocked:
+        assert tools["lookup"].invoke({"name": name}).startswith(f"'{name}' 없음"), name
+        quote = tools["calc_quote"].invoke({**F1_QUOTE, "table": name, "deposit_over": None, "deposit_percent": None})
+        assert quote.startswith("거부") and "데이터 없음" in quote, name
+        refund = tools["calc_refund"].invoke({"table": name, "person": "김하늘", "brackets": [], "clause_ids": []})
+        assert refund.startswith("거부") and "데이터 없음" in refund, name
+    assert s.fact_files() == ["stock"]
+    assert json.loads(tools["lookup"].invoke({"name": "stock"}))["items"]  # 원래 열리던 단가표는 그대로
+
+
 def test_f3_correction_draft_may_repeat_the_case_date(tmp_path):
     """실제 실행: 정정 메시지엔 날짜가 없어서 초안의 '내일(12/15) 그대로' 가 막혔던 것."""
     owner, state, ev = setup_shop(tmp_path, "flower")
