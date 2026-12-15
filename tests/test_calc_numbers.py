@@ -196,3 +196,15 @@ def test_half_is_ratio_only_in_money_sentences():
         assert F(1, 2) in ratios(text), text
     # 돈 문장 옆에 있어도 다른 문장의 '반'은 비율이 아니다
     assert ratios("반 배정은 레벨 테스트로 해요. 수업료는 30만 원이에요") == set()
+
+
+def test_count_units_beyond_items():
+    """수량 단위가 개·다발·송이뿐이라 '성인 2명 아이 1명', '강아지 3마리'는 아무것도 안 뽑혔다."""
+    assert of_kind("성인 2명 아이 1명이요", "count") == {2, 1}
+    assert of_kind("강아지 3마리 미용 예약이요", "count") == {3}
+    assert of_kind("와인 2병, 3박스, 4상자, 5장, 6잔, 7건, 8회, 9판, 10벌, 11켤레, 12인분", "count") == set(range(2, 13))
+    assert of_kind("꽃다발 4개, 장미 10송이", "count") == {4, 10}
+    # '분'은 시간과 겹쳐서 수량으로 안 본다. 금액·시각도 수량이 아니다
+    assert of_kind("30분 뒤에 도착해요", "count") == set()
+    assert of_kind("3시 30분에 2명 갈게요", "count") == {2}
+    assert of_kind("15만 3명", "won") == {150000}
