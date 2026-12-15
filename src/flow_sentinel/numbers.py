@@ -104,6 +104,8 @@ def _clock_value(mer: str | None, h: int, m: int) -> str | None:
     """시각 하나를 "HH:MM" 로. 오전·오후가 없고 1~11시면 "HH:MM|HH:MM"(둘 중 하나)."""
     if not (0 <= h <= 24 and 0 <= m < 60):
         return None
+    if mer == "밤" and h == 12:  # 밤 12시는 자정이다. 낮·오후 12시는 정오
+        return f"00:{m:02d}"
     if mer in _MERIDIEM_PM and h < 12:
         return f"{h + 12:02d}:{m:02d}"
     if mer in _MERIDIEM_AM:

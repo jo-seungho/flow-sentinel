@@ -236,3 +236,11 @@ def test_count_with_thousands_comma():
     assert of_kind("회원 1,200명이 다녀요", "count") == {1200}
     assert of_kind("재고 1,200개 있어요", "count") == {1200}
     assert of_kind("재고 1,200개 있어요", "won") == set()
+
+
+def test_midnight_twelve():
+    """'밤 12시'가 낮 12시로 읽혔다. 밤·새벽 12시는 00:00, 낮·오후 12시는 12:00."""
+    assert _dt("밤 12시까지 영업해요")[1] == {"00:00"}
+    assert _dt("새벽 12시에 문 닫아요")[1] == {"00:00"}
+    assert _dt("낮 12시에 오세요")[1] == {"12:00"}
+    assert _dt("오후 12시에 오세요")[1] == {"12:00"}
