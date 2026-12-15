@@ -64,6 +64,17 @@ def test_slash_dates_are_dates_not_ratios():
     assert {n.value for n in fr if n.kind == "fraction"} == {F(1, 3), F(2, 3), F(3, 8)}
 
 
+def test_half_means_ratio_only_for_money():
+    """시각·기간·학급의 '반'은 비율이 아니다. 30명 시험 3차 G03-M4: '6시 반 시작은 어려워요' 초안이 1/2로 읽혀 막혔다."""
+    not_ratio = ["오후 6시 반 시작은 어려워요", "1시간 반 정도 걸려요", "한 시간 반 뒤에 오세요", "두 달 반 남았어요",
+                 "3반 수업은 화요일이에요", "2학년 3반", "A반은 화목 수업이에요", "반 친구들과 같이 와요"]
+    for text in not_ratio:
+        assert not [n for n in extract(text) if n.kind == "fraction"], text
+    ratio = ["선금 반액 환불해 드려요", "절반만 환불돼요", "선금의 반을 돌려드려요", "반만 환불 가능해요"]
+    for text in ratio:
+        assert F(1, 2) in ratios(text), text
+
+
 def test_sparse_requests_from_same_person_are_not_duplicates():
     h = {"cases": {"A2": {"customer": "김하늘 어머님", "facts_history": [
         {"kind": "새 요청", "items": [], "target_at": None, "person": "김하늘", "distance_km": None}]}}}
