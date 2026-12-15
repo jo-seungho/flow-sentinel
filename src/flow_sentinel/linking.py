@@ -41,16 +41,18 @@ def same_text_key(text: str) -> str:
     return re.sub(r"[^0-9A-Za-z가-힣]", "", text or "").lower()
 
 
-def find_duplicate(history: dict, customer: str, facts: dict) -> str | None:
+def find_duplicate(history: dict, customer: str, facts: dict, skip: str | None = None) -> str | None:
     """같은 고객이 같은 내용으로 다시 보낸 '새 요청'이면 그 건 번호. 종료된 건도 포함(종료 후 재전송은 침묵).
 
     1) 글자가 그대로 같은 메시지면 분류 결과와 상관없이 중복이다.
        (실제 평가 T18: 취소된 보강 요청을 똑같이 다시 보냈는데, 날짜가 비어 분류돼 새 건으로 열렸다)
-    2) 아니면 분류된 사실(품목·수량·날짜·대상·거리)로 비교한다."""
+    2) 아니면 분류된 사실(품목·수량·날짜·대상·거리)로 비교한다.
+    skip 은 빼고 보는 건 번호다. 끊긴 뒤 같은 이벤트를 다시 돌리면 1차 시도가 연 건(건 번호 = 이벤트 번호)이
+    자기 자신의 중복이 되지 않게 지금 이벤트 번호를 넘긴다."""
     src = same_text_key(facts.get("source_text", ""))
     if src:
         for cid, c in history["cases"].items():
-            if c["customer"] == customer and any(same_text_key(f.get("source_text", "")) == src for f in c["facts_history"]):
+            if cid != skip and c["customer"] == customer and any(same_text_key(f.get("source_text", "")) == src for f in c["facts_history"]):
                 return cid
     if facts.get("kind") != "새 요청":
         return None
@@ -60,7 +62,7 @@ def find_duplicate(history: dict, customer: str, facts: dict) -> str | None:
         return None
     key = fact_key(facts)
     for cid, c in history["cases"].items():
-        if c["customer"] != customer:
+        if cid == skip or c["customer"] != customer:
             continue
         if any(fact_key(f) == key for f in c["facts_history"]):
             return cid

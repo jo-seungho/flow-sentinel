@@ -178,10 +178,11 @@ class JudgeSession:
         self.ledger[kind].update(values)
 
     def fact_file(self, name: str) -> dict:
-        path = self.owner.dir / f"{name}.json"
-        if path.name in NOT_FACT_FILES or not path.exists():
+        # fact_files() 목록에 글자 그대로 있는 이름만 연다. 대소문자('Hidden_Gaps')·폴더('events/01_F1')·
+        # 상위 폴더('../academy/...')로 이름을 바꿔 막힌 파일을 여는 것을 막는다.
+        if name not in self.fact_files():
             raise FileNotFoundError(name)
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads((self.owner.dir / f"{name}.json").read_text(encoding="utf-8"))
 
     def fact_files(self) -> list[str]:
         return sorted(p.stem for p in self.owner.dir.glob("*.json") if p.name not in NOT_FACT_FILES)
@@ -386,7 +387,8 @@ def make_tools(s: JudgeSession) -> list:
     def _compute_link() -> None:
         h = s.history.load()
         cust = s.event.customer
-        dup = linking.find_duplicate(h, cust, s.facts)
+        # 이번 이벤트가 (끊기기 전 1차 시도에서) 연 건은 빼고 본다. 아래 진행 예정과 같은 뜻.
+        dup = linking.find_duplicate(h, cust, s.facts, skip=s.event.id)
         # 사장님 답을 아직 기다리는 물음(진행 예정)과 글자 그대로 같은 문자인가. 이번 메시지가 만든 것은 빼고 본다.
         # 사장님이 이미 답한 물음은 빼고(답이 판례로 남았으니 다시 판단한다), 분류 사실이 아니라 글자로만 맞춘다
         # (codex 검토 12/14: '목요일 1시 미용'과 '목요일 1시 픽업'이 같은 요청으로 묶일 수 있었다).
@@ -438,6 +440,17 @@ def make_tools(s: JudgeSession) -> list:
         선금 조항이 없으면 deposit_over, deposit_percent 를 null 로."""
         if (deposit_over is None) != (deposit_percent is None):
             return _refuse(["deposit_over 와 deposit_percent 는 둘 다 주거나 둘 다 null"])
+        # 품목 모양이 틀리면(qty 없음, 수량이 글자 등) 계산이 죽지 않게 여기서 돌려보낸다
+        def _qty(v: Any) -> int:
+            # 2.5 → 2, True → 1 처럼 말없이 바꾸지 않는다. "4", 4.0 은 dev 에서도 되던 값이라 받는다.
+            if isinstance(v, bool) or (isinstance(v, float) and not v.is_integer()):
+                raise ValueError(v)
+            return int(v)
+
+        try:
+            items = [{"name": str(i["name"]), "qty": _qty(i["qty"])} for i in items]
+        except (KeyError, TypeError, ValueError):
+            return _refuse(['items 는 [{"name": 품목 이름, "qty": 수량}] 모양으로, qty 는 정수로 줘라 (2.5 같은 수는 안 된다)'])
         rate = Fraction(str(deposit_percent)) / 100 if deposit_percent is not None else None
         if deposit_over is not None:
             problems = need_clause_numbers(clause_ids, "won", [deposit_over]) + need_clause_numbers(clause_ids, "ratio", [rate])
@@ -550,7 +563,10 @@ def make_tools(s: JudgeSession) -> list:
     @tool
     def next_time(after: str, weekday: str, hhmm: str) -> str:
         """after(ISO 시각) 이후 처음 오는 '그 요일(월~일) 그 시각(HH:MM)'. 시간표의 다음 수업 시각을 구할 때."""
-        t = calc.next_weekday_time(_iso(after), weekday, hhmm)
+        try:
+            t = calc.next_weekday_time(_iso(after), weekday, hhmm)
+        except ValueError:
+            return _refuse(["after 는 ISO 시각, weekday 는 '월'~'일' 한 글자, hhmm 은 'HH:MM'"])
         s.remember("date", f"{t.month:02d}-{t.day:02d}")
         return t.isoformat()
 
@@ -569,8 +585,8 @@ def make_tools(s: JudgeSession) -> list:
             return _refuse(problems)
         try:
             t = calc.shift_date(_iso(base), days, hhmm)
-        except ValueError:
-            return _refuse(["base 는 ISO 날짜·시각, hhmm 은 'HH:MM'"])
+        except (ValueError, OverflowError):  # OverflowError: days 가 너무 커서 날짜를 넘을 때
+            return _refuse(["base 는 ISO 날짜·시각, hhmm 은 'HH:MM', days 는 앞뒤 며칠"])
         s.remember("date", f"{t.month:02d}-{t.day:02d}")
         s.events.append("shift_date")
         return t.isoformat()
@@ -582,7 +598,10 @@ def make_tools(s: JudgeSession) -> list:
         problems = need_clause_numbers(clause_ids, "hours", [int(min_hours)])
         if problems:
             return _refuse(problems)
-        g = calc.time_gap(_iso(start or s.event.received_at), _iso(end), min_hours)
+        try:
+            g = calc.time_gap(_iso(start or s.event.received_at), _iso(end), min_hours)
+        except (TypeError, ValueError):  # TypeError: 시간대가 있는 시각과 없는 시각을 빼려 할 때
+            return _refuse(["start·end 는 시간대까지 붙인 ISO 시각으로 줘라 (예: 2026-12-15T15:00:00+09:00)"])
         s.events.append(f"time_gap:{'ok' if g.meets else 'short'}")
         return json.dumps({"hours": round(g.hours, 2), "meets": g.meets, "rule": g.rule}, ensure_ascii=False)
 

@@ -64,6 +64,20 @@ def test_slash_dates_are_dates_not_ratios():
     assert {n.value for n in fr if n.kind == "fraction"} == {F(1, 3), F(2, 3), F(3, 8)}
 
 
+def test_half_means_ratio_only_for_money():
+    """시각·기간·학급의 '반'은 비율이 아니다. 30명 시험 3차 G03-M4: '6시 반 시작은 어려워요' 초안이 1/2로 읽혀 막혔다."""
+    not_ratio = ["오후 6시 반 시작은 어려워요", "1시간 반 정도 걸려요", "한 시간 반 뒤에 오세요", "두 달 반 남았어요",
+                 "3반 수업은 화요일이에요", "2학년 3반", "A반은 화목 수업이에요", "반 친구들과 같이 와요",
+                 "오전 10시 반 수업이에요"]
+    for text in not_ratio:
+        assert not [n for n in extract(text) if n.kind == "fraction"], text
+    ratio = ["선금 반액 환불해 드려요", "절반만 환불돼요", "선금의 반을 돌려드려요", "반만 환불 가능해요",
+             # '~할 때'의 '시'는 시각이 아니다. 앞에 수가 있는 시각·기간만 뺀다
+             "당일 취소 시 반만 환불돼요", "취소 시 반을 돌려드려요", "환불 시 반만 가능해요", "1년 반이 지나면 반만 환불돼요"]
+    for text in ratio:
+        assert F(1, 2) in ratios(text), text
+
+
 def test_sparse_requests_from_same_person_are_not_duplicates():
     h = {"cases": {"A2": {"customer": "김하늘 어머님", "facts_history": [
         {"kind": "새 요청", "items": [], "target_at": None, "person": "김하늘", "distance_km": None}]}}}
@@ -91,6 +105,20 @@ def test_identical_resend_is_duplicate_even_without_date():
     assert find_duplicate(h, "다른 어머님", new) is None
     other = {**old, "source_text": "하늘이 환불 문의드려요"}  # 이름만 같은 다른 일은 여전히 중복 아님 (A4)
     assert find_duplicate(h, "김하늘 어머님", other) is None
+
+
+def test_duplicate_skips_only_the_case_this_event_opened():
+    """끊긴 뒤 같은 이벤트를 다시 돌릴 때: 그 이벤트가 연 건은 빼고, 다른 건은 전처럼 중복으로 본다."""
+    from flow_sentinel.linking import find_duplicate
+
+    f = {"kind": "새 요청", "items": [{"name": "꽃다발", "qty": 4}], "target_at": "2026-12-15T15:00",
+         "source_text": "꽃다발 4개 내일 오후 3시"}
+    h = {"cases": {"F1": {"customer": "민지", "status": "열림", "facts_history": [f]}}}
+    assert find_duplicate(h, "민지", f, skip="F1") is None  # 글자도 사실도 같지만 자기 건
+    assert find_duplicate(h, "민지", {**f, "source_text": "다른 말"}, skip="F1") is None
+    assert find_duplicate(h, "민지", f, skip="F2") == "F1"  # 다른 이벤트면 중복
+    h["cases"]["F1"]["status"] = "종료"
+    assert find_duplicate(h, "민지", f, skip="F2") == "F1"  # 끝난 건도 그대로
 
 
 def test_shift_date_for_deadlines():

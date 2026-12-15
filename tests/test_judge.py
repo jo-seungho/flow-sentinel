@@ -206,6 +206,57 @@ def test_hidden_gaps_never_shown_to_agent(tmp_path):
     assert "hidden_gaps" not in tools["lookup"].invoke({"name": "nope"})
 
 
+def test_fact_file_opens_only_listed_names(tmp_path):
+    """대소문자·점·폴더·상위 폴더로 이름을 바꿔도 막힌 파일은 안 열린다. 목록에 있는 이름만 연다."""
+    setup_shop(tmp_path, "academy")  # '../academy/...' 로 옆 가게 파일을 여는지 보려고 같이 둔다
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s, tools = session_and_tools(owner, state, ev["F1"])
+    blocked = ["Hidden_Gaps", "Answers.run", "events/01_F1", "../academy/Hidden_Gaps", "hidden_gaps", "owner"]
+    for name in blocked:
+        assert tools["lookup"].invoke({"name": name}).startswith(f"'{name}' 없음"), name
+        quote = tools["calc_quote"].invoke({**F1_QUOTE, "table": name, "deposit_over": None, "deposit_percent": None})
+        assert quote.startswith("거부") and "데이터 없음" in quote, name
+        refund = tools["calc_refund"].invoke({"table": name, "person": "김하늘", "brackets": [], "clause_ids": []})
+        assert refund.startswith("거부") and "데이터 없음" in refund, name
+    assert s.fact_files() == ["stock"]
+    assert json.loads(tools["lookup"].invoke({"name": "stock"}))["items"]  # 원래 열리던 단가표는 그대로
+
+
+def test_calc_tools_refuse_wrong_shaped_values(tmp_path):
+    """AI가 모양이 틀린 값을 줘도 처리가 죽지 않고 '거부:' 문장으로 무엇을 고칠지 알려준다."""
+    owner, state, ev = setup_shop(tmp_path, "academy")
+    _, tools = session_and_tools(owner, state, ev["A3"])
+    gap = {"end": "2026-12-21T17:00:00+09:00", "min_hours": 24, "clause_ids": ["C2"]}
+    assert tools["check_time_gap"].invoke({**gap, "end": "2026-12-15T15:00"}).startswith("거부:")  # 시간대 없음
+    assert tools["check_time_gap"].invoke({**gap, "end": "다음 주"}).startswith("거부:")
+    assert json.loads(tools["check_time_gap"].invoke(gap))["hours"] == 2  # 올바른 값은 전과 같다
+    nt = {"after": "2026-12-21T15:00:00+09:00", "weekday": "월", "hhmm": "17:00"}
+    for bad in ({"weekday": "월요일"}, {"hhmm": "17시"}, {"hhmm": "25:00"}, {"after": "내일"}):
+        assert tools["next_time"].invoke({**nt, **bad}).startswith("거부:"), bad
+    assert tools["next_time"].invoke(nt) == "2026-12-21T17:00:00+09:00"
+    shift = {"base": "2026-12-21T17:00:00+09:00", "clause_ids": ["C2"]}
+    assert tools["shift_date"].invoke({**shift, "days": 10**9}).startswith("거부:")
+    assert tools["shift_date"].invoke({**shift, "days": -1}) == "2026-12-20T17:00:00+09:00"
+
+    owner, state, ev = setup_shop(tmp_path / "f", "flower")
+    _, tools = session_and_tools(owner, state, ev["F1"])
+    for items in ([{"name": "꽃다발"}], [{"qty": 4}], [{"name": "꽃다발", "qty": "네 개"}]):
+        assert tools["calc_quote"].invoke({**F1_QUOTE, "items": items}).startswith("거부:"), items
+    assert json.loads(tools["calc_quote"].invoke(F1_QUOTE))["subtotal"] == 180000
+
+
+def test_calc_quote_refuses_non_integer_qty_instead_of_rounding(tmp_path):
+    """수량 2.5 를 2 로, True 를 1 로 말없이 바꿔 견적을 내지 않는다. dev 에서 되던 '4', 4.0 은 그대로 된다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    _, tools = session_and_tools(owner, state, ev["F1"])
+    for qty in (2.5, True, "2.5"):
+        out = tools["calc_quote"].invoke({**F1_QUOTE, "items": [{"name": "꽃다발", "qty": qty}]})
+        assert out.startswith("거부:") and "정수" in out, qty
+    for qty in ("4", 4.0):
+        out = tools["calc_quote"].invoke({**F1_QUOTE, "items": [{"name": "꽃다발", "qty": qty}]})
+        assert json.loads(out)["subtotal"] == 180000, qty
+
+
 def test_f3_correction_draft_may_repeat_the_case_date(tmp_path):
     """실제 실행: 정정 메시지엔 날짜가 없어서 초안의 '내일(12/15) 그대로' 가 막혔던 것."""
     owner, state, ev = setup_shop(tmp_path, "flower")

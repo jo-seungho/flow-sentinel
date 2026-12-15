@@ -6,6 +6,8 @@
 
 import json
 
+import pytest
+
 from conftest import call, scripted
 from judge_fixtures import REPO, fake_classifier, session_and_tools, setup_shop
 from langchain_core.messages import AIMessage
@@ -226,6 +228,33 @@ def test_answer_files_match_events_and_stay_hidden_from_agent(tmp_path):
     _, tools = session_and_tools(owner, state, ev["F1"])
     assert "없음" in tools["lookup"].invoke({"name": "answers.run"})
     assert "answers" not in tools["lookup"].invoke({"name": "nope"})
+
+
+def test_rerun_after_crash_is_not_duplicate_of_its_own_case(tmp_path):
+    """승인 카드가 뜬 채 끊긴 뒤 같은 이벤트를 다시 돌리면, 1차 시도가 연 건은 중복 근거가 아니다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+
+    class Crash:
+        def decide(self, req):
+            raise RuntimeError("서버 꺼짐")
+
+    with pytest.raises(RuntimeError):
+        run_events(owner, state, script(F1_SEND), fake_classifier, Crash(), events=[ev["F1"]], say=lambda _: None)
+    assert history(state, "flower")["cases"]["F1"]["status"] == "열림" and outbox(state, "flower") == []
+
+    # (가) 같은 이벤트 다시: 자기 건(F1)을 중복으로 보지 않고 다시 판단해서 보낸다
+    said = []
+    res = run_events(owner, state, script(F1_SEND), fake_classifier, Owner({"F1": [("approve", "")]}),
+                     events=[ev["F1"]], say=said.append)
+    assert "link:새 건" in " ".join(said) and "link:중복" not in " ".join(said)
+    assert res.outcomes[0].case_id == "F1" and res.outcomes[0].sent == 1 and len(outbox(state, "flower")) == 1
+
+    # (나) 다른 이벤트가 같은 글자로 오면 전처럼 중복
+    again = Event(**{**ev["F1"].model_dump(), "id": "F2"})
+    said = []
+    silent = READ + [("record_decision", {"action": "침묵", "reason": "F1과 같은 문의", "clause_ids": [], "duplicate_of": "F1"})]
+    res = run_events(owner, state, script(silent), fake_classifier, Owner({}), events=[again], say=said.append)
+    assert "link:중복" in " ".join(said) and res.outcomes[0].action == "침묵"
 
 
 def test_send_before_decision_can_retry_after_recording(tmp_path):
