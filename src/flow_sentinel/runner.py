@@ -90,9 +90,9 @@ class SendRequest:
     action: str  # AI 판단: 처리 / 승인 요청
     reason: str
     precedents: list[dict]  # AI가 근거로 댄 판례
-    # 사장님이 AI 물음에 답한 뒤 AI가 이어 쓴 초안이면 True. 답 파일 대역은 이걸 보고 questions.<이벤트>.then 에서 답을 꺼낸다.
-    # 화면(web.py)과 터미널 직접 입력은 이 표시를 쓰지 않는다.
-    after_answer: bool = False
+    # 사장님이 AI 물음에 답한 뒤 AI가 이어 쓴 초안이면 그 답 {"precedent_id", "answer"}, 아니면 None.
+    # 답 파일 대역은 이걸 보고 questions.<이벤트>.then 에서 답을 꺼낸다. 화면(web.py)과 터미널 직접 입력은 쓰지 않는다.
+    owner_answer: dict | None = None
 
 
 def render_request(req: SendRequest) -> str:
@@ -224,6 +224,8 @@ class ScriptedApprover:
     then 에만 적는다(모양은 approvals 의 한 칸과 같다). approvals 는 AI가 묻지 않고 바로 보내려 한 초안에만 쓴다.
     AI가 어느 길로 갈지는 정해 줄 수 없어서 두 길을 다 적어 두는데, 섞어 꺼내면 "사장님이 시킨 대로 쓴 초안을
     같은 말로 거절한" 기록이 생기기 때문이다. then 이 없거나 다 썼으면 보류.
+    이 대역은 초안을 읽지 않는다. 그래서 then 은 '그 답대로 이어 쓴 초안'에만 쓴다. 초안이 사장님 답 판례를 근거로
+    대지 않았거나, 끊긴 뒤 재개했는데 그때 받은 답이 지금 파일의 answer 와 다르면 then 을 쓰지 않고 보류한다.
     """
 
     def __init__(self, data: dict, ask_ids: set[str] | None = None,
@@ -233,7 +235,7 @@ class ScriptedApprover:
         self.ask_ids = ask_ids or set()
         self.interactive = interactive
         self.say = say
-        self.last: dict[str, dict] = {}  # 이벤트별로 마지막에 꺼낸 답 (규칙 반영 답을 여기서 읽는다)
+        self.last: dict[str, dict] = {}  # 이벤트별로 마지막에 꺼낸 발송 답 (거절·취소 판례의 규칙 반영 답을 여기서 읽는다)
         # 판례별로 '규칙으로?'를 물을 때 쓴 답. 한 메시지에서 물음 답과 이어 쓴 초안 거절로 판례가 둘 생길 수 있어서
         # 새 계획서 안을 쓸지(promote_review)는 이벤트가 아니라 판례로 찾는다.
         self.promote_src: dict[str, dict] = {}
@@ -263,18 +265,34 @@ class ScriptedApprover:
                 raise SystemExit("--ask 는 터미널에서 직접 실행할 때만 쓸 수 있어요.")
             return self.interactive.decide(req)
         # 물음에 답한 뒤 이어 쓴 초안은 questions.<이벤트>.then 에서만, 바로 보내려 한 초안은 approvals 에서만 꺼낸다
-        queue = (self.thens if req.after_answer else self.approvals).get(req.event.id, [])
+        ans = req.owner_answer
+        queue = (self.thens if ans else self.approvals).get(req.event.id, [])
         self.say(render_request(req))
         if not queue:
-            where = f"questions.{req.event.id}.then 에 이어 쓴 초안" if req.after_answer else "이 발송"
+            where = f"questions.{req.event.id}.then 에 이어 쓴 초안" if ans else "이 발송"
             self.say(f"→ 보류: 답 파일에 {where}에 대한 답이 없어서 보내지 않았어요")
             return "hold", "답 파일에 답이 없음"
+        if ans:
+            why = self._then_mismatch(req, ans)
+            if why:
+                self.say(f"→ 보류: {why}. then 은 사장님 답대로 이어 쓴 초안에만 써요")
+                return "hold", why
         a = queue.pop(0)
         self.last[req.event.id] = a
         msg = a.get("message", "")
         self.say(f"→ {LABEL[a['decision']]}{': ' + msg if msg else ''}  (파일 답)")
         return a["decision"], msg
 
+    def _then_mismatch(self, req: SendRequest, ans: dict) -> str:
+        """then 을 쓰면 안 되는 까닭. 쓸 수 있으면 빈 글자."""
+        file_answer = str(self.questions.get(req.event.id, {}).get("answer", "")).strip()
+        if str(ans.get("answer", "")).strip() != file_answer:
+            # 끊기기 전에 받은 답(이력)이 지금 파일의 답과 다르다. 지금 파일의 then 은 다른 답을 두고 적은 것이다.
+            return f"이번 사장님 답(판례 {ans.get('precedent_id')})이 답 파일 questions.{req.event.id}.answer 와 달라요"
+        if ans.get("precedent_id") not in {p.get("id") for p in req.precedents}:
+            # AI가 사장님 답을 근거로 대지 않고 쓴 초안이다. 답과 반대 내용일 수 있어 파일 답으로 승인하지 않는다.
+            return f"이어 쓴 초안이 사장님 답 판례 {ans.get('precedent_id')}를 근거로 대지 않았어요"
+        return ""
 
     def answer_question(self, q: QuestionRequest) -> str | None:
         if q.event.id in self.ask_ids and self.interactive is not None:
@@ -284,14 +302,15 @@ class ScriptedApprover:
         if not a:
             self.say("→ 답 파일에 이 물음의 답이 없어서 기록만 남겨요")
             return None
-        self.last[q.event.id] = a  # 규칙으로 넣을지(promote)도 여기서 읽는다
         self.say(f"→ 사장님 답: {a['answer']}  (파일 답)")
         return str(a["answer"]).strip()
 
     def ask_promote(self, req: SendRequest | QuestionRequest, precedent_id: str) -> bool:
         if req.event.id in self.ask_ids and self.interactive is not None:
             return self.interactive.ask_promote(req, precedent_id)
-        self.promote_src[precedent_id] = self.last.get(req.event.id, {})
+        # 물음 답 판례는 questions 에서 읽는다(재개 때는 답을 다시 묻지 않아 last 가 비어 있다). 발송 판례는 방금 꺼낸 답에서.
+        src = self.questions.get(req.event.id) if isinstance(req, QuestionRequest) else self.last.get(req.event.id)
+        self.promote_src[precedent_id] = src or {}
         yes = bool(self.promote_src[precedent_id].get("promote", False))
         self.say(f"{PROMOTE_QUESTION.format(pid=precedent_id)} → {'네' if yes else '아니요'}  (파일 답)")
         return yes
@@ -300,8 +319,11 @@ class ScriptedApprover:
         if view.event_id in self.ask_ids and self.interactive is not None:
             return self.interactive.review_promotion(view)
         self.say(render_promotion(view))
-        src = self.promote_src.get(view.precedent.get("id", ""), self.last.get(view.event_id, {}))
-        answer = src.get("promote_review")
+        # 판례 번호로 찾는다. 이벤트의 마지막 답으로 대신하지 않는다(재개 때 다른 판례의 답을 빌려 쓰게 된다).
+        src = self.promote_src.get(view.precedent.get("id", ""))
+        if src is None and view.precedent.get("decision") == "답":
+            src = self.questions.get(view.event_id)  # 재개 때 '규칙으로?'를 다시 묻지 않은 물음 답 판례
+        answer = (src or {}).get("promote_review")
         if answer is None:
             self.say("→ 보류: 답 파일에 promote_review 가 없어서 계획서를 바꾸지 않았어요")
             return "hold"
@@ -314,7 +336,9 @@ def _check_send_answers(where: str, answers: list) -> None:
     for a in answers:
         if not isinstance(a, dict) or a.get("decision") not in DECISIONS:
             raise SystemExit(f"answers 파일 {where}: decision 은 approve / reject / cancel 중 하나여야 해요")
-        if a["decision"] != "approve" and not a.get("message"):
+        if "message" in a and not isinstance(a["message"], str):
+            raise SystemExit(f"answers 파일 {where}: message(사유)는 글자로 적어요")
+        if a["decision"] != "approve" and not a.get("message", "").strip():
             raise SystemExit(f"answers 파일 {where}: 거절·취소엔 message(사유)가 필요해요")
         if "promote" in a and (not isinstance(a["promote"], bool) or a["decision"] == "approve"):
             raise SystemExit(f"answers 파일 {where}: promote 는 거절·취소에만, true / false 로 적어요")
@@ -387,7 +411,7 @@ class _Gate:
             approval_clauses=guardrails.approval_clauses(plan, clause_ids),
             action=dec.get("action", ""), reason=dec.get("reason", ""),
             precedents=[cited_p[p] for p in dec.get("precedent_ids", []) if p in cited_p],
-            after_answer=s.owner_answer is not None,
+            owner_answer=dict(s.owner_answer) if s.owner_answer else None,
         )
         decision, reason = self.approver.decide(sr)
         self.out.owner.append(LABEL[decision] + (f": {reason}" if reason else ""))

@@ -12,7 +12,7 @@ import pytest
 from judge_fixtures import fake_classifier, setup_shop
 from test_answer_continue import CONT_SEND, DRAFT, F4_ASK, actions, precedents
 from test_promote import PROMOTE_OK
-from test_run import F4, F4A, READ, outbox, pick, script
+from test_run import F4, F4_DRAFT, F4A, READ, history, outbox, pick, script
 
 from flow_sentinel.runner import ScriptedApprover, run_events
 
@@ -161,3 +161,123 @@ def test_f6_ask_path_draft_anyway_is_held_with_real_answer_file(tmp_path):
     assert [p["decision"] for p in precedents(state)] == ["답"]
     assert out["F6"].sent == 0 and outbox(state, "flower") == []
     assert len(boss.approvals["F6"]) == 1
+
+
+# ---------------- Codex 검토(12/16)에서 나온 구멍 ----------------
+# 답 파일 대역은 초안을 읽지 않는다. 그래서 then 은 '사장님 답대로 이어 쓴 초안'에만 쓰고,
+# 초안이 그 답을 근거로 대지 않았거나 끊긴 뒤 재개해서 답이 파일과 다르면 보류한다.
+
+# 사장님이 "반액 환불"이라고 답했는데 AI가 답 판례(P1)를 대지 않고 계획서(C4)만으로 '환불 불가'를 쓰는 경우
+CONT_IGNORES_ANSWER = [("read_precedents", {}),
+                       ("record_decision", {"action": "승인 요청", "reason": "계획서대로 당일 취소는 환불 불가",
+                                            "clause_ids": ["C4"]}),
+                       ("send_message", {"text": F4_DRAFT, "clause_ids": ["C4"]})]
+# 예전 답("환불 안 된다고 안내해줘", P1)대로 쓴 '환불 불가' 초안
+CONT_OLD_ANSWER = [("read_precedents", {}),
+                   ("record_decision", {"action": "승인 요청", "reason": "사장님 답(P1)대로 환불 불가 안내",
+                                        "clause_ids": ["C4"], "precedent_ids": ["P1"]}),
+                   ("send_message", {"text": F4_DRAFT, "clause_ids": ["C4"]})]
+
+
+class CrashOnDraft(ScriptedApprover):
+    """이어 쓴 초안의 승인 카드가 뜬 순간 끊긴다(서버 꺼짐)."""
+
+    def decide(self, req):
+        raise RuntimeError("서버 꺼짐")
+
+
+class CrashOnPromote(ScriptedApprover):
+    """물음에 답한 직후 '규칙으로 넣을까요?'를 묻기 전에 끊긴다."""
+
+    def ask_promote(self, req, pid):
+        raise RuntimeError("서버 꺼짐")
+
+
+def f4a_done(tmp_path):
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    run_events(owner, state, script(F4A), fake_classifier,
+               ScriptedApprover({"approvals": {"F4a": [{"decision": "approve"}]}}, say=lambda _: None),
+               events=[ev["F4a"]], say=lambda _: None)
+    return owner, state, ev
+
+
+def test_draft_not_citing_answer_is_held_with_real_answer_file(tmp_path):
+    """사장님 답(반액)을 근거로 대지 않은 이어 쓴 초안은 then 이 승인이어도 보류. 보내지 않고 then 도 안 쓴다."""
+    state, boss, out, said = run(tmp_path, real_file, ("F4a", "F4"), F4A, F4_ASK, CONT_IGNORES_ANSWER)
+    assert actions(state, "F4") == ["물음", "사장님 답", "승인 요청", "사장님 답 없음"]
+    assert out["F4"].sent == 0 and [m["text"] for m in outbox(state, "flower")] == [F4A[-1][1]["text"]]
+    assert boss.thens["F4"] == [{"decision": "approve"}]
+    assert out["F4"].owner[-1].startswith("보류: ") and "P1" in out["F4"].owner[-1]
+    assert [p["decision"] for p in precedents(state)] == ["답"]
+
+
+def test_rerun_with_different_earlier_answer_is_held(tmp_path):
+    """끊기기 전에 받은 답이 지금 답 파일의 답과 다르면, 이어 쓴 초안에 지금 파일의 then 을 쓰지 않고 보류."""
+    owner, state, ev = f4a_done(tmp_path)
+    old = {"questions": {"F4": {"answer": "당일 취소는 환불 안 된다고 안내해줘"}}}
+    with pytest.raises(RuntimeError):
+        run_events(owner, state, script(F4_ASK, CONT_OLD_ANSWER), fake_classifier,
+                   CrashOnDraft(old, say=lambda _: None), events=[ev["F4"]], say=lambda _: None)
+    boss = real_file(owner, [])  # 반액 환불 답 + then 승인
+    res = run_events(owner, state, script(F4_ASK, CONT_OLD_ANSWER), fake_classifier, boss,
+                     events=[ev["F4"]], say=lambda _: None)
+    o = res.outcomes[0]
+    assert o.sent == 0 and o.owner[0] == "답: 당일 취소는 환불 안 된다고 안내해줘" and o.owner[1].startswith("보류: ")
+    assert boss.thens["F4"] == [{"decision": "approve"}]
+
+
+def test_rerun_same_answer_still_uses_then(tmp_path):
+    """끊기기 전 답이 지금 파일의 답과 같으면(보통의 재개) then 대로 보낸다."""
+    owner, state, ev = f4a_done(tmp_path)
+    with pytest.raises(RuntimeError):
+        run_events(owner, state, script(F4_ASK, CONT_SEND), fake_classifier,
+                   CrashOnDraft.from_file(owner.dir / "answers.run.json", say=lambda _: None),
+                   events=[ev["F4"]], say=lambda _: None)
+    res = run_events(owner, state, script(F4_ASK, CONT_SEND), fake_classifier, real_file(owner, []),
+                     events=[ev["F4"]], say=lambda _: None)
+    assert res.outcomes[0].owner == [f"답: {REJECT_F4}", "승인"] and res.outcomes[0].sent == 1
+
+
+def test_rerun_review_of_answer_precedent_reads_questions_not_then(tmp_path):
+    """재개 때 물음 답 판례(P1)의 '새 계획서로?' 답은 questions 에서 읽는다. 이어 쓴 초안 거절(then)의 답을 빌려 쓰지 않는다."""
+    owner, state, ev = f4a_done(tmp_path)
+    data = {"questions": {"F4": {"answer": REJECT_F4, "promote": True, "promote_review": "reject",
+                                 "then": [{"decision": "reject", "message": "금액은 내가 말할게",
+                                           "promote": True, "promote_review": "approve"}]}}}
+    with pytest.raises(RuntimeError):
+        run_events(owner, state, script(F4_ASK, CONT_SEND), fake_classifier, CrashOnDraft(data, say=lambda _: None),
+                   events=[ev["F4"]], say=lambda _: None)
+    res = run_events(owner, state, script(F4_ASK, CONT_SEND, PROMOTE_OK, PROMOTE_OK), fake_classifier,
+                     ScriptedApprover(data, say=lambda _: None), events=[ev["F4"]], say=lambda _: None)
+    result = {p["id"]: p["promotion"]["result"] for p in precedents(state)}
+    assert result["P1"] == "거절"  # 파일에 P1 은 '지금 계획서 그대로'
+    # 거절된 P1 안도 2안으로 남아서(거절본) P2 안은 3안이 된다
+    assert result["P2"] == "승인" and [x.line() for x in res.outcomes[0].promotions] == ["P1 → 거절(계획서 그대로)",
+                                                                                         "P2 → 계획서 3안"]
+
+
+def test_rerun_promote_question_of_answer_reads_questions(tmp_path):
+    """'규칙으로 넣을까요?'를 묻기 전에 끊겼다가 재개하면, 그 물음 답 판례의 promote 를 questions 에서 읽는다."""
+    owner, state, ev = f4a_done(tmp_path)
+    data = {"questions": {"F4": {"answer": REJECT_F4, "promote": True, "promote_review": "approve",
+                                 "then": [{"decision": "approve"}]}}}
+    with pytest.raises(RuntimeError):
+        run_events(owner, state, script(F4_ASK), fake_classifier, CrashOnPromote(data, say=lambda _: None),
+                   events=[ev["F4"]], say=lambda _: None)
+    res = run_events(owner, state, script(F4_ASK, CONT_SEND, PROMOTE_OK), fake_classifier,
+                     ScriptedApprover(data, say=lambda _: None), events=[ev["F4"]], say=lambda _: None)
+    p1 = precedents(state)[0]
+    assert (p1["promotion"]["answer"], p1["promotion"]["result"]) == ("네", "승인")
+    assert res.outcomes[0].sent == 1 and "F4" in history(state, "flower")["processed"]
+
+
+@pytest.mark.parametrize("where", ["approvals", "then"])
+@pytest.mark.parametrize("message", [123, "   ", {"a": 1}, ["x"]])
+def test_send_answer_message_must_be_text(where, message):
+    """사유(message)는 글자여야 하고 공백만으론 안 된다. 틀리면 파일을 읽을 때 한 줄 안내로 멈춘다
+    (예전엔 검사를 통과한 뒤 발송 단계에서 TypeError 로 멈춰, 답 판례만 남고 이벤트는 처리 안 됨으로 남았다)."""
+    bad = [{"decision": "reject", "message": message}]
+    data = {"approvals": {"F4": bad}} if where == "approvals" else {"questions": {"F4": {"answer": "x", "then": bad}}}
+    with pytest.raises(SystemExit) as e:
+        ScriptedApprover(data)
+    assert "message" in str(e.value) and "\n" not in str(e.value)
