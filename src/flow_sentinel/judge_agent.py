@@ -280,6 +280,9 @@ class JudgeSession:
         read = guardrails.ledger_from_text(self.read_sources())
         allowed["date"] |= read["date"]
         allowed["time"] |= read["time"]
+        # 수량은 이번 고객 문자 원문에 적힌 것만 쓸 수 있다("라떼 6잔 주문 확인했어요"). 분류가 품목으로 못 잡아도 된다.
+        # 가게 자료·판례 속 수량과 금액은 여기서 허용하지 않는다(금액은 계산 도구나 조항에서만).
+        allowed["count"] |= guardrails.ledger_from_text(self.event.text)["count"]
         # 문자를 받은 날 기준 오늘·내일 날짜는 코드가 계산해서 허용한다
         # (지난 시험에서 "내일(12/15)"처럼 쓴 정상 초안이 장부에 날짜가 없어 막혔다)
         received = _iso(self.event.received_at)

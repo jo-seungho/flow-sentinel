@@ -557,3 +557,22 @@ def test_draft_dates_and_times_must_come_from_what_ai_read_or_code(tmp_path, mon
     assert s.send_problems(draft, ["C1"], check_approval=False)
     tools["lookup"].invoke({"name": "timetable"})
     assert s.send_problems(draft, ["C1"], check_approval=False) == []
+
+
+def test_count_written_in_customer_message_may_appear_in_draft(tmp_path, monkeypatch):
+    """손님 문자에 적힌 수량("6잔")은 분류 단계에서 품목으로 안 잡혀도 초안에 쓸 수 있다.
+    문자에 없는 수량("7잔")은 막고, 금액은 손님 문자에 있어도 여전히 허용하지 않는다."""
+    from judge_fixtures import FACTS
+    from flow_sentinel.schemas import MessageFacts
+
+    monkeypatch.setitem(FACTS, "Q6", MessageFacts(kind="새 요청", summary="음료 주문"))  # 품목 칸은 비었다
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    e = ev["F1"].model_copy(update={"id": "Q6", "text": "라떼 6잔 주문할게요. 한 잔 5천원 맞죠?"})
+    s, tools = session_and_tools(owner, state, e)
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools[name].invoke({})
+    tools["record_decision"].invoke({"action": "처리", "reason": "주문 확인", "clause_ids": ["C1"]})
+    assert s.send_problems("라떼 6잔 주문 확인했습니다.", ["C1"], check_approval=False) == []
+    assert s.send_problems("라떼 7잔 주문 확인했습니다.", ["C1"], check_approval=False) == [
+        "초안의 7개 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요"]
+    assert s.send_problems("한 잔 5천원이에요.", ["C1"], check_approval=False)  # 금액은 손님 문자에 있어도 안 됨
