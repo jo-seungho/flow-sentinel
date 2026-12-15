@@ -52,7 +52,7 @@ def cmd_plan(args, root: Path) -> int:
     from .review import make_reviewer
 
     data_dir, state_dir = root / "data", root / "state"
-    owner = load_owner(data_dir, args.owner)
+    owner = load_owner(data_dir, args.owner, state_dir)
     store = PlanStore(state_dir, owner.id)
     model = make_model(args.model)
     tracing = os.getenv("LANGSMITH_TRACING", "").lower() == "true" and os.getenv("LANGSMITH_API_KEY")
@@ -81,7 +81,7 @@ def cmd_run(args, root: Path) -> int:
     from .runner import make_approver, run_events
 
     data_dir, state_dir = root / "data", root / "state"
-    owner = load_owner(data_dir, args.owner)
+    owner = load_owner(data_dir, args.owner, state_dir)
     st = plan_status(owner, PlanStore(state_dir, owner.id))
     if st["approved_version"] is None:
         raise SystemExit(f"{owner.name}의 승인된 계획서가 없어요. 먼저 `uv run flow-sentinel plan --owner {owner.id}` 를 실행해 주세요.")
@@ -169,7 +169,7 @@ def cmd_web(args, root: Path) -> int:
 
     owners = [args.owner] if args.owner else None
     if owners:
-        load_owner(root / "data", args.owner)  # 없는 가게면 여기서 안내하고 멈춘다
+        load_owner(root / "data", args.owner, root / "state")  # 없는 가게면 여기서 안내하고 멈춘다
     if not os.getenv("ANTHROPIC_API_KEY"):
         raise SystemExit("ANTHROPIC_API_KEY 가 없어요. 저장소 루트의 .env 에 넣어 주세요 (README 참고).")
     tracing = os.getenv("LANGSMITH_TRACING", "").lower() == "true" and os.getenv("LANGSMITH_API_KEY")
@@ -184,7 +184,7 @@ def cmd_status(args, root: Path) -> int:
     data_dir, state_dir = root / "data", root / "state"
     owners = [args.owner] if args.owner else list_owners(data_dir)
     for oid in owners:
-        owner = load_owner(data_dir, oid)
+        owner = load_owner(data_dir, oid, state_dir)
         s = plan_status(owner, PlanStore(state_dir, oid))
         if s["approved_version"] is None:
             msg = "승인된 계획서 없음"

@@ -5,6 +5,9 @@
     data/owners/<가게>/procedure.md     사장님이 말로 쓴 업무 절차 (저장소에 들어감)
     data/owners/<가게>/store.md         (있으면) 가게 자료 원문: 가격표·영업시간·계좌 등. 계획서 AI가 문장과 같이 읽는다
     state/<가게>/plans/v1.json, v2.json 계획서 1안, 2안 ... (실행하면 생기고, 저장소엔 안 들어감)
+    state/<가게>/procedure.md           (있으면) 화면에서 고친 사장님 문장. 원문 대신 이쪽을 읽는다. reset 하면 지워져 원문으로 돌아간다
+    state/new_shops/<가게>/             화면에서 새로 만든 가게 (owner.json, procedure.md, store.md, shop_info.json)
+                                        reset 은 state/<가게> 만 지우므로 가게 자체는 남는다
 
 '절차 해시'는 procedure.md 내용의 지문이다. 계획서를 승인할 때 지문을 같이 저장해 두고,
 나중에 지문이 달라졌으면 "사장님 문장이 바뀌었는데 계획서는 옛날 것"(stale)이라고 판단한다.
@@ -47,9 +50,17 @@ class Owner:
     name: str  # 화면에 보일 이름
     dir: Path
     profile: dict[str, str] = field(default_factory=dict)  # owner.json 의 대상·목표·선호 이름표 (사람용)
+    edit_dir: Path | None = None  # state/<가게>. 화면에서 고친 문장(procedure.md)이 있으면 원문 대신 그걸 읽는다
+
+    @property
+    def edited_procedure_path(self) -> Path | None:
+        return self.edit_dir / "procedure.md" if self.edit_dir else None
 
     @property
     def procedure_path(self) -> Path:
+        edited = self.edited_procedure_path
+        if edited is not None and edited.exists():
+            return edited
         return self.dir / "procedure.md"
 
     @property
@@ -80,15 +91,71 @@ def list_owners(data_dir: Path) -> list[str]:
     return sorted(p.name for p in owners.iterdir() if (p / "procedure.md").exists())
 
 
-def load_owner(data_dir: Path, owner_id: str) -> Owner:
+def load_owner(data_dir: Path, owner_id: str, state_dir: Path | None = None) -> Owner:
+    """가게 하나를 읽는다. state_dir 를 주면 화면에서 만든 가게(state/new_shops)도 찾고,
+    화면에서 고친 사장님 문장(state/<가게>/procedure.md)이 있으면 그걸 읽는다."""
     d = data_dir / "owners" / owner_id
+    if not (d / "procedure.md").exists() and state_dir is not None and owner_id in list_new_shops(state_dir):
+        d = state_dir / NEW_SHOPS / owner_id
     if not (d / "procedure.md").exists():
-        known = ", ".join(list_owners(data_dir)) or "(없음)"
+        known = ", ".join(list_owners(data_dir) + (list_new_shops(state_dir) if state_dir else [])) or "(없음)"
         raise SystemExit(f"'{owner_id}' 사장님 데이터가 없어요. 있는 것: {known}")
     meta_path = d / "owner.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
     profile = {k: v for k, v in meta.get("user", {}).items() if not k.startswith("_")}
-    return Owner(id=owner_id, name=meta.get("name", owner_id), dir=d, profile=profile)
+    return Owner(id=owner_id, name=meta.get("name", owner_id), dir=d, profile=profile,
+                 edit_dir=state_dir / owner_id if state_dir is not None else None)
+
+
+# ---------------------------------------------------------------- 화면에서 만든 가게, 고친 문장
+
+NEW_SHOPS = "new_shops"  # state/ 아래 새 가게 폴더. 가게 번호(new1, new2 ...)는 코드가 만든다
+SHOP_INFO = "shop_info"  # 새 가게의 '가게 자료' 칸 글을 담는 조회 자료 이름 (AI가 lookup("shop_info") 로 읽는다)
+
+
+def _write(path: Path, text: str) -> None:
+    """화면에서 받은 글을 줄바꿈 \\n 으로 맞춰 쓴다 (윈도우에서 \\r\\n 이 겹쳐 쓰이지 않게)."""
+    path.write_text(text.replace("\r\n", "\n"), encoding="utf-8", newline="\n")
+
+
+def list_new_shops(state_dir: Path) -> list[str]:
+    root = state_dir / NEW_SHOPS
+    if not root.is_dir():
+        return []
+    ids = [p.name for p in root.iterdir() if re.fullmatch(r"new\d+", p.name) and (p / "procedure.md").exists()]
+    return sorted(ids, key=lambda x: int(x[3:]))
+
+
+def create_shop(data_dir: Path, state_dir: Path, name: str, procedure: str, store: str = "") -> str:
+    """화면의 '새 가게' 칸 세 개로 가게를 만들고 가게 번호를 돌려준다. 사용자가 넣은 글자는 폴더 이름에 쓰지 않는다.
+    가게 자료는 표로 바꾸지 않고 글 그대로 두 곳에 둔다.
+    - store.md: 계획서 AI가 사장님 문장과 같이 읽는다 (Owner.snapshot)
+    - shop_info.json: 문자 처리 AI가 lookup 으로 읽는다 (가게 자료에 적힌 금액은 초안에 써도 된다)"""
+    taken = set(list_owners(data_dir))
+    n = 1
+    while f"new{n}" in taken or (state_dir / NEW_SHOPS / f"new{n}").exists():
+        n += 1
+    oid = f"new{n}"
+    d = state_dir / NEW_SHOPS / oid
+    d.mkdir(parents=True)
+    (d / "owner.json").write_text(json.dumps({"name": name}, ensure_ascii=False, indent=2), encoding="utf-8")
+    if store.strip():
+        _write(d / "store.md", store)
+        (d / f"{SHOP_INFO}.json").write_text(json.dumps({"가게 자료": store}, ensure_ascii=False, indent=2),
+                                             encoding="utf-8")
+    _write(d / "procedure.md", procedure)  # 마지막에 쓴다: 이 파일이 있어야 가게로 보인다
+    return oid
+
+
+def save_edited_procedure(owner: Owner, text: str) -> None:
+    """화면에서 고친 사장님 문장을 state/<가게>/procedure.md 에 저장한다.
+    원문(data/owners/<가게>/procedure.md, 새 가게면 처음 적은 글)은 그대로 두고, reset 하면 원문으로 돌아간다.
+    지문이 바뀌므로 승인된 계획서는 낡은 것(stale)이 되고, 다시 승인받기 전엔 처리·발송이 막힌다."""
+    path = owner.edited_procedure_path
+    if path is None:
+        raise ValueError("state 폴더를 모르는 가게라 고친 문장을 저장할 곳이 없다")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write(path, text)
 
 
 class PlanStore:
@@ -160,7 +227,7 @@ def plan_status(owner: Owner, store: PlanStore) -> dict[str, Any]:
 def reset_owner(state_dir: Path, owner_id: str) -> bool:
     """실행 기록(state/<가게>)을 지운다. 예제 데이터(data/)는 건드리지 않는다."""
     target = (state_dir / owner_id).resolve()
-    if state_dir.resolve() not in target.parents:
+    if state_dir.resolve() not in target.parents or owner_id == NEW_SHOPS:  # 새 가게들 자체는 지우지 않는다
         raise ValueError("state 폴더 밖은 지우지 않는다")
     if target.exists():
         shutil.rmtree(target)

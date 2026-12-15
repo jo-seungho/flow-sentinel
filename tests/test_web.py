@@ -99,7 +99,7 @@ def test_video_scene_reject_promote_then_next_message_uses_new_rule(tmp_path):
     assert s["plan"]["version"] == 2 and s["plan"]["promoted_from"] == "P1"
     assert s["plan"]["clauses"][-1] == RULE
     f4 = s["events"][-1]
-    assert f4["sent"] == [] and f4["outcome"]["promotions"] == ["P1 → 계획서 2안"]
+    assert f4["sent"] == [] and f4["outcome"]["promotions"] == ["1번 판례 → 계획서 2안"]  # 화면에선 판례 번호를 사람 말로
     assert f4["outcome"]["owner"] == ["거절: 단골은 당일 취소해도 반액 환불해줘"]
 
     # 다음 메시지는 새 계획서(C6)로 판단한다
@@ -113,7 +113,7 @@ def test_video_scene_reject_promote_then_next_message_uses_new_rule(tmp_path):
     # 서버를 껐다 켜도 흐름이 남는다 (state/flower/web_log.json)
     again = WebApp(tmp_path, lambda: None, lambda m: fake_classifier, owner_ids=["flower"]).state("flower")
     assert [e["id"] for e in again["events"]][-4:] == ["F4a", "F4", "F5a", "F5"]
-    assert again["events"][-3]["outcome"]["promotions"] == ["P1 → 계획서 2안"]
+    assert again["events"][-3]["outcome"]["promotions"] == ["1번 판례 → 계획서 2안"]  # 화면에선 판례 번호를 사람 말로
 
 
 def test_cancel_closes_case(tmp_path):
