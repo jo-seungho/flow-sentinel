@@ -49,7 +49,7 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시
 3. 숫자가 필요하면 계산 도구를 쓴다. 기준값은 계획서 조항에 적힌 숫자만 쓰고 그 조항 번호를 clause_ids 로 댄다.
    금액·환불액·시간 차이·기한 날짜(예: 배달 전날)를 머리로 계산하지 않는다. 기한 날짜는 shift_date 로 구한다.
    '선금의 반액 환불'처럼 계산한 금액의 일부는 calc_share 로 구한다. '견적 합계 + 배달비'처럼 금액을 더한 값은
-   calc_add 로 구한다(더할 금액은 계산 도구 값이나 조항·가게 자료에 적힌 값). 앞선 건의 금액이면 link_message 가 준
+   calc_add 로 구한다(더할 금액은 계산 도구 값, 인용한 조항의 금액, 가게 자료 글에 '5,000원'처럼 원으로 적힌 금액). 앞선 건의 금액이면 link_message 가 준
    old_facts 품목으로 calc_quote 를 다시 불러 그 금액부터 코드로 낸다.
    정정이면 calc_quote 가 정정 전 견적과 바뀐 점(changes)을 같이 준다. 초안은 새 금액을 중심으로 쓰고,
    옛 금액은 changes 처럼 "합계 180,000원 → 120,000원", "선금 54,000원 → 없음"으로 새 금액과 바로 이어서만 쓴다.
@@ -187,15 +187,13 @@ class JudgeSession:
         self.remember("time", time)
 
     def shop_amounts(self) -> set[int]:
-        """lookup 으로 읽은 가게 자료에 적힌 금액: 숫자 칸(45000)과 글 속 금액("95,000원")."""
+        """lookup 으로 읽은 가게 자료의 글에 금액으로 적힌 값("배달비 5,000원", "5천 원").
+        맨 숫자 칸(재고 10, 반경 3, 단가 45000)은 금액인지 코드가 알 수 없어 받지 않는다. 칸 이름으로 가르면
+        가게마다 다른 코드가 되니 쓰지 않는다. 단가는 calc_quote 가 견적으로 낸 값이 장부에 들어간다."""
         out: set[int] = set()
 
         def walk(v: Any) -> None:
-            if isinstance(v, bool):
-                return
-            if isinstance(v, int):
-                out.add(v)
-            elif isinstance(v, str):
+            if isinstance(v, str):
                 out.update(numbers.of_kind(v, "won"))
             elif isinstance(v, dict):
                 for x in v.values():
@@ -631,8 +629,8 @@ def make_tools(s: JudgeSession) -> list:
     @tool
     def calc_add(amounts: list[int], clause_ids: list[str]) -> str:
         """금액 둘 이상을 더한다. 예: 견적 합계 + 배달비. 초안에 합계를 쓰려면 머리로 더하지 말고 이걸 부른다.
-        amounts 는 이번 메시지에서 계산 도구가 낸 금액이거나, clause_ids 로 댄 조항·lookup 으로 읽은 가게 자료에
-        적힌 금액이어야 한다."""
+        amounts 는 이번 메시지에서 계산 도구가 낸 금액이거나, clause_ids 로 댄 조항의 금액, lookup 으로 읽은 가게 자료
+        글에 '5,000원'처럼 금액으로 적힌 값이어야 한다. 가게 자료의 맨 숫자 칸(재고·단가 등)은 받지 않는다."""
         if len(amounts) < 2:
             return _refuse(["amounts 에 더할 금액을 둘 이상 줘라"])
         known = (set(s.ledger["won"]) | guardrails.ledger_from_text(s.clause_text(clause_ids))["won"]
@@ -645,8 +643,8 @@ def make_tools(s: JudgeSession) -> list:
             if isinstance(a, bool) or not isinstance(a, int) or a < 0:
                 problems.append(f"금액 {a} 은(는) 0 이상의 정수(원)로 줘라")
             elif a not in known:
-                problems.append(f"금액 {a:,}원은 계산 도구가 낸 값도, 조항 {', '.join(clause_ids) or '(없음)'}·"
-                                "조회한 가게 자료에 있는 값도 아니다")
+                problems.append(f"금액 {a:,}원은 계산 도구가 낸 값도, 조항 {', '.join(clause_ids) or '(없음)'}의 금액도, "
+                                "조회한 가게 자료 글에 원으로 적힌 금액도 아니다(맨 숫자 칸은 금액으로 안 받는다)")
         if problems:
             return _refuse(problems)
         res = calc.add(amounts)
