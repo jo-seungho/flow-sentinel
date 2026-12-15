@@ -147,3 +147,38 @@ def test_money_without_won_unit():
     assert check_draft_numbers("선금 9만 3시까지 입금해 주세요", allowed)
     assert check_draft_numbers("선금 90,000 입금해 주세요", allowed)
     assert not check_draft_numbers("선금 54,000 입금해 주세요", allowed)
+
+
+def _dt(text):
+    got = extract(text)
+    return {n.value for n in got if n.kind == "date"}, {n.value for n in got if n.kind == "time"}
+
+
+def test_dates_and_times_in_many_spellings():
+    """'15일 오후 3시', '2026-12-16', '10시 반', '저녁 7시'는 전엔 하나도 안 뽑혀 검사 없이 지나갔다."""
+    assert _dt("15일 오후 3시에 뵐게요") == ({"??-15"}, {"15:00"})
+    assert _dt("2026-12-16 에 배송돼요") == ({"12-16"}, set())
+    assert _dt("내일 오전 10시 반에 오세요") == (set(), {"10:30"})
+    assert _dt("저녁 7시까지 영업해요") == (set(), {"19:00"})
+    assert _dt("3시 30분에 뵐게요") == (set(), {"03:30|15:30"})  # 오전·오후가 없으면 둘 중 하나
+    assert _dt("수업은 15:00 시작") == (set(), {"15:00"})
+    assert _dt("12월 15일 오후 3시") == ({"12-15"}, {"15:00"})
+    for text in ["1시간 반 걸려요", "3일 안에 보내 드려요", "15일 전까지 취소하면 돼요", "24시간 전에 알려 주세요"]:
+        assert _dt(text) == (set(), set()), text
+
+
+def test_draft_date_written_differently_is_still_checked():
+    """G13: 막힌 '12/16'을 표기만 바꿔 올리면 통과했다. 어떤 표기든 같은 날짜로 대조한다."""
+    from flow_sentinel.guardrails import check_draft_numbers, ledger_from_text
+
+    empty = ledger_from_text("")
+    ok = ledger_from_text("")
+    ok["date"].add("12-16")
+    ok["time"].add("15:00")
+    for draft in ["이번 수요일(12/16) 회차", "2026-12-16 회차", "12월 16일 회차", "16일 회차", "2026.12.16 회차"]:
+        assert check_draft_numbers(draft, empty), draft
+        assert check_draft_numbers(draft, ok) == [], draft
+    assert check_draft_numbers("오후 3시에 갈게요", ok) == [] and check_draft_numbers("3시에 갈게요", ok) == []
+    assert check_draft_numbers("오후 4시에 갈게요", ok) and check_draft_numbers("오전 3시에 갈게요", ok)
+    day_only = ledger_from_text("매달 16일 결제")  # 장부에 달 없는 16일이 있으면 어느 달 16일이든 된다
+    assert check_draft_numbers("12월 16일 결제돼요", day_only) == []

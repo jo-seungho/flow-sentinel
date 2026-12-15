@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, Callable
@@ -154,6 +154,7 @@ class JudgeSession:
     owner_stopped: str | None = None
     events: list[str] = field(default_factory=list)  # 테스트·화면용 도구 호출 기록
     table: dict | None = None  # check_requests 결과: 판단표와 코드가 정한 행동
+    looked_up: set[str] = field(default_factory=set)  # lookup 으로 읽은 가게 자료 이름
     # classify_message 와 link_message 를 AI가 한 번에(병렬로) 부르면 둘이 동시에 돈다. 분류는 한 번만 하게 잠근다.
     _classify_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     # link_message 와 calc_quote 를 한 번에 부르면 견적이 정정 연결 전에 계산될 수 있다. 연결도 한 번만, 잠가서 한다.
@@ -176,6 +177,21 @@ class JudgeSession:
 
     def remember(self, kind: str, *values) -> None:
         self.ledger[kind].update(values)
+
+    def remember_at(self, t: datetime) -> None:
+        """코드가 아는 시각 하나(분류된 날짜, 계산 도구 결과)의 날짜와 시각을 장부에 넣는다."""
+        date, time = _date_time(t)
+        self.remember("date", date)
+        self.remember("time", time)
+
+    def read_sources(self) -> str:
+        """AI가 이번 메시지에서 읽은 자료의 글: 고객 문자, 조회한 가게 자료, 읽은 판례.
+        초안의 날짜·시각은 여기 있거나 코드가 계산한 값이어야 한다(금액·수량은 여기서 허용하지 않는다)."""
+        texts = [self.event.text]
+        texts += [json.dumps(self.fact_file(n), ensure_ascii=False) for n in sorted(self.looked_up) if n in self.fact_files()]
+        if self.precedents_read:
+            texts += [f"{p.get('situation', '')}\n{p.get('reason', '')}" for p in self.precedents.related(self.event.customer)]
+        return "\n".join(texts)
 
     def fact_file(self, name: str) -> dict:
         # fact_files() 목록에 글자 그대로 있는 이름만 연다. 대소문자('Hidden_Gaps')·폴더('events/01_F1')·
@@ -232,8 +248,17 @@ class JudgeSession:
         # (평가 T07: 기존 주문 얘기에 날짜를 적은 초안이 '계산 안 한 날짜'로 막혔던 것)
         for c in self.history.load()["cases"].values():
             if c["customer"] == self.event.customer and c.get("facts", {}).get("target_at"):
-                d = _iso(c["facts"]["target_at"])
-                allowed["date"].add(f"{d.month:02d}-{d.day:02d}")
+                date, time = _date_time(_iso(c["facts"]["target_at"]))
+                allowed["date"].add(date)
+                allowed["time"].add(time)
+        # 날짜·시각은 AI가 읽은 자료(고객 문자, 조회한 가게 자료, 판례)에 있으면 쓸 수 있다
+        read = guardrails.ledger_from_text(self.read_sources())
+        allowed["date"] |= read["date"]
+        allowed["time"] |= read["time"]
+        # 문자를 받은 날 기준 오늘·내일 날짜는 코드가 계산해서 허용한다
+        # (지난 시험에서 "내일(12/15)"처럼 쓴 정상 초안이 장부에 날짜가 없어 막혔다)
+        received = _iso(self.event.received_at)
+        allowed["date"] |= {_date_time(received + timedelta(days=d))[0] for d in (0, 1)}
         known = self.known_ids()
         # 번호 숫자("…789012만")가 금액으로 잘못 읽히지 않게, 알려진 번호는 지우고 숫자를 대조한다
         problems += guardrails.check_draft_numbers(guardrails.strip_known_ids(text, known), allowed, self.before)
@@ -258,6 +283,11 @@ def _refuse(problems: list[str]) -> str:
 
 def _iso(s: str) -> datetime:
     return datetime.fromisoformat(s)
+
+
+def _date_time(t: datetime) -> tuple[str, str]:
+    """시각 하나를 초안 대조용 날짜("12-15")와 시각("15:00")으로."""
+    return f"{t.month:02d}-{t.day:02d}", f"{t.hour:02d}:{t.minute:02d}"
 
 
 class Need(BaseModel):
@@ -348,7 +378,9 @@ def make_tools(s: JudgeSession) -> list:
         """가게 사실 데이터(재고·단가표·입금 계좌·시간표·수강 정보 등)를 읽는다 (읽기 전용). name 은 파일 이름(확장자 빼고)."""
         s.events.append(f"lookup:{name}")
         try:
-            return json.dumps(s.fact_file(name), ensure_ascii=False)
+            out = json.dumps(s.fact_file(name), ensure_ascii=False)
+            s.looked_up.add(name)
+            return out
         except FileNotFoundError:
             return f"'{name}' 없음. 있는 것: {', '.join(s.fact_files())}"
 
@@ -366,7 +398,7 @@ def make_tools(s: JudgeSession) -> list:
             s.events.append(f"classify:{facts['kind']}")
             if facts.get("target_at"):
                 d = _iso(facts["target_at"])
-                s.remember("date", f"{d.month:02d}-{d.day:02d}")
+                s.remember_at(d)
             s.remember("count", *[i["qty"] for i in facts["items"]])
 
     @tool
@@ -422,7 +454,7 @@ def make_tools(s: JudgeSession) -> list:
                 for f in (old, new):
                     if f.get("target_at"):
                         d = _iso(f["target_at"])
-                        s.remember("date", f"{d.month:02d}-{d.day:02d}")
+                        s.remember_at(d)
                 s.link = {"relation": s.facts["kind"], "case_id": target, "old_facts": old, "new_facts": new,
                           "changes": linking.diff_facts(old, new)}
                 if s.facts["kind"] == "정정":
@@ -574,7 +606,7 @@ def make_tools(s: JudgeSession) -> list:
             t = calc.next_weekday_time(_iso(after), weekday, hhmm)
         except ValueError:
             return _refuse(["after 는 ISO 시각, weekday 는 '월'~'일' 한 글자, hhmm 은 'HH:MM'"])
-        s.remember("date", f"{t.month:02d}-{t.day:02d}")
+        s.remember_at(t)
         return t.isoformat()
 
     @tool
@@ -594,7 +626,7 @@ def make_tools(s: JudgeSession) -> list:
             t = calc.shift_date(_iso(base), days, hhmm)
         except (ValueError, OverflowError):  # OverflowError: days 가 너무 커서 날짜를 넘을 때
             return _refuse(["base 는 ISO 날짜·시각, hhmm 은 'HH:MM', days 는 앞뒤 며칠"])
-        s.remember("date", f"{t.month:02d}-{t.day:02d}")
+        s.remember_at(t)
         s.events.append("shift_date")
         return t.isoformat()
 

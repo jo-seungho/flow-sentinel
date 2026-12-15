@@ -15,6 +15,10 @@
     date      날짜. "12월 15일" → "12-15". 빗금 "12/15", "1/20(수)" 도 날짜로 본다.
               빗금 a/b 는 진분수 모양(a < b ≤ 12)이고 뒤에 요일이 안 붙으면 분수("1/3", "3/8"), 아니면 날짜.
               (실제 실행에서 "12/15" 가 80%로 잘못 읽혀 정상 초안이 막혔던 것을 고침)
+              "2026-12-16", "2026.12.16" 도 "12-16". 달 없이 "15일"만 쓰면 "??-15"(어느 달이든 15일).
+              (G13: 막힌 "12/16"을 AI가 표기만 바꿔 다시 올려 통과한 적이 있다. 표기를 바꿔도 같은 날짜로 읽는다)
+    time      시각. "오후 3시" → "15:00", "오전 10시 반" → "10:30", "저녁 7시" → "19:00", "15:00" → "15:00".
+              오전·오후 없이 "3시"만 쓰면 "03:00|15:00"(둘 중 하나). 대조는 guardrails 가 한다.
 """
 
 from __future__ import annotations
@@ -55,6 +59,29 @@ _KM = re.compile(r"(\d+(?:\.\d+)?)\s*(?:km|키로|킬로)", re.IGNORECASE)
 _COUNT = re.compile(r"(\d+)\s*(?:개|다발|송이)")
 _DATE = re.compile(r"(\d{1,2})\s*월\s*(\d{1,2})\s*일")
 _WEEKDAY_AFTER = re.compile(r"\s*\(?\s*[월화수목금토일](?:요일)?\s*\)?")
+# 연도가 붙은 날짜: 2026-12-16, 2026.12.16, 2026/12/16, 2026. 12. 16
+_YMD = re.compile(r"(?<!\d)\d{4}\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})(?!\d)")
+# 달 없이 날만: "15일". "3일 안에", "15일 전까지" 처럼 기간을 말하는 것은 뺀다.
+_DAY_ONLY = re.compile(r"(?<![\d.])(\d{1,2})\s*일(?!\s*(?:간|동안|안|뒤|후|전|만|이내|째|마다|치|분))")
+# 시각: "오후 3시", "3시 30분", "10시 반", "15시". '시간'(길이)은 뺀다.
+_MERIDIEM_AM = ("오전", "아침", "새벽")
+_MERIDIEM_PM = ("오후", "낮", "저녁", "밤")
+_CLOCK = re.compile(r"(?:(?P<mer>오전|오후|아침|새벽|낮|저녁|밤)\s*)?(?<!\d)(?P<h>\d{1,2})\s*시(?!간)"
+                    r"(?:\s*(?P<m>\d{1,2})\s*분|\s*(?P<half>반))?")
+_HHMM = re.compile(r"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])")
+
+
+def _clock_value(mer: str | None, h: int, m: int) -> str | None:
+    """시각 하나를 "HH:MM" 로. 오전·오후가 없고 1~11시면 "HH:MM|HH:MM"(둘 중 하나)."""
+    if not (0 <= h <= 24 and 0 <= m < 60):
+        return None
+    if mer in _MERIDIEM_PM and h < 12:
+        return f"{h + 12:02d}:{m:02d}"
+    if mer in _MERIDIEM_AM:
+        return f"{h % 12:02d}:{m:02d}"
+    if mer is None and 1 <= h <= 11:
+        return f"{h:02d}:{m:02d}|{h + 12:02d}:{m:02d}"
+    return f"{h % 24:02d}:{m:02d}"
 
 
 def _slash_is_date(a: int, b: int, after: str) -> bool:
@@ -111,7 +138,20 @@ def _money(text: str) -> set[int]:
 def extract(text: str) -> set[Num]:
     """문장 속 숫자를 종류별로 전부 뽑는다."""
     nums: set[Num] = set()
-    plain = _DATE.sub(" ", text)  # 날짜 숫자가 다른 종류로 잘못 잡히지 않게
+    for m in _YMD.finditer(text):
+        nums.add(Num("date", f"{int(m.group(1)):02d}-{int(m.group(2)):02d}"))
+    for m in _HHMM.finditer(text):
+        nums.add(Num("time", f"{int(m.group(1)):02d}:{m.group(2)}"))
+    # 날짜·시각 숫자가 다른 종류로 잘못 잡히지 않게 지운다
+    plain = _HHMM.sub(" ", _DATE.sub(" ", _YMD.sub(" ", text)))
+    for m in _CLOCK.finditer(plain):
+        minute = 30 if m.group("half") else int(m.group("m") or 0)
+        v = _clock_value(m.group("mer"), int(m.group("h")), minute)
+        if v:
+            nums.add(Num("time", v))
+    for m in _DAY_ONLY.finditer(plain):
+        if 1 <= int(m.group(1)) <= 31:
+            nums.add(Num("date", f"??-{int(m.group(1)):02d}"))
     for v in _money(_COUNT.sub(" ", _PERCENT.sub(" ", plain))):
         nums.add(Num("won", v))
     for m in _PERCENT.finditer(plain):

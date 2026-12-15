@@ -25,7 +25,7 @@ from fractions import Fraction
 from . import numbers
 
 # 초안에서 대조하는 숫자 종류. 퍼센트와 분수는 같은 '비율'로 본다.
-CHECKED_KINDS = ("won", "ratio", "count", "date")
+CHECKED_KINDS = ("won", "ratio", "count", "date", "time")
 # 계산 없이도 늘 쓸 수 있는 값: "1개당 4만 5천 원" 의 1개
 ALWAYS_ALLOWED = {"count": {1}}
 
@@ -33,9 +33,31 @@ ALWAYS_ALLOWED = {"count": {1}}
 def _bucket(n: numbers.Num) -> tuple[str, object] | None:
     if n.kind in ("percent", "fraction"):
         return ("ratio", Fraction(n.value))
-    if n.kind in ("won", "count", "date"):
+    if n.kind in ("won", "count", "date", "time"):
         return (n.kind, n.value)
     return None  # 시간 길이·거리는 대조하지 않는다
+
+
+def _choices(v: object) -> set[str]:
+    """시각 "03:00|15:00"(오전·오후 없이 쓴 3시)은 둘 중 하나라 둘로 펼친다."""
+    return set(str(v).split("|"))
+
+
+def is_allowed(kind: str, v: object, allowed: set) -> bool:
+    """초안 값 하나가 허용 장부에 있나. 날짜·시각은 표기가 덜 적힌 쪽을 넓게 맞춘다.
+    - 날짜: 달 없는 "??-15" 는 장부에 15일이 하나라도 있으면, 장부의 "??-15" 는 어느 달 15일이든 맞는다.
+    - 시각: 오전·오후 없는 "3시"("03:00|15:00")는 둘 중 하나라도 장부에 있으면 맞는다."""
+    if v in allowed or v in ALWAYS_ALLOWED.get(kind, set()):
+        return True
+    if kind == "time":
+        have = set().union(*(_choices(a) for a in allowed)) if allowed else set()
+        return bool(_choices(v) & have)
+    if kind == "date":
+        day = str(v)[-2:]
+        if str(v).startswith("??"):
+            return any(str(a)[-2:] == day for a in allowed)
+        return f"??-{day}" in allowed
+    return False
 
 
 def ledger_from_text(text: str) -> dict[str, set]:
@@ -55,6 +77,10 @@ def _fmt(kind: str, v: object) -> str:
         return f"{float(v) * 100:g}%"
     if kind == "count":
         return f"{v}개"
+    if kind == "date" and str(v).startswith("??-"):
+        return f"{int(str(v)[3:])}일"
+    if kind == "time":
+        return " 또는 ".join(sorted(_choices(v)))
     return str(v)
 
 
@@ -74,7 +100,7 @@ def check_draft_numbers(draft: str, allowed: dict[str, set], before: dict[int, s
     paired_ok = _paired_old_amounts(draft, before)
     for n in numbers.extract(draft):
         b = _bucket(n)
-        if b is None or b[1] in allowed.get(b[0], set()) | ALWAYS_ALLOWED.get(b[0], set()):
+        if b is None or is_allowed(b[0], b[1], allowed.get(b[0], set())):
             continue
         if b[0] == "won" and b[1] in before and b[1] in paired_ok:
             continue
@@ -158,16 +184,19 @@ def strip_known_ids(text: str, known: set[str]) -> str:
     '15889999원'도 지우지 않는다: 번호의 출처가 금액의 근거는 아니다)."""
     if not known:
         return text
-    def once(t: str) -> str:
-        out, last = [], 0
-        for start, end, digits in _id_spans(t):
-            if _segmentable(digits, known):
-                out += [t[last:start], " " * (end - start)]
-                last = end
-        return "".join(out) + t[last:]
-    text = once(text)
-    text = _DATE_TIME.sub(lambda m: " " * len(m.group()), text)
-    return once(text)  # 날짜가 붙어 한 덩어리로 묶였던 번호도 다시 본다
+    def blank(t: str, spans: list[tuple[int, int]]) -> str:
+        for start, end in spans:
+            t = t[:start] + " " * (end - start) + t[end:]
+        return t
+
+    def known_spans(t: str) -> list[tuple[int, int]]:
+        return [(start, end) for start, end, digits in _id_spans(t) if _segmentable(digits, known)]
+
+    text = blank(text, known_spans(text))
+    # 날짜가 붙어 한 덩어리로 묶였던 번호도 다시 본다. 날짜·시각은 지운 글에서 번호 자리만 찾고,
+    # 돌려주는 글에선 날짜·시각을 그대로 둔다(뒤이은 숫자 대조가 날짜·시각도 보게).
+    dated = _DATE_TIME.sub(lambda m: " " * len(m.group()), text)
+    return blank(text, known_spans(dated))
 
 
 def _unknown_clusters(text: str) -> list[str]:
