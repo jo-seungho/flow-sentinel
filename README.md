@@ -114,7 +114,8 @@ uv run flow-sentinel reset
    판례가 계획서와 다르면 AI는 스스로 고르지 않고 '물음'으로 남긴다.
 5. '물음'은 "AI가 여쭤봐요" 화면으로 뜬다(AI 물음, 근거 조항·판례). 사장님이 어떻게 할지 적으면 그 답이 판례(decision `답`)로 남아
    다음 메시지부터 근거가 되고, 거절·취소처럼 바로 "규칙으로 넣을까요?"로 이어진다. 그냥 Enter 면 기록만 남는다.
-   그 고객에게 이번 답장을 다시 쓰지는 않는다(이번 건은 사장님이 직접 챙긴다).
+   답하면 AI가 그 답을 근거로 같은 문자를 한 번 더 판단해 답장 초안을 쓰고, 그 초안도 승인 화면을 거친다
+   (답이 "답장하지 마"라는 뜻이면 침묵). 다시 판단해도 물음이면 더 묻지 않고 진행 예정에 남는다.
 
 이미 처리한 메시지는 다시 돌려도 건너뛴다. `--until F4` 를 주면 F4 까지만 돌고 멈추고, 다시 `run` 하면 이어서 돈다.
 처음부터 다시 하려면 `reset` 후 `plan` 부터.
@@ -123,10 +124,18 @@ uv run flow-sentinel reset
 거절·취소엔 "규칙으로 넣을까요?" 답 `promote`(`true`/`false`, 없으면 아니요)를, `true` 면 새 계획서 안을 쓸지 `promote_review`(`approve`/`reject`, 없으면 보류)를 같이 적는다.
 파일에 답이 없는 발송은 보내지 않고 '보류'로 기록한다(사람이 판정한 게 아니라 판례는 안 남긴다). AI는 이 파일을 못 본다.
 AI가 '물음'으로 끝낸 메시지의 답은 `questions` 에 적는다(`answer`, 그리고 같은 방식의 `promote`·`promote_review`). 없으면 기록만 남는다.
+사장님이 답한 뒤 AI가 이어 쓴 초안의 답은 그 칸의 `then` 에만 적는다(`approvals` 의 한 칸과 같은 모양). `approvals` 는 AI가 묻지 않고
+바로 보내려 한 초안에만 쓴다. `then` 이 없으면 이어 쓴 초안은 보류다. AI가 어느 길로 갈지는 정해 줄 수 없어서 두 길을 다 적어 두되,
+"반액 환불해줘"라고 답해 놓고 그대로 쓴 초안을 같은 말로 거절하는 기록이 생기지 않게 칸을 나눈다.
 
 ```json
-"F6": [{"decision": "reject", "message": "확정 문자는 선금 들어온 거 내가 보고 보낼게.", "promote": true, "promote_review": "approve"}],
-"F4": [{"decision": "reject", "message": "수진 님은 단골이라 이번만 반액 환불해줘.", "promote": false}]
+"approvals": {
+  "F6": [{"decision": "reject", "message": "확정 문자는 선금 들어온 거 내가 보고 보낼게.", "promote": true, "promote_review": "approve"}],
+  "F4": [{"decision": "reject", "message": "수진 님은 단골이라 이번만 반액 환불해줘.", "promote": false}]
+},
+"questions": {
+  "F4": {"answer": "수진 님은 단골이라 이번만 반액 환불해줘.", "promote": false, "then": [{"decision": "approve"}]}
+}
 ```
 
 ### 판례를 규칙으로
