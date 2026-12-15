@@ -245,6 +245,18 @@ def test_calc_tools_refuse_wrong_shaped_values(tmp_path):
     assert json.loads(tools["calc_quote"].invoke(F1_QUOTE))["subtotal"] == 180000
 
 
+def test_calc_quote_refuses_non_integer_qty_instead_of_rounding(tmp_path):
+    """수량 2.5 를 2 로, True 를 1 로 말없이 바꿔 견적을 내지 않는다. dev 에서 되던 '4', 4.0 은 그대로 된다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    _, tools = session_and_tools(owner, state, ev["F1"])
+    for qty in (2.5, True, "2.5"):
+        out = tools["calc_quote"].invoke({**F1_QUOTE, "items": [{"name": "꽃다발", "qty": qty}]})
+        assert out.startswith("거부:") and "정수" in out, qty
+    for qty in ("4", 4.0):
+        out = tools["calc_quote"].invoke({**F1_QUOTE, "items": [{"name": "꽃다발", "qty": qty}]})
+        assert json.loads(out)["subtotal"] == 180000, qty
+
+
 def test_f3_correction_draft_may_repeat_the_case_date(tmp_path):
     """실제 실행: 정정 메시지엔 날짜가 없어서 초안의 '내일(12/15) 그대로' 가 막혔던 것."""
     owner, state, ev = setup_shop(tmp_path, "flower")

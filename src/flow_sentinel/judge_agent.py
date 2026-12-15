@@ -441,10 +441,16 @@ def make_tools(s: JudgeSession) -> list:
         if (deposit_over is None) != (deposit_percent is None):
             return _refuse(["deposit_over 와 deposit_percent 는 둘 다 주거나 둘 다 null"])
         # 품목 모양이 틀리면(qty 없음, 수량이 글자 등) 계산이 죽지 않게 여기서 돌려보낸다
+        def _qty(v: Any) -> int:
+            # 2.5 → 2, True → 1 처럼 말없이 바꾸지 않는다. "4", 4.0 은 dev 에서도 되던 값이라 받는다.
+            if isinstance(v, bool) or (isinstance(v, float) and not v.is_integer()):
+                raise ValueError(v)
+            return int(v)
+
         try:
-            items = [{"name": str(i["name"]), "qty": int(i["qty"])} for i in items]
+            items = [{"name": str(i["name"]), "qty": _qty(i["qty"])} for i in items]
         except (KeyError, TypeError, ValueError):
-            return _refuse(['items 는 [{"name": 품목 이름, "qty": 수량 숫자}] 모양으로 줘라'])
+            return _refuse(['items 는 [{"name": 품목 이름, "qty": 수량}] 모양으로, qty 는 정수로 줘라 (2.5 같은 수는 안 된다)'])
         rate = Fraction(str(deposit_percent)) / 100 if deposit_percent is not None else None
         if deposit_over is not None:
             problems = need_clause_numbers(clause_ids, "won", [deposit_over]) + need_clause_numbers(clause_ids, "ratio", [rate])
