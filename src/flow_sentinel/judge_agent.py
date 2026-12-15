@@ -211,7 +211,7 @@ class JudgeSession:
 
     def read_sources(self) -> str:
         """AI가 이번 메시지에서 읽은 자료의 글: 고객 문자, 조회한 가게 자료, 읽은 판례.
-        초안의 날짜·시각은 여기 있거나 코드가 계산한 값이어야 한다(금액·수량은 여기서 허용하지 않는다)."""
+        초안의 날짜·시각·기간 일수는 여기 있거나 코드가 계산한 값이어야 한다(금액·수량은 여기서 허용하지 않는다)."""
         texts = [self.event.text]
         texts += [json.dumps(self.fact_file(n), ensure_ascii=False) for n in sorted(self.looked_up) if n in self.fact_files()]
         if self.precedents_read:
@@ -276,10 +276,11 @@ class JudgeSession:
                 date, time = _date_time(_iso(c["facts"]["target_at"]))
                 allowed["date"].add(date)
                 allowed["time"].add(time)
-        # 날짜·시각은 AI가 읽은 자료(고객 문자, 조회한 가게 자료, 판례)에 있으면 쓸 수 있다
+        # 날짜·시각·기간 일수("7일 이내")는 AI가 읽은 자료(고객 문자, 조회한 가게 자료, 판례)에 있으면 쓸 수 있다
         read = guardrails.ledger_from_text(self.read_sources())
         allowed["date"] |= read["date"]
         allowed["time"] |= read["time"]
+        allowed["days"] |= read["days"]
         # 수량은 이번 고객 문자 원문에 적힌 것만 쓸 수 있다("라떼 6잔 주문 확인했어요"). 분류가 품목으로 못 잡아도 된다.
         # 가게 자료·판례 속 수량과 금액은 여기서 허용하지 않는다(금액은 계산 도구나 조항에서만).
         allowed["count"] |= guardrails.ledger_from_text(self.event.text)["count"]

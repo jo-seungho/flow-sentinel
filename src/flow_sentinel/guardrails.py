@@ -25,7 +25,7 @@ from fractions import Fraction
 from . import numbers
 
 # 초안에서 대조하는 숫자 종류. 퍼센트와 분수는 같은 '비율'로 본다.
-CHECKED_KINDS = ("won", "ratio", "count", "date", "time")
+CHECKED_KINDS = ("won", "ratio", "count", "date", "time", "days")
 # 계산 없이도 늘 쓸 수 있는 값: "1개당 4만 5천 원" 의 1개
 ALWAYS_ALLOWED = {"count": {1}}
 
@@ -33,7 +33,7 @@ ALWAYS_ALLOWED = {"count": {1}}
 def _bucket(n: numbers.Num) -> tuple[str, object] | None:
     if n.kind in ("percent", "fraction"):
         return ("ratio", Fraction(n.value))
-    if n.kind in ("won", "count", "date", "time"):
+    if n.kind in ("won", "count", "date", "time", "days"):
         return (n.kind, n.value)
     return None  # 시간 길이·거리는 대조하지 않는다
 
@@ -77,6 +77,8 @@ def _fmt(kind: str, v: object) -> str:
         return f"{float(v) * 100:g}%"
     if kind == "count":
         return f"{v}개"
+    if kind == "days":
+        return f"{v}일(기간)"
     if kind == "date" and str(v).startswith("??-"):
         return f"{int(str(v)[3:])}일"
     if kind == "time":

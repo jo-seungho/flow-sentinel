@@ -576,3 +576,28 @@ def test_count_written_in_customer_message_may_appear_in_draft(tmp_path, monkeyp
     assert s.send_problems("라떼 7잔 주문 확인했습니다.", ["C1"], check_approval=False) == [
         "초안의 7개 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요"]
     assert s.send_problems("한 잔 5천원이에요.", ["C1"], check_approval=False)  # 금액은 손님 문자에 있어도 안 됨
+
+
+def test_period_days_in_draft_are_checked_like_dates(tmp_path, monkeypatch):
+    """"7일 이내 환불", "3일 전까지 취소" 같은 기간의 일수도 대조한다. 읽은 자료(고객 문자·조회한 가게 자료·판례)나
+    인용한 조항에 그 일수가 있어야 초안에 쓸 수 있다. 전에는 '일' 뒤에 이내·전·후 등이 붙으면 검사 없이 나갔다."""
+    from flow_sentinel.numbers import of_kind
+    from judge_fixtures import FACTS
+    from flow_sentinel.schemas import MessageFacts
+
+    assert of_kind("7일 이내 환불, 3일 전까지 취소, 15일 전까지 입금", "days") == {7, 3, 15}
+    assert of_kind("15일 오후 3시", "days") == set() and of_kind("15일 오후 3시", "date") == {"??-15"}
+
+    monkeypatch.setitem(FACTS, "Q7", MessageFacts(kind="새 요청", summary="환불 기한 문의"))
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    e = ev["F1"].model_copy(update={"id": "Q7", "text": "받고 나서 3일 안에 말하면 바꿔 주시나요?"})
+    s, tools = session_and_tools(owner, state, e)
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools[name].invoke({})
+    tools["record_decision"].invoke({"action": "처리", "reason": "교환 문의", "clause_ids": ["C1"]})
+    bad = s.send_problems("받으신 뒤 7일 이내면 환불해 드려요.", ["C1"], check_approval=False)
+    assert bad == ["초안의 7일(기간) 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요"]
+    assert s.send_problems("말씀하신 3일 안이면 확인해 볼게요.", ["C1"], check_approval=False) == []  # 손님 문자에 있음
+    # 인용한 조항에 적힌 일수면 쓸 수 있다
+    monkeypatch.setattr(type(s), "clause_text", lambda self, ids: "받은 뒤 7일 이내 환불")
+    assert s.send_problems("받으신 뒤 7일 이내면 환불해 드려요.", ["C1"], check_approval=False) == []
