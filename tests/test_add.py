@@ -43,3 +43,11 @@ def test_add_accepts_amount_in_looked_up_shop_data(tmp_path):
     assert tools["calc_add"].invoke({"amounts": [180000, 60000], "clause_ids": []}).startswith("거부:")
     tools["lookup"].invoke({"name": "stock"})  # 꽃바구니 단가 60,000원이 가게 자료에 있다
     assert json.loads(tools["calc_add"].invoke({"amounts": [180000, 60000], "clause_ids": []}))["total"] == 240000
+
+
+def test_time_gap_refuses_infinite_or_nan_hours(tmp_path):
+    """check_time_gap 의 min_hours 에 무한대·NaN 이 오면 예외로 죽었다. 다른 계산 도구처럼 '거부:'를 돌려준다."""
+    _, tools = ready(tmp_path)
+    for bad in (float("inf"), float("-inf"), float("nan")):
+        out = tools["check_time_gap"].invoke({"end": "2026-12-15T15:00:00+09:00", "min_hours": bad, "clause_ids": ["C5"]})
+        assert out.startswith("거부:"), bad

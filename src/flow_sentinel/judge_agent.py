@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import json
+import math
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -684,6 +685,8 @@ def make_tools(s: JudgeSession) -> list:
     def check_time_gap(end: str, min_hours: float, clause_ids: list[str], start: str | None = None) -> str:
         """start 부터 end 까지가 min_hours 이상인지 (예: 수업 24시간 전 연락, 2시간 안 급한 주문).
         start 를 비우면 메시지 받은 시각. min_hours 는 조항 숫자 그대로."""
+        if not math.isfinite(min_hours):  # 무한대·NaN 은 int() 에서 예외로 죽는다
+            return _refuse(["min_hours 는 조항에 적힌 시간 숫자로 줘라 (예: 24)"])
         problems = need_clause_numbers(clause_ids, "hours", [int(min_hours)])
         if problems:
             return _refuse(problems)
