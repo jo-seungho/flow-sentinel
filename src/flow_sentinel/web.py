@@ -637,6 +637,10 @@ class WebApp:
 # ---------------------------------------------------------------- HTTP
 
 
+MAX_BODY = 100_000  # 요청 본문 최대 바이트. 넘으면 "글이 너무 길어요"로 거절한다
+DISCARD_MAX = 5_000_000  # 거절할 때 읽어 버리는 최대 바이트. 이보다 크면 나머지는 안 읽고 연결을 닫는다
+
+
 def make_handler(app: WebApp, port: int):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
@@ -651,8 +655,22 @@ def make_handler(app: WebApp, port: int):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if getattr(self, "_unread", 0):  # 다 읽어 버리지 못한 본문이 남았으면 답한 뒤 연결을 닫는다
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
+
+        def _discard_body(self, n: int) -> None:
+            """너무 긴 본문도 먼저 읽어 버린다. 안 읽고 답하면 보내던 쪽(브라우저)이 윈도우에서
+            안내 문장 대신 '연결이 끊김' 오류를 받는다(WinError 10053). 조각으로 읽어 메모리에 쌓지 않고,
+            DISCARD_MAX 를 넘는 부분은 읽지 않고 답한 뒤 연결을 닫는다."""
+            left = min(n, DISCARD_MAX)
+            while left > 0:
+                chunk = self.rfile.read(min(left, 64 * 1024))
+                if not chunk:
+                    break
+                left -= len(chunk)
+            self._unread = n - min(n, DISCARD_MAX) + left
 
         def _json(self, status: int, data: Any) -> None:
             self._send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
@@ -690,7 +708,8 @@ def make_handler(app: WebApp, port: int):
             owner = parse_qs(url.query).get("owner", [None])[0]
             try:
                 n = int(self.headers.get("Content-Length") or 0)
-                if n > 100_000:
+                if n > MAX_BODY:
+                    self._discard_body(n)
                     raise UserError("글이 너무 길어요. 줄여서 다시 넣어 주세요.")
                 body = json.loads(self.rfile.read(n) or b"{}")
                 if not isinstance(body, dict):
