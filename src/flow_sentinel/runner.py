@@ -21,7 +21,15 @@ deepagents 의 답은 승인/거절 두 가지뿐이라 '취소'는 거절에 �
 
 AI가 '물음'으로 끝내면(계획서에 없는 상황이라 지어내지 않고 멈춤) 사장님께 그 물음을 보여주고 답을 받는다.
 답하면 그 답이 판례(decision '답')로 남아 다음 메시지부터 근거가 된다. 답하지 않으면(나중에 볼게요) 기록만 남는다.
-그 고객에게 이번 메시지 답장을 다시 쓰지는 않는다(이번 건은 사장님이 직접 챙긴다).
+답하면 AI가 그 답(판례)을 근거로 같은 문자를 한 번 더 판단해 손님 답장 초안을 쓴다. 초안은 다른 발송과 똑같이
+승인 화면을 거친다. 다시 판단해도 물음이면 더 묻지 않고 진행 예정에 남긴다(끝없이 묻지 않게, 다시 판단은 한 번).
+사장님 답이 "답장하지 마"라는 뜻이면 AI가 침묵을 고르고 그 답 판례를 근거로 댄다.
+
+사장님 화면에 뜨는 카드 순서(물음에 답한 경우):
+    물음 카드 → (답) → "규칙으로 넣을까요?" → 이어 쓴 초안의 승인 카드 → (규칙으로 '네'였으면) 새 계획서 안 카드
+"규칙으로?"를 초안보다 먼저 묻는 까닭: 방금 적은 답에 대한 물음이라 그 답이 화면에 남아 있을 때 묻는 게 덜 헷갈리고,
+거절·취소 때와 같은 순서(사유를 적자마자 "규칙으로?")다. 새 계획서는 메시지 처리가 다 끝난 뒤에 만들어서,
+이어 쓰는 초안은 지금 계획서와 방금 받은 답으로 판단한다.
 
 거절·취소·답으로 판례가 생기면 바로 이어서 "이번 판례를 규칙으로 반영해서 새 계획서를 만들까요?"를 묻는다.
 '네'면 그 메시지 처리가 끝난 뒤 promote.py 가 새 계획서 안을 만들고, 사장님이 그 안을 고를지 정한다.
@@ -50,6 +58,7 @@ from .judge_agent import (
     JudgeSession,
     add_pending_for,
     build_judge_agent,
+    continue_message,
     kickoff_message,
     load_events,
     new_session,
@@ -217,6 +226,9 @@ class ScriptedApprover:
         self.interactive = interactive
         self.say = say
         self.last: dict[str, dict] = {}  # 이벤트별로 마지막에 꺼낸 답 (규칙 반영 답을 여기서 읽는다)
+        # 판례별로 '규칙으로?'를 물을 때 쓴 답. 한 메시지에서 물음 답과 이어 쓴 초안 거절로 판례가 둘 생길 수 있어서
+        # 새 계획서 안을 쓸지(promote_review)는 이벤트가 아니라 판례로 찾는다.
+        self.promote_src: dict[str, dict] = {}
         for eid, answers in self.approvals.items():
             for a in answers:
                 if a.get("decision") not in DECISIONS:
@@ -271,7 +283,8 @@ class ScriptedApprover:
     def ask_promote(self, req: SendRequest | QuestionRequest, precedent_id: str) -> bool:
         if req.event.id in self.ask_ids and self.interactive is not None:
             return self.interactive.ask_promote(req, precedent_id)
-        yes = bool(self.last.get(req.event.id, {}).get("promote", False))
+        self.promote_src[precedent_id] = self.last.get(req.event.id, {})
+        yes = bool(self.promote_src[precedent_id].get("promote", False))
         self.say(f"{PROMOTE_QUESTION.format(pid=precedent_id)} → {'네' if yes else '아니요'}  (파일 답)")
         return yes
 
@@ -279,7 +292,8 @@ class ScriptedApprover:
         if view.event_id in self.ask_ids and self.interactive is not None:
             return self.interactive.review_promotion(view)
         self.say(render_promotion(view))
-        answer = self.last.get(view.event_id, {}).get("promote_review")
+        src = self.promote_src.get(view.precedent.get("id", ""), self.last.get(view.event_id, {}))
+        answer = src.get("promote_review")
         if answer is None:
             self.say("→ 보류: 답 파일에 promote_review 가 없어서 계획서를 바꾸지 않았어요")
             return "hold"
@@ -406,11 +420,12 @@ class _Gate:
         return {"type": "reject", "message": f"{msg} {then}"}
 
 
-def _ask_owner(s: JudgeSession, gate: _Gate, approver: Approver, out: EventOutcome) -> None:
-    """AI가 물음으로 끝냈다. 사장님께 물음을 보여주고, 답하면 판례로 남기고 '규칙으로 넣을까요?'까지 묻는다."""
+def _ask_owner(s: JudgeSession, gate: _Gate, approver: Approver, out: EventOutcome) -> tuple[str, str] | None:
+    """AI가 물음으로 끝냈다. 사장님께 물음을 보여주고, 답하면 판례로 남기고 '규칙으로 넣을까요?'까지 묻는다.
+    사장님 답과 그 판례 번호를 돌려준다(이어서 다시 판단할 때 쓴다). 답이 없으면 None."""
     ask = getattr(approver, "answer_question", None)
     if ask is None:  # 평가용 사장님 대역 등: 묻지 않고 기록만
-        return
+        return None
     dec = s.decision or {}
     plan = (s.plan_record() or {}).get("plan", {"clauses": []})
     by_id = {c["id"]: c for c in plan["clauses"]}
@@ -421,26 +436,42 @@ def _ask_owner(s: JudgeSession, gate: _Gate, approver: Approver, out: EventOutco
         if waiting.get("status") == s.history.WAITING:
             # 같은 물음이 이미 사장님 답을 기다리고 있다. 사장님 폰에 두 번 띄우지 않는다.
             out.owner.append(f"같은 물음이 진행 예정 {pending_id}에서 답을 기다려요")
-            return
+            return None
     q = QuestionRequest(
         event=s.event, case_id=dec.get("case_id"), question=dec.get("question") or dec.get("reason", ""),
         clause_lines=[f"{c}. {by_id[c]['when']} → {by_id[c]['then']}" for c in dec.get("clause_ids", []) if c in by_id],
         precedents=[cited_p[p] for p in dec.get("precedent_ids", []) if p in cited_p],
         detail=dec.get("reason", "") if dec.get("question") else "", pending_id=pending_id,
     )
+    earlier = s.history.pending(pending_id) if pending_id == s.event.id else None
+    if earlier and earlier.get("status") == "사장님 답함" and earlier.get("precedent_id"):
+        # 끊기기 전 시도에서 사장님이 이 메시지의 물음에 이미 답했다. 다시 묻지 않고, 판례도 새로 만들지 않는다.
+        answer, pid = earlier["answer"], earlier["precedent_id"]
+        s.history.add_decision({"event_id": s.event.id, "customer": s.event.customer, "case_id": q.case_id,
+                                "action": "사장님 답", "reason": answer, "precedent_ids": [pid],
+                                "earlier_answer": True})
+        out.owner.append(f"답: {answer}")
+        gate.say(f"[끊기기 전에 받은 사장님 답(판례 {pid})으로 이어가요]")
+        promo = (s.precedents.get(pid) or {}).get("promotion")
+        if promo is None:  # '규칙으로 넣을까요?'에 아직 답하지 않았다
+            gate._ask_promote(q, pid)
+        elif promo.get("answer") == "네" and "result" not in promo:  # '네'였는데 새 계획서 안을 아직 못 만들었다
+            gate.to_promote.append(pid)
+        return answer, pid
     answer = ask(q)
     if not answer:
         out.owner.append("나중에 볼게요")  # 진행 예정에 그대로 남는다
-        return
-    if pending_id:
-        s.history.close_pending(pending_id, "사장님 답함", answer)
+        return None
     pid = s.precedents.add(customer=s.event.customer, case_id=q.case_id or "",
                            situation=f"고객: {s.event.text} / AI 물음: {q.question}", decision="답", reason=answer)
+    if pending_id:
+        s.history.close_pending(pending_id, "사장님 답함", answer, precedent_id=pid)
     s.history.add_decision({"event_id": s.event.id, "customer": s.event.customer, "case_id": q.case_id,
                             "action": "사장님 답", "reason": answer, "precedent_ids": [pid]})
     out.owner.append(f"답: {answer}")
     gate.say(f"[사장님 답 → 판례 {pid}로 기록]")
     gate._ask_promote(q, pid)
+    return answer, pid
 
 
 def handle_event(
@@ -475,37 +506,67 @@ def handle_event(
 
     say(f"\n━━ {event.id} · {event.customer} · {event.received_at[:16].replace('T', ' ')}")
     say(f"고객: {event.text}")
-    result = agent.invoke({"messages": [{"role": "user", "content": kickoff_message(event)}]}, config, version="v2")
-    while result.interrupts:
-        show_tools()
-        resumes: dict[str, Any] = {}
-        for intr in result.interrupts:
-            resumes[intr.id] = {"decisions": [gate.answer(r) for r in intr.value["action_requests"]]}
-        # 멈춘 곳이 하나면 값만, 여러 개면 {interrupt id: 값} 으로 넘긴다 (plan_agent.py 와 같은 방식)
-        resume = next(iter(resumes.values())) if len(resumes) == 1 else resumes
-        result = agent.invoke(Command(resume=resume), config, version="v2")
-    show_tools()
 
-    if s.decision is None:
-        # 침묵도 물음도 기록이다. AI가 기록 없이 끝내면 코드가 '물음'으로 남겨 사장님 눈에 띄게 한다.
-        s.decision = {"event_id": event.id, "customer": event.customer, "action": "물음",
-                      "reason": "[코드] AI가 판단을 기록하지 않고 끝났어요. 사장님이 직접 봐 주세요",
-                      "clause_ids": [], "precedent_ids": [], "case_id": None}
-        s.decision["pending_id"] = add_pending_for(s, s.decision["reason"])
-        s.history.add_decision(s.decision)
+    def drive(payload: Any) -> None:
+        """에이전트를 돌린다. send_message 에서 멈추면 승인 화면을 거쳐 이어 간다."""
+        result = agent.invoke(payload, config, version="v2")
+        while result.interrupts:
+            show_tools()
+            resumes: dict[str, Any] = {}
+            for intr in result.interrupts:
+                resumes[intr.id] = {"decisions": [gate.answer(r) for r in intr.value["action_requests"]]}
+            # 멈춘 곳이 하나면 값만, 여러 개면 {interrupt id: 값} 으로 넘긴다 (plan_agent.py 와 같은 방식)
+            resume = next(iter(resumes.values())) if len(resumes) == 1 else resumes
+            result = agent.invoke(Command(resume=resume), config, version="v2")
+        show_tools()
+
+    def settle() -> None:
+        if s.decision is None:
+            # 침묵도 물음도 기록이다. AI가 기록 없이 끝내면 코드가 '물음'으로 남겨 사장님 눈에 띄게 한다.
+            s.decision = {"event_id": event.id, "customer": event.customer, "action": "물음",
+                          "reason": "[코드] AI가 판단을 기록하지 않고 끝났어요. 사장님이 직접 봐 주세요",
+                          "clause_ids": [], "precedent_ids": [], "case_id": None}
+            s.decision["pending_id"] = add_pending_for(s, s.decision["reason"])
+            s.history.add_decision(s.decision)
+
+    def report(sent_before: int) -> None:
+        d = s.decision or {}
+        if d["action"] == "물음":
+            say(f"→ 사장님께 물음: {d['reason']}")
+        else:
+            say(f"→ {d['action']}" + (f" (건 {d['case_id']})" if d.get("case_id") else "") + f": {d['reason']}")
+        sent = s.events.count("send:ok") - sent_before
+        if sent:
+            say(f"→ 보냄 {sent}통 (모의 발송: state/{owner.id}/outbox.jsonl)")
+
+    drive({"messages": [{"role": "user", "content": kickoff_message(event)}]})
+    settle()
+    report(0)
+
+    if s.decision["action"] == "물음":
+        got = _ask_owner(s, gate, approver, out)
+        if got:
+            # 사장님 답을 근거로 같은 문자를 한 번 더 판단한다. 같은 대화(thread)에 이어 붙여서
+            # LangSmith 에서도 물음 전·후가 같은 run:<가게>:<이벤트> 이름과 thread_id 로 묶인다.
+            answer, pid = got
+            say(f"[사장님 답(판례 {pid})으로 같은 문자를 다시 판단해요]")
+            s.start_continuation(answer, pid)
+            before = s.events.count("send:ok")
+            drive({"messages": [{"role": "user", "content": continue_message(answer, pid)}]})
+            settle()
+            if s.decision["action"] == "물음":
+                # 다시 판단해도 사장님이 정할 게 남았다. 더 묻지 않고 진행 예정에 다시 둔다(한 번에서 멈춤).
+                if s.decision.get("pending_id"):
+                    s.history.reopen_pending(s.decision["pending_id"],
+                                             s.decision.get("question") or s.decision["reason"])
+                say("→ 다시 판단해도 사장님이 정하실 게 남았어요. 더 여쭙지 않고 진행 예정에 남겨요: "
+                    + s.decision["reason"])
+            else:
+                report(before)
     s.history.mark_processed(event.id)
 
     out.action, out.reason, out.case_id = s.decision["action"], s.decision["reason"], s.decision.get("case_id")
     out.sent = s.events.count("send:ok")
-    if out.action == "물음":
-        say(f"→ 사장님께 물음: {out.reason}")
-    else:
-        say(f"→ {out.action}" + (f" (건 {out.case_id})" if out.case_id else "") + f": {out.reason}")
-    if out.sent:
-        say(f"→ 보냄 {out.sent}통 (모의 발송: state/{owner.id}/outbox.jsonl)")
-
-    if out.action == "물음":
-        _ask_owner(s, gate, approver, out)
 
     # 사장님이 '네, 규칙으로'를 고른 판례가 있으면 새 계획서 안을 만들어 고르게 한다 (promote.py)
     review = getattr(approver, "review_promotion", None)

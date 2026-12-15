@@ -238,9 +238,9 @@ def test_state_never_shows_finished_job_with_old_files(tmp_path, monkeypatch):
 
 
 def test_question_card_answer_becomes_rule(tmp_path):
-    from test_question import F4_ASK
+    from test_question import CONT, F4_ASK
 
-    app = web_shop(tmp_path, script(F4A, F4_ASK, PROMOTE_OK))
+    app = web_shop(tmp_path, script(F4A, F4_ASK, CONT, PROMOTE_OK))
     app.next_event("flower")
     app.answer("flower", {"id": wait(app)["pending"]["id"], "decision": "approve"})
     wait(app)
@@ -253,10 +253,13 @@ def test_question_card_answer_becomes_rule(tmp_path):
     s = wait(app)
     assert s["pending"]["kind"] == "promote" and s["precedents"][0]["decision"] == "답"
     app.answer("flower", {"id": s["pending"]["id"], "yes": True})
+    card = wait(app)["pending"]  # 답 뒤에 이어 쓴 환불 안내 승인 카드
+    assert card["kind"] == "send" and card["event"]["id"] == "F4"
+    app.answer("flower", {"id": card["id"], "decision": "approve"})
     app.answer("flower", {"id": wait(app)["pending"]["id"], "decision": "approve"})
     s = wait(app)
     assert s["plan"]["version"] == 2
-    assert s["events"][-1]["outcome"]["owner"] == ["답: 수진 님 같은 단골은 반액 환불해 줘"]
+    assert s["events"][-1]["outcome"]["owner"] == ["답: 수진 님 같은 단골은 반액 환불해 줘", "승인"]
 
 
 def test_question_card_later(tmp_path):

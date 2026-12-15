@@ -23,6 +23,9 @@ ASK = READ + [("record_decision", {"action": "물음", "reason": "시간표가 �
                                     "question": "목요일 1시 가위컷 받을까요?", "clause_ids": []})]
 SILENT = READ + [("record_decision", {"action": "침묵", "reason": "P1과 같은 문의라 다시 묻지 않았어요.",
                                        "duplicate_of": "P1", "clause_ids": []})]
+# 사장님이 답하면 AI가 같은 문자를 한 번 더 판단한다. 이 파일은 진행 예정만 보니 이어진 판단은 짧게 침묵으로 둔다.
+AFTER_ANSWER = [("read_precedents", {}), ("record_decision", {"action": "침묵", "reason": "사장님 답대로 할게요.",
+                                                              "clause_ids": [], "precedent_ids": ["P1"]})]
 ASK_AGAIN = READ + [("record_decision", {"action": "물음", "reason": "같은 문의예요.",
                                           "question": "목요일 1시 가위컷 받을까요?", "clause_ids": []})]
 
@@ -70,7 +73,8 @@ def test_기다리는_같은_물음은_사장님께_다시_띄우지_않음(tmp_
 def test_사장님이_답하면_진행_예정이_닫힘(tmp_path):
     owner, state, _ = setup_shop(tmp_path, "flower")
     from judge_fixtures import fake_classifier
-    run_events(owner, state, script(ASK), fake_classifier, Boss("예"), events=[ev("P1", 0)], say=lambda _: None)
+    run_events(owner, state, script(ASK, AFTER_ANSWER), fake_classifier, Boss("예"), events=[ev("P1", 0)],
+               say=lambda _: None)
     p = history(state, "flower")["pending"]["P1"]
     assert p["status"] == "사장님 답함" and p["answer"] == "예"
 
@@ -109,7 +113,8 @@ def test_답_기다리는_물음과_같은_문자로는_일을_벌이지_않음(
 def test_사장님이_답한_물음은_재전송을_숨기지_않음(tmp_path):
     from judge_fixtures import fake_classifier, session_and_tools
     owner, state, _ = setup_shop(tmp_path, "flower")
-    run_events(owner, state, script(ASK), fake_classifier, Boss("예"), events=[ev("P1", 0)], say=lambda _: None)
+    run_events(owner, state, script(ASK, AFTER_ANSWER), fake_classifier, Boss("예"), events=[ev("P1", 0)],
+               say=lambda _: None)
     s, tools = session_and_tools(owner, state, ev("P2", 5))
     tools["classify_message"].invoke({})
     tools["link_message"].invoke({})

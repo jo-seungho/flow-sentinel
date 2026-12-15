@@ -93,12 +93,30 @@ class HistoryStore:
     def pending(self, pending_id: str) -> dict | None:
         return self.load().get("pending", {}).get(pending_id)
 
-    def close_pending(self, pending_id: str, status: str, answer: str | None = None) -> None:
+    def close_pending(self, pending_id: str, status: str, answer: str | None = None,
+                      precedent_id: str | None = None) -> None:
+        """진행 예정을 닫는다. 사장님이 답했으면 그 답과 판례 번호도 적는다(끊긴 뒤 다시 돌릴 때 다시 묻지 않으려고)."""
         h = self.load()
         item = h.setdefault("pending", {}).get(pending_id)
         if item is None:
             return
         item.update(status=status, answer=answer, closed_at=_now())
+        if precedent_id:
+            item["precedent_id"] = precedent_id
+        self.file.save(h)
+
+    def reopen_pending(self, pending_id: str, question: str) -> None:
+        """사장님 답으로 다시 판단했는데도 사장님이 정할 게 남았다. 진행 예정을 다시 '답 기다림'으로 둔다.
+        앞서 받은 답은 지우지 않고 earlier 칸으로 옮긴다."""
+        h = self.load()
+        item = h.setdefault("pending", {}).get(pending_id)
+        if item is None:
+            return
+        item.setdefault("earlier", []).append(
+            {k: item.get(k) for k in ("question", "answer", "precedent_id", "closed_at")})
+        for k in ("answer", "precedent_id", "closed_at"):
+            item.pop(k, None)
+        item.update(status=self.WAITING, question=question)
         self.file.save(h)
 
     # --- 판단 기록 ---
