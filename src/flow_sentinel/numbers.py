@@ -11,10 +11,15 @@
     fraction  분수. "3분의1", "1/3", "절반", "반 지나면", "반액"  (빗금은 아래 '날짜' 규칙에 안 걸릴 때만 분수)
     hours     시간 길이. "24시간", "2시간"
     km        거리. "3키로", "3km"
-    count     수량. "2개", "4다발", "10송이"
+    count     수량. "2개", "4다발", "10송이", "2명", "3마리", "2병", "3박스", "12인분" 같은 일반 세는 말.
+              '분'은 시간("30분")과 겹쳐서 수량으로 안 본다.
     date      날짜. "12월 15일" → "12-15". 빗금 "12/15", "1/20(수)" 도 날짜로 본다.
               빗금 a/b 는 진분수 모양(a < b ≤ 12)이고 뒤에 요일이 안 붙으면 분수("1/3", "3/8"), 아니면 날짜.
               (실제 실행에서 "12/15" 가 80%로 잘못 읽혀 정상 초안이 막혔던 것을 고침)
+              "2026-12-16", "2026.12.16" 도 "12-16". 달 없이 "15일"만 쓰면 "??-15"(어느 달이든 15일).
+              (G13: 막힌 "12/16"을 AI가 표기만 바꿔 다시 올려 통과한 적이 있다. 표기를 바꿔도 같은 날짜로 읽는다)
+    time      시각. "오후 3시" → "15:00", "오전 10시 반" → "10:30", "저녁 7시" → "19:00", "15:00" → "15:00".
+              오전·오후 없이 "3시"만 쓰면 "03:00|15:00"(둘 중 하나). 대조는 guardrails 가 한다.
 """
 
 from __future__ import annotations
@@ -49,12 +54,65 @@ _FRAC_SLASH = re.compile(r"(?<![\d/])(\d+)\s*/\s*(\d+)(?![\d/])")
 _HALF = re.compile(r"절반|반액|(?<![가-힣0-9A-Za-z])반(?=\s|이|을|은|도|만|지|$)(?!\s*친구)")
 # 수가 앞에 붙은 시각·기간의 '반'("10시 반", "한 시간 반", "두 달 반")은 _HALF 보기 전에 지운다.
 # 수가 없으면 지우지 않는다: "취소 시 반만 환불"의 '시'는 '~할 때'라 그 '반'은 비율이다.
-_TIME_HALF = re.compile(r"(?:\d+|(?<![가-힣])(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열))\s*(?:시간|개월|시|달|년)\s*반")
+_TIME_HALF = re.compile(r"(?:\d+|(?<![가-힣])(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열))\s*(?:시간|개월|시|달|년|주)\s*반")
+# 홀로 쓴 '반'을 비율로 읽을지. 비율을 놓치면 검사 없이 손님에게 나가고, 잘못 읽으면 AI가 다시 쓰면 된다.
+# 그래서 놓침을 막는 쪽을 먼저 둔다.
+# 1) '절반'·'반액'은 늘 비율, 2) '반만'도 늘 비율("당일 취소는 반만 가능해요"),
+# 3) 학급 문맥("반 배정", "반 변경", "반을 옮기면", "반을 정해")이면 비율이 아니고,
+# 4) 그 밖의 '반'은 글 전체에 돈 낱말이 있으면 비율이다. 환불 안내는 돈 낱말이 앞 문장에 있을 때가 많다.
+# 금지 낱말을 하나씩 늘리는 대신 이 순서로 가른다(전에 '시 + 반'을 막았다가 '취소 시 반만 환불'을 놓쳤다).
+# '자료'의 '료', '안내요'의 '내요'처럼 다른 낱말 속 글자는 돈 낱말이 아니다.
+_MONEY_WORDS = re.compile(r"환불|돌려|금액|값|가격|요금|비용|(?<!자)료|선금|잔금|돈|결제|할인|납부|\d\s*원|만\s*원|"
+                          r"(?<!안)(?:내면|내시면|내셔|내요|낼|내야|내고)")
+# '반' 바로 뒤가 학급 일을 말하는 일반 낱말이면 학급이다
+_CLASS_AFTER = re.compile(r"\s*(?:배정|변경|편성|이동|수업|친구)|\s*(?:을|은|이|도)?\s*(?:옮기|옮겨|정해|정하|바꾸|바꿔)")
+
+
+def _half_is_ratio(text: str) -> bool:
+    money = bool(_MONEY_WORDS.search(text))
+    for m in _HALF.finditer(text):
+        if m.group() in ("절반", "반액"):
+            return True
+        after = text[m.end():m.end() + 8]
+        if after.startswith("만"):
+            return True
+        if _CLASS_AFTER.match(after):
+            continue
+        if money:
+            return True
+    return False
 _HOURS = re.compile(r"(\d+)\s*시간")
 _KM = re.compile(r"(\d+(?:\.\d+)?)\s*(?:km|키로|킬로)", re.IGNORECASE)
-_COUNT = re.compile(r"(\d+)\s*(?:개|다발|송이)")
+# 업종 낱말이 아닌 일반 세는 말. 뒤에 다른 낱말이 붙어 뜻이 바뀌는 것("장미", "회원", "잔금")은 뺀다.
+_COUNT = re.compile(r"(?<!\d)(?<!\d,)(\d{1,3}(?:,\d{3})+|\d+)\s*(?:개|다발|송이|켤레|인분|마리|박스|상자|명(?!함)|병|장(?!미|소)|잔(?!금|액)|"
+                    r"건(?!강|물)|회(?!원|의|사)|판(?!매)|벌)")
 _DATE = re.compile(r"(\d{1,2})\s*월\s*(\d{1,2})\s*일")
 _WEEKDAY_AFTER = re.compile(r"\s*\(?\s*[월화수목금토일](?:요일)?\s*\)?")
+# 연도가 붙은 날짜: 2026-12-16, 2026.12.16, 2026/12/16, 2026. 12. 16
+_YMD = re.compile(r"(?<!\d)\d{4}\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})(?!\d)")
+# 달 없이 날만: "15일". "3일 안에", "15일 전까지" 처럼 기간을 말하는 것은 뺀다.
+_DAY_ONLY = re.compile(r"(?<![\d.])(\d{1,2})\s*일(?!\s*(?:간|동안|안|뒤|후|전|만|이내|째|마다|치|분))")
+# 시각: "오후 3시", "3시 30분", "10시 반", "15시". '시간'(길이)은 뺀다.
+_MERIDIEM_AM = ("오전", "아침", "새벽")
+_MERIDIEM_PM = ("오후", "낮", "저녁", "밤")
+_CLOCK = re.compile(r"(?:(?P<mer>오전|오후|아침|새벽|낮|저녁|밤)\s*)?(?<!\d)(?P<h>\d{1,2})\s*시(?!간)"
+                    r"(?:\s*(?P<m>\d{1,2})\s*분|\s*(?P<half>반))?")
+_HHMM = re.compile(r"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])")
+
+
+def _clock_value(mer: str | None, h: int, m: int) -> str | None:
+    """시각 하나를 "HH:MM" 로. 오전·오후가 없고 1~11시면 "HH:MM|HH:MM"(둘 중 하나)."""
+    if not (0 <= h <= 24 and 0 <= m < 60):
+        return None
+    if mer == "밤" and h == 12:  # 밤 12시는 자정이다. 낮·오후 12시는 정오
+        return f"00:{m:02d}"
+    if mer in _MERIDIEM_PM and h < 12:
+        return f"{h + 12:02d}:{m:02d}"
+    if mer in _MERIDIEM_AM:
+        return f"{h % 12:02d}:{m:02d}"
+    if mer is None and 1 <= h <= 11:
+        return f"{h:02d}:{m:02d}|{h + 12:02d}:{m:02d}"
+    return f"{h % 24:02d}:{m:02d}"
 
 
 def _slash_is_date(a: int, b: int, after: str) -> bool:
@@ -64,18 +122,43 @@ def _slash_is_date(a: int, b: int, after: str) -> bool:
     return (not proper_small) or bool(_WEEKDAY_AFTER.match(after))
 
 
+# 쉼표로 천 단위를 끊은 숫자("90,000"). 원이 없어도 뒤에 다른 단위가 안 붙으면 금액으로 본다.
+_THOUSANDS = re.compile(r"\d{1,3}(?:,\d{3})+")
+# 숫자 바로 뒤에 오면 금액이 아닌 단위 (쉼표 숫자를 금액으로 볼지 가를 때)
+_OTHER_UNIT = re.compile(r"\s*(?:%|퍼센트|프로|km|키로|킬로|시간|시|분|초|일|월|년|호|층|번|등|위|점|"
+                         r"개|다발|송이|명|마리|병|박스|상자|장|잔|건|회|판|벌|켤레|인분|권|대|쌍|통|봉|팩|세트|줄)",
+                         re.IGNORECASE)
+
+
 def money_spans(text: str) -> list[tuple[int, int, int]]:
     """금액과 그 위치: [(값, 시작, 끝)]. 정정 전 금액이 '→ 새 금액' 바로 앞에 있는지 볼 때 쓴다."""
     out = []
     for m in _WON.finditer(text):
         man, cheon, one, won = m.group("man"), m.group("cheon"), m.group("one"), m.group("won")
-        if man is None and cheon is None and (one is None or won is None):
-            continue  # 단위가 없는 숫자("2개"의 2 같은 것)는 금액이 아니다
-        if one is not None and won is None and (man or cheon):
-            continue  # "15만 3개" 처럼 뒤 숫자가 다른 단위일 수 있으면 건너뛴다
+        end = m.end()
+        if man is None and cheon is None and one is not None and won is None:
+            # 단위 없는 숫자("2개"의 2, "3시"의 3)는 금액이 아니다. 단 "90,000" 처럼 쉼표로 끊은 천 단위 숫자는
+            # 뒤에 다른 단위가 없으면 금액이다 ("선금 90,000 입금해 주세요")
+            digits = one.rstrip(",")
+            if not _THOUSANDS.fullmatch(digits) or _OTHER_UNIT.match(text, m.start("one") + len(digits)):
+                continue
+            end = m.start("one") + len(digits)
+        elif man is None and cheon is None and one is None:
+            continue
+        elif one is not None and won is None:
+            # 만 뒤에 원 없이 붙은 숫자. "1만 5000", "5만 4,000" 처럼 천 단위 숫자(1000~9999)이고 뒤에 다른 단위·번호
+            # 기호가 없으면 더한다. "15만 3개", "9만 3시까지" 처럼 다른 단위가 붙거나 작은 수면 만·천까지만 금액이다.
+            digits = one.rstrip(",")
+            after = m.start("one") + len(digits)
+            thousands = (len(digits.replace(",", "")) == 4 or _THOUSANDS.fullmatch(digits)) and _int(digits) < 10000
+            if man and not cheon and thousands and not _OTHER_UNIT.match(text, after) \
+                    and not re.match(r"\s*[-.:\d]", text[after:after + 2]):
+                end = after
+            else:
+                one, end = None, m.start("one")
         v = _int(man) * 10000 + _int(cheon) * 1000 + _int(one)
         if v > 0:
-            out.append((v, m.start(), m.end()))
+            out.append((v, m.start(), end))
     return out
 
 
@@ -94,7 +177,20 @@ def _money(text: str) -> set[int]:
 def extract(text: str) -> set[Num]:
     """문장 속 숫자를 종류별로 전부 뽑는다."""
     nums: set[Num] = set()
-    plain = _DATE.sub(" ", text)  # 날짜 숫자가 다른 종류로 잘못 잡히지 않게
+    for m in _YMD.finditer(text):
+        nums.add(Num("date", f"{int(m.group(1)):02d}-{int(m.group(2)):02d}"))
+    for m in _HHMM.finditer(text):
+        nums.add(Num("time", f"{int(m.group(1)):02d}:{m.group(2)}"))
+    # 날짜·시각 숫자가 다른 종류로 잘못 잡히지 않게 지운다
+    plain = _HHMM.sub(" ", _DATE.sub(" ", _YMD.sub(" ", text)))
+    for m in _CLOCK.finditer(plain):
+        minute = 30 if m.group("half") else int(m.group("m") or 0)
+        v = _clock_value(m.group("mer"), int(m.group("h")), minute)
+        if v:
+            nums.add(Num("time", v))
+    for m in _DAY_ONLY.finditer(plain):
+        if 1 <= int(m.group(1)) <= 31:
+            nums.add(Num("date", f"??-{int(m.group(1)):02d}"))
     for v in _money(_COUNT.sub(" ", _PERCENT.sub(" ", plain))):
         nums.add(Num("won", v))
     for m in _PERCENT.finditer(plain):
@@ -107,14 +203,14 @@ def extract(text: str) -> set[Num]:
             nums.add(Num("date", f"{a:02d}-{b:02d}"))
         elif b:
             nums.add(Num("fraction", Fraction(a, b)))
-    if _HALF.search(_TIME_HALF.sub(" ", plain)):
+    if _half_is_ratio(_TIME_HALF.sub(" ", plain)):
         nums.add(Num("fraction", Fraction(1, 2)))
     for m in _HOURS.finditer(plain):
         nums.add(Num("hours", int(m.group(1))))
     for m in _KM.finditer(plain):
         nums.add(Num("km", Fraction(m.group(1))))
     for m in _COUNT.finditer(plain):
-        nums.add(Num("count", int(m.group(1))))
+        nums.add(Num("count", _int(m.group(1))))
     for m in _DATE.finditer(text):
         nums.add(Num("date", f"{int(m.group(1)):02d}-{int(m.group(2)):02d}"))
     return nums

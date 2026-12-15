@@ -530,3 +530,30 @@ def test_codex_round4_id_tails_amounts_and_link_order(tmp_path, monkeypatch):
         tools2[name].invoke({})
     tools2["calc_quote"].invoke(F1_QUOTE)
     assert 54000 in s2.ledger["won"] and 180000 in s2.ledger["won"]
+
+
+def test_draft_dates_and_times_must_come_from_what_ai_read_or_code(tmp_path, monkeypatch):
+    """초안의 날짜·시각은 고객 문자·분류된 사실·인용 조항·조회한 가게 자료·판례·계산 도구 값, 그리고
+    받은 날 기준 오늘·내일 중에 있어야 한다. 어디에도 없으면 막는다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s, _ = handle_f1(owner, state, ev)  # 12/14 10시 받음, "내일 오후 3시" (분류: 12/15 15:00)
+    assert s.send_problems("15일 오후 3시에 배달해 드릴게요.", ["C1"], check_approval=False) == []
+    assert s.send_problems("오늘(12/14) 확인하고 내일(12/15) 3시에 갈게요.", ["C1"], check_approval=False) == []
+    bad = s.send_problems("16일 오후 3시에 배달해 드릴게요.", ["C1"], check_approval=False)
+    assert bad == ["초안의 16일 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요"]
+    assert s.send_problems("내일 오후 5시에 배달해 드릴게요.", ["C1"], check_approval=False)
+    assert s.send_problems("2026-12-17 에 배달해 드릴게요.", ["C1"], check_approval=False)
+
+    # 조회한 가게 자료의 시각(중2 수학 17:00-18:30)은 조회한 뒤에만 쓸 수 있다
+    from judge_fixtures import FACTS
+    from flow_sentinel.schemas import MessageFacts
+    monkeypatch.setitem(FACTS, "A1", MessageFacts(kind="새 요청", summary="중2 수학 상담 문의"))
+    owner, state, ev = setup_shop(tmp_path / "a", "academy")
+    s, tools = session_and_tools(owner, state, ev["A1"])
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools[name].invoke({})
+    tools["record_decision"].invoke({"action": "처리", "reason": "상담 안내", "clause_ids": ["C1"]})
+    draft = "중2 수학은 월·수 오후 5시부터 6시 반까지예요."
+    assert s.send_problems(draft, ["C1"], check_approval=False)
+    tools["lookup"].invoke({"name": "timetable"})
+    assert s.send_problems(draft, ["C1"], check_approval=False) == []

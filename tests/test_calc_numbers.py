@@ -128,3 +128,119 @@ def test_shift_date_for_deadlines():
 
     t = shift_date(datetime.fromisoformat("2026-12-15T15:00:00+09:00"), -1, "18:00")
     assert t.isoformat() == "2026-12-14T18:00:00+09:00"
+
+
+def test_money_without_won_unit():
+    """'선금 9만 3시까지', '선금 90,000' 처럼 원이 없어도 금액이다. 못 뽑으면 초안 검사 없이 지나간다."""
+    assert of_kind("선금 9만 3시까지 입금해 주세요", "won") == {90000}
+    assert of_kind("선금 90,000 입금해 주세요", "won") == {90000}
+    assert of_kind("합계 1,250,000 이에요", "won") == {1250000}
+    got = extract("15만 3개 주문이요")
+    assert {n.value for n in got if n.kind == "won"} == {150000} and {n.value for n in got if n.kind == "count"} == {3}
+    assert of_kind("선금 5만4천 입금해 주세요", "won") == {54000}
+    for text in ["010-1234-5678로 연락 주세요", "계좌 110-123-456789", "2026년 12월", "101호로 오세요", "3시에 뵐게요",
+                 "1,000개 있어요", "1,500km 거리예요"]:
+        assert of_kind(text, "won") == set(), text
+    # 초안 검사에서도 걸린다: 코드가 계산한 선금이 54,000원인데 "9만"이라고 쓰면 막힌다
+    from flow_sentinel.guardrails import check_draft_numbers
+    allowed = {"won": {54000}, "ratio": set(), "count": set(), "date": set()}
+    assert check_draft_numbers("선금 9만 3시까지 입금해 주세요", allowed)
+    assert check_draft_numbers("선금 90,000 입금해 주세요", allowed)
+    assert not check_draft_numbers("선금 54,000 입금해 주세요", allowed)
+
+
+def _dt(text):
+    got = extract(text)
+    return {n.value for n in got if n.kind == "date"}, {n.value for n in got if n.kind == "time"}
+
+
+def test_dates_and_times_in_many_spellings():
+    """'15일 오후 3시', '2026-12-16', '10시 반', '저녁 7시'는 전엔 하나도 안 뽑혀 검사 없이 지나갔다."""
+    assert _dt("15일 오후 3시에 뵐게요") == ({"??-15"}, {"15:00"})
+    assert _dt("2026-12-16 에 배송돼요") == ({"12-16"}, set())
+    assert _dt("내일 오전 10시 반에 오세요") == (set(), {"10:30"})
+    assert _dt("저녁 7시까지 영업해요") == (set(), {"19:00"})
+    assert _dt("3시 30분에 뵐게요") == (set(), {"03:30|15:30"})  # 오전·오후가 없으면 둘 중 하나
+    assert _dt("수업은 15:00 시작") == (set(), {"15:00"})
+    assert _dt("12월 15일 오후 3시") == ({"12-15"}, {"15:00"})
+    for text in ["1시간 반 걸려요", "3일 안에 보내 드려요", "15일 전까지 취소하면 돼요", "24시간 전에 알려 주세요"]:
+        assert _dt(text) == (set(), set()), text
+
+
+def test_draft_date_written_differently_is_still_checked():
+    """G13: 막힌 '12/16'을 표기만 바꿔 올리면 통과했다. 어떤 표기든 같은 날짜로 대조한다."""
+    from flow_sentinel.guardrails import check_draft_numbers, ledger_from_text
+
+    empty = ledger_from_text("")
+    ok = ledger_from_text("")
+    ok["date"].add("12-16")
+    ok["time"].add("15:00")
+    for draft in ["이번 수요일(12/16) 회차", "2026-12-16 회차", "12월 16일 회차", "16일 회차", "2026.12.16 회차"]:
+        assert check_draft_numbers(draft, empty), draft
+        assert check_draft_numbers(draft, ok) == [], draft
+    assert check_draft_numbers("오후 3시에 갈게요", ok) == [] and check_draft_numbers("3시에 갈게요", ok) == []
+    assert check_draft_numbers("오후 4시에 갈게요", ok) and check_draft_numbers("오전 3시에 갈게요", ok)
+    day_only = ledger_from_text("매달 16일 결제")  # 장부에 달 없는 16일이 있으면 어느 달 16일이든 된다
+    assert check_draft_numbers("12월 16일 결제돼요", day_only) == []
+
+
+def test_half_is_ratio_only_in_money_sentences():
+    """'반'은 돈·환불·값을 말하는 문장에서만 1/2 로 읽는다. 금지 낱말을 하나씩 늘리면 끝이 없다
+    (전에 '시 + 반'을 막았다가 '취소 시 반만 환불'을 놓쳤다)."""
+    not_ratio = ["반 배정 기준은 레벨 테스트예요", "직원이 반을 정해 드려요", "학부모가 반을 이미 말씀하셔서요",
+                 "2주 반 남았어요", "다음 시간 반은 쉬어요", "원장님이 반을 정해 주세요"]
+    for text in not_ratio:
+        assert not [n for n in extract(text) if n.kind == "fraction"], text
+    ratio = ["이번 달 반만 내면 돼요", "남은 금액의 반을 돌려드려요", "당일 취소 시 반만 환불돼요"]
+    for text in ratio:
+        assert F(1, 2) in ratios(text), text
+    # 돈 문장 옆에 있어도 다른 문장의 '반'은 비율이 아니다
+    assert ratios("반 배정은 레벨 테스트로 해요. 수업료는 30만 원이에요") == set()
+
+
+def test_count_units_beyond_items():
+    """수량 단위가 개·다발·송이뿐이라 '성인 2명 아이 1명', '강아지 3마리'는 아무것도 안 뽑혔다."""
+    assert of_kind("성인 2명 아이 1명이요", "count") == {2, 1}
+    assert of_kind("강아지 3마리 미용 예약이요", "count") == {3}
+    assert of_kind("와인 2병, 3박스, 4상자, 5장, 6잔, 7건, 8회, 9판, 10벌, 11켤레, 12인분", "count") == set(range(2, 13))
+    assert of_kind("꽃다발 4개, 장미 10송이", "count") == {4, 10}
+    # '분'은 시간과 겹쳐서 수량으로 안 본다. 금액·시각도 수량이 아니다
+    assert of_kind("30분 뒤에 도착해요", "count") == set()
+    assert of_kind("3시 30분에 2명 갈게요", "count") == {2}
+    assert of_kind("15만 3명", "won") == {150000}
+
+
+def test_half_ratio_not_missed_when_money_word_is_elsewhere():
+    """'반만'은 돈 낱말이 없어도 비율이고, 돈 낱말은 앞 문장에 있어도 본다(놓치면 검사 없이 나간다).
+    학급 문맥('반 배정', '반을 옮기면')과 다른 낱말 속 글자('자료'의 료, '안내요'의 내요)는 비율로 안 읽는다."""
+    for text in ["당일 취소는 반만 가능해요", "환불 문의 주셨네요. 당일 취소는 반만 가능해요.",
+                 "환불 규정 안내드려요.\n당일 취소는 반만 돼요"]:
+        assert F(1, 2) in ratios(text), text
+    for text in ["반 배정 자료를 보내드릴게요", "반 배정은 내일 안내요", "반 변경 시 수강료 차액은 다음 달에 정산해요",
+                 "반을 옮기면 교재비는 따로 내셔야 해요"]:
+        assert F(1, 2) not in ratios(text), text
+
+
+def test_number_after_man_is_added_when_it_is_thousands():
+    """'1만 5000', '5만 4,000'의 뒤 숫자를 버려 10000·50000으로 틀리게 읽었다. 뒤에 다른 단위가 없는 천 단위면 더한다."""
+    assert of_kind("1만 5000 입금해 주세요", "won") == {15000}
+    assert of_kind("5만 4,000 입금해 주세요", "won") == {54000}
+    assert of_kind("15만 3개 주문이요", "won") == {150000}
+    got = extract("선금 9만 3시까지 입금해 주세요")
+    assert {n.value for n in got if n.kind == "won"} == {90000} and {n.kind for n in got} == {"won", "time"}
+    assert of_kind("선금 5만 1588-9999로 문의", "won") == {50000}  # 뒤 숫자가 번호면 더하지 않는다
+
+
+def test_count_with_thousands_comma():
+    """'1,200명'의 뒷자리 200만 읽었다."""
+    assert of_kind("회원 1,200명이 다녀요", "count") == {1200}
+    assert of_kind("재고 1,200개 있어요", "count") == {1200}
+    assert of_kind("재고 1,200개 있어요", "won") == set()
+
+
+def test_midnight_twelve():
+    """'밤 12시'가 낮 12시로 읽혔다. 밤·새벽 12시는 00:00, 낮·오후 12시는 12:00."""
+    assert _dt("밤 12시까지 영업해요")[1] == {"00:00"}
+    assert _dt("새벽 12시에 문 닫아요")[1] == {"00:00"}
+    assert _dt("낮 12시에 오세요")[1] == {"12:00"}
+    assert _dt("오후 12시에 오세요")[1] == {"12:00"}

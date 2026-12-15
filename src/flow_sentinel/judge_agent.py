@@ -6,7 +6,7 @@
 - 도구는 세 무리다.
   1) 읽기: read_plan, read_history, read_precedents, lookup (가게 사실 데이터)
   2) 판단 재료: classify_message(메시지 분류, 여기서만 Claude 구조화 출력을 쓴다),
-     link_message(중복·정정 연결과 바뀐 점), calc_quote / calc_refund / calc_share / check_time_gap / next_time (숫자 계산)
+     link_message(중복·정정 연결과 바뀐 점), calc_quote / calc_refund / calc_share / calc_add / check_time_gap / next_time (숫자 계산)
   3) 기록·발송: record_decision(네 행동 중 하나를 기록), send_message(고객에게 보냄, 사장님 승인 대기)
 - 숫자·사실은 전부 코드(calc.py, linking.py)가 낸다. Claude는 어떤 도구를 부를지, 어느 조항·판례가 맞는지,
   넷 중 무슨 행동인지, 초안 문장을 정한다.
@@ -18,9 +18,10 @@
 from __future__ import annotations
 
 import json
+import math
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, Callable
@@ -47,7 +48,8 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시
 2. classify_message 로 메시지를 분류하고, link_message 로 이전 건과의 관계(중복·정정)를 확인한다.
 3. 숫자가 필요하면 계산 도구를 쓴다. 기준값은 계획서 조항에 적힌 숫자만 쓰고 그 조항 번호를 clause_ids 로 댄다.
    금액·환불액·시간 차이·기한 날짜(예: 배달 전날)를 머리로 계산하지 않는다. 기한 날짜는 shift_date 로 구한다.
-   '선금의 반액 환불'처럼 계산한 금액의 일부는 calc_share 로 구한다. 앞선 건의 금액이면 link_message 가 준
+   '선금의 반액 환불'처럼 계산한 금액의 일부는 calc_share 로 구한다. '견적 합계 + 배달비'처럼 금액을 더한 값은
+   calc_add 로 구한다(더할 금액은 계산 도구 값이나 조항·가게 자료에 적힌 값). 앞선 건의 금액이면 link_message 가 준
    old_facts 품목으로 calc_quote 를 다시 불러 그 금액부터 코드로 낸다.
    정정이면 calc_quote 가 정정 전 견적과 바뀐 점(changes)을 같이 준다. 초안은 새 금액을 중심으로 쓰고,
    옛 금액은 changes 처럼 "합계 180,000원 → 120,000원", "선금 54,000원 → 없음"으로 새 금액과 바로 이어서만 쓴다.
@@ -154,6 +156,7 @@ class JudgeSession:
     owner_stopped: str | None = None
     events: list[str] = field(default_factory=list)  # 테스트·화면용 도구 호출 기록
     table: dict | None = None  # check_requests 결과: 판단표와 코드가 정한 행동
+    looked_up: set[str] = field(default_factory=set)  # lookup 으로 읽은 가게 자료 이름
     # classify_message 와 link_message 를 AI가 한 번에(병렬로) 부르면 둘이 동시에 돈다. 분류는 한 번만 하게 잠근다.
     _classify_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     # link_message 와 calc_quote 를 한 번에 부르면 견적이 정정 연결 전에 계산될 수 있다. 연결도 한 번만, 잠가서 한다.
@@ -176,6 +179,44 @@ class JudgeSession:
 
     def remember(self, kind: str, *values) -> None:
         self.ledger[kind].update(values)
+
+    def remember_at(self, t: datetime) -> None:
+        """코드가 아는 시각 하나(분류된 날짜, 계산 도구 결과)의 날짜와 시각을 장부에 넣는다."""
+        date, time = _date_time(t)
+        self.remember("date", date)
+        self.remember("time", time)
+
+    def shop_amounts(self) -> set[int]:
+        """lookup 으로 읽은 가게 자료에 적힌 금액: 숫자 칸(45000)과 글 속 금액("95,000원")."""
+        out: set[int] = set()
+
+        def walk(v: Any) -> None:
+            if isinstance(v, bool):
+                return
+            if isinstance(v, int):
+                out.add(v)
+            elif isinstance(v, str):
+                out.update(numbers.of_kind(v, "won"))
+            elif isinstance(v, dict):
+                for x in v.values():
+                    walk(x)
+            elif isinstance(v, list):
+                for x in v:
+                    walk(x)
+
+        for name in self.looked_up:
+            if name in self.fact_files():
+                walk(self.fact_file(name))
+        return out
+
+    def read_sources(self) -> str:
+        """AI가 이번 메시지에서 읽은 자료의 글: 고객 문자, 조회한 가게 자료, 읽은 판례.
+        초안의 날짜·시각은 여기 있거나 코드가 계산한 값이어야 한다(금액·수량은 여기서 허용하지 않는다)."""
+        texts = [self.event.text]
+        texts += [json.dumps(self.fact_file(n), ensure_ascii=False) for n in sorted(self.looked_up) if n in self.fact_files()]
+        if self.precedents_read:
+            texts += [f"{p.get('situation', '')}\n{p.get('reason', '')}" for p in self.precedents.related(self.event.customer)]
+        return "\n".join(texts)
 
     def fact_file(self, name: str) -> dict:
         # fact_files() 목록에 글자 그대로 있는 이름만 연다. 대소문자('Hidden_Gaps')·폴더('events/01_F1')·
@@ -232,8 +273,17 @@ class JudgeSession:
         # (평가 T07: 기존 주문 얘기에 날짜를 적은 초안이 '계산 안 한 날짜'로 막혔던 것)
         for c in self.history.load()["cases"].values():
             if c["customer"] == self.event.customer and c.get("facts", {}).get("target_at"):
-                d = _iso(c["facts"]["target_at"])
-                allowed["date"].add(f"{d.month:02d}-{d.day:02d}")
+                date, time = _date_time(_iso(c["facts"]["target_at"]))
+                allowed["date"].add(date)
+                allowed["time"].add(time)
+        # 날짜·시각은 AI가 읽은 자료(고객 문자, 조회한 가게 자료, 판례)에 있으면 쓸 수 있다
+        read = guardrails.ledger_from_text(self.read_sources())
+        allowed["date"] |= read["date"]
+        allowed["time"] |= read["time"]
+        # 문자를 받은 날 기준 오늘·내일 날짜는 코드가 계산해서 허용한다
+        # (지난 시험에서 "내일(12/15)"처럼 쓴 정상 초안이 장부에 날짜가 없어 막혔다)
+        received = _iso(self.event.received_at)
+        allowed["date"] |= {_date_time(received + timedelta(days=d))[0] for d in (0, 1)}
         known = self.known_ids()
         # 번호 숫자("…789012만")가 금액으로 잘못 읽히지 않게, 알려진 번호는 지우고 숫자를 대조한다
         problems += guardrails.check_draft_numbers(guardrails.strip_known_ids(text, known), allowed, self.before)
@@ -258,6 +308,11 @@ def _refuse(problems: list[str]) -> str:
 
 def _iso(s: str) -> datetime:
     return datetime.fromisoformat(s)
+
+
+def _date_time(t: datetime) -> tuple[str, str]:
+    """시각 하나를 초안 대조용 날짜("12-15")와 시각("15:00")으로."""
+    return f"{t.month:02d}-{t.day:02d}", f"{t.hour:02d}:{t.minute:02d}"
 
 
 class Need(BaseModel):
@@ -348,7 +403,9 @@ def make_tools(s: JudgeSession) -> list:
         """가게 사실 데이터(재고·단가표·입금 계좌·시간표·수강 정보 등)를 읽는다 (읽기 전용). name 은 파일 이름(확장자 빼고)."""
         s.events.append(f"lookup:{name}")
         try:
-            return json.dumps(s.fact_file(name), ensure_ascii=False)
+            out = json.dumps(s.fact_file(name), ensure_ascii=False)
+            s.looked_up.add(name)
+            return out
         except FileNotFoundError:
             return f"'{name}' 없음. 있는 것: {', '.join(s.fact_files())}"
 
@@ -366,7 +423,7 @@ def make_tools(s: JudgeSession) -> list:
             s.events.append(f"classify:{facts['kind']}")
             if facts.get("target_at"):
                 d = _iso(facts["target_at"])
-                s.remember("date", f"{d.month:02d}-{d.day:02d}")
+                s.remember_at(d)
             s.remember("count", *[i["qty"] for i in facts["items"]])
 
     @tool
@@ -401,6 +458,12 @@ def make_tools(s: JudgeSession) -> list:
             s.link = {"relation": "중복(진행 예정)", "case_id": None, "pending_id": pdup, "status": pend[pdup]["status"]}
         elif s.facts["kind"] in ("정정", "취소"):
             target = linking.correction_target(h, cust)
+            # 끊기기 전 1차 시도가 이미 이 정정을 건에 붙였으면 그 건에, 붙이기 전 사실과 견준다.
+            # (안 그러면 '정정 전 = 정정 후'가 되어 "180,000원 → 120,000원" 같은 초안이 막힌다)
+            redo = linking.case_with_event(h, cust, s.event.id)
+            old_index = None
+            if redo and redo[1] > 0:
+                target, old_index = redo[0], redo[1] - 1
             waiting = [k for k, v in pend.items() if v["customer"] == cust]
             if target is None and waiting:
                 # 아직 사장님 답을 기다리는 물음을 손님이 바꾸거나 취소한다. 진행 중인 일이 없으니 그 진행 예정에 잇는다.
@@ -408,14 +471,15 @@ def make_tools(s: JudgeSession) -> list:
             elif target is None:
                 s.link = {"relation": f"{s.facts['kind']}(이어질 건 없음)", "case_id": None}
             else:
-                old = h["cases"][target]["facts"]
+                case = h["cases"][target]
+                old = case["facts"] if old_index is None else case["facts_history"][old_index]
                 new = linking.merge_facts(old, s.facts) if s.facts["kind"] == "정정" else old
                 s.remember("count", *[i["qty"] for i in old.get("items", [])])  # "4개 → 2개" 처럼 옛 수량도 말할 수 있다
                 # 정정 메시지엔 날짜가 없어도 그 건의 배달일·수업일은 초안에 다시 쓸 수 있다 ("내일(12/15) 그대로")
                 for f in (old, new):
                     if f.get("target_at"):
                         d = _iso(f["target_at"])
-                        s.remember("date", f"{d.month:02d}-{d.day:02d}")
+                        s.remember_at(d)
                 s.link = {"relation": s.facts["kind"], "case_id": target, "old_facts": old, "new_facts": new,
                           "changes": linking.diff_facts(old, new)}
                 if s.facts["kind"] == "정정":
@@ -561,13 +625,39 @@ def make_tools(s: JudgeSession) -> list:
         return json.dumps({"amount": sh.amount, "rule": sh.rule}, ensure_ascii=False)
 
     @tool
+    def calc_add(amounts: list[int], clause_ids: list[str]) -> str:
+        """금액 둘 이상을 더한다. 예: 견적 합계 + 배달비. 초안에 합계를 쓰려면 머리로 더하지 말고 이걸 부른다.
+        amounts 는 이번 메시지에서 계산 도구가 낸 금액이거나, clause_ids 로 댄 조항·lookup 으로 읽은 가게 자료에
+        적힌 금액이어야 한다."""
+        if len(amounts) < 2:
+            return _refuse(["amounts 에 더할 금액을 둘 이상 줘라"])
+        known = (set(s.ledger["won"]) | guardrails.ledger_from_text(s.clause_text(clause_ids))["won"]
+                 | s.shop_amounts())
+        problems = []
+        r = s.plan_record()
+        if r is not None:
+            problems += guardrails.check_clause_ids(r["plan"], clause_ids)
+        for a in amounts:
+            if isinstance(a, bool) or not isinstance(a, int) or a < 0:
+                problems.append(f"금액 {a} 은(는) 0 이상의 정수(원)로 줘라")
+            elif a not in known:
+                problems.append(f"금액 {a:,}원은 계산 도구가 낸 값도, 조항 {', '.join(clause_ids) or '(없음)'}·"
+                                "조회한 가게 자료에 있는 값도 아니다")
+        if problems:
+            return _refuse(problems)
+        res = calc.add(amounts)
+        s.remember("won", res.total)
+        s.events.append("calc_add")
+        return json.dumps({"total": res.total, "rule": res.rule}, ensure_ascii=False)
+
+    @tool
     def next_time(after: str, weekday: str, hhmm: str) -> str:
         """after(ISO 시각) 이후 처음 오는 '그 요일(월~일) 그 시각(HH:MM)'. 시간표의 다음 수업 시각을 구할 때."""
         try:
             t = calc.next_weekday_time(_iso(after), weekday, hhmm)
         except ValueError:
             return _refuse(["after 는 ISO 시각, weekday 는 '월'~'일' 한 글자, hhmm 은 'HH:MM'"])
-        s.remember("date", f"{t.month:02d}-{t.day:02d}")
+        s.remember_at(t)
         return t.isoformat()
 
     @tool
@@ -587,7 +677,7 @@ def make_tools(s: JudgeSession) -> list:
             t = calc.shift_date(_iso(base), days, hhmm)
         except (ValueError, OverflowError):  # OverflowError: days 가 너무 커서 날짜를 넘을 때
             return _refuse(["base 는 ISO 날짜·시각, hhmm 은 'HH:MM', days 는 앞뒤 며칠"])
-        s.remember("date", f"{t.month:02d}-{t.day:02d}")
+        s.remember_at(t)
         s.events.append("shift_date")
         return t.isoformat()
 
@@ -595,6 +685,8 @@ def make_tools(s: JudgeSession) -> list:
     def check_time_gap(end: str, min_hours: float, clause_ids: list[str], start: str | None = None) -> str:
         """start 부터 end 까지가 min_hours 이상인지 (예: 수업 24시간 전 연락, 2시간 안 급한 주문).
         start 를 비우면 메시지 받은 시각. min_hours 는 조항 숫자 그대로."""
+        if not math.isfinite(min_hours):  # 무한대·NaN 은 int() 에서 예외로 죽는다
+            return _refuse(["min_hours 는 조항에 적힌 시간 숫자로 줘라 (예: 24)"])
         problems = need_clause_numbers(clause_ids, "hours", [int(min_hours)])
         if problems:
             return _refuse(problems)
@@ -743,7 +835,9 @@ def make_tools(s: JudgeSession) -> list:
             if link.get("relation") in ("정정", "취소") and link.get("case_id"):
                 # 정정·취소는 같은 건의 새 버전이다. 버전이 올라가야 '주문 확인 문자' 다음에
                 # '취소 답장'을 보낼 때 멱등키(고객, 건, 버전)가 겹치지 않는다.
-                s.history.revise_case(link["case_id"], link["new_facts"], s.event.id)
+                # 같은 이벤트를 다시 돌린 경우엔 1차 시도가 올린 버전을 그대로 쓴다(버전을 두 번 올리지 않는다).
+                if s.event.id not in (s.history.case(link["case_id"]) or {}).get("events", []):
+                    s.history.revise_case(link["case_id"], link["new_facts"], s.event.id)
                 record["case_id"] = link["case_id"]
             elif link.get("case_id"):
                 record["case_id"] = link["case_id"]
@@ -793,7 +887,7 @@ def make_tools(s: JudgeSession) -> list:
         return f"보냄({key})"
 
     return [read_plan, read_history, read_precedents, lookup, classify_message, link_message,
-            calc_quote, calc_refund, calc_share, next_time, shift_date, check_time_gap, check_requests, record_decision,
+            calc_quote, calc_refund, calc_share, calc_add, next_time, shift_date, check_time_gap, check_requests, record_decision,
             send_message]
 
 

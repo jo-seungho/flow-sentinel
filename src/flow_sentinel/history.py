@@ -107,6 +107,18 @@ class HistoryStore:
         h["decisions"].append({**record, "at": _now()})
         self.file.save(h)
 
+    def retire_attempt(self, event_id: str) -> None:
+        """끊긴 1차 시도의 판단 기록을 decisions 에서 retried 칸으로 옮긴다(지우지 않음). 다시 돌리기 전에 부른다.
+        판단 기록을 읽는 쪽(평가·화면·trace 내보내기)이 이벤트마다 마지막 시도의 한 줄만 보게 하려는 것이다.
+        표시만 붙여 decisions 에 두면 읽는 쪽마다 표시를 걸러야 해서 따로 옮긴다."""
+        h = self.load()
+        old = [d for d in h["decisions"] if d.get("event_id") == event_id]
+        if not old:
+            return
+        h["decisions"] = [d for d in h["decisions"] if d.get("event_id") != event_id]
+        h.setdefault("retried", []).extend({**d, "retried_at": _now()} for d in old)
+        self.file.save(h)
+
     # --- 다 처리한 이벤트 (run 을 다시 돌리면 건너뛴다) ---
     def processed(self) -> list[str]:
         return self.load().get("processed", [])

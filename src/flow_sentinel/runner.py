@@ -445,6 +445,9 @@ def handle_event(
 ) -> EventOutcome:
     """고객 메시지 한 통을 끝까지 처리한다."""
     s = new_session(owner, state_dir, classifier, event)
+    # 처리 끝 표시가 없는데 판단 기록이 있으면 끊긴 1차 시도다. 그 기록은 retried 로 옮기고 새로 판단한다.
+    if event.id not in s.history.processed():
+        s.history.retire_attempt(event.id)
     agent = build_judge_agent(model, s)
     thread_id = f"run-{owner.id}-{event.id}-{uuid.uuid4().hex[:8]}"
     # LangSmith 에서 run:<가게>:<이벤트> 이름으로 찾는다. 승인 대기 전·후가 같은 thread 로 묶인다.

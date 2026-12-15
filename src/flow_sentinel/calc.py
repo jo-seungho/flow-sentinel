@@ -123,6 +123,21 @@ def share(base: int, rate: Fraction) -> Share:
     return Share(base, rate, amt, f"{base:,}원 × {float(rate) * 100:g}% = {amt:,}원")
 
 
+# ---------- 더하기: 견적 합계 + 배달비 같은 금액 합 ----------
+
+
+@dataclass
+class Sum:
+    total: int
+    rule: str
+
+
+def add(amounts: list[int]) -> Sum:
+    """금액들을 더한다. 예: 180,000원 + 5,000원 = 185,000원."""
+    total = sum(amounts)
+    return Sum(total, " + ".join(f"{a:,}원" for a in amounts) + f" = {total:,}원")
+
+
 # ---------- 환불: 진도(지난 비율)에 따른 환불 비율 ----------
 
 

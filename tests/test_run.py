@@ -266,3 +266,80 @@ def test_send_before_decision_can_retry_after_recording(tmp_path):
     o = res.outcomes[0]
     assert len(o.blocked) == 1 and "아직 판단을 기록하지 않았어요" in o.blocked[0]
     assert len(boss.seen) == 1 and o.sent == 1
+
+
+F3_SEND = READ + [
+    ("calc_quote", {"items": [{"name": "꽃바구니", "qty": 2}], "table": "stock", "distance_km": 2,
+                    "deposit_over": 150000, "deposit_percent": 30, "clause_ids": ["C2", "C3"]}),
+    ("record_decision", {"action": "승인 요청", "reason": "꽃바구니 2개로 정정", "clause_ids": ["C1", "C2"]}),
+    ("send_message", {"text": "꽃바구니 2개로 바꿨어요. 합계 180,000원 → 120,000원, 선금 54,000원 → 없음이에요.",
+                      "clause_ids": ["C1", "C2"]}),
+]
+
+
+def test_rerun_of_correction_after_crash_is_not_duplicate(tmp_path):
+    """정정 문자의 승인 카드가 뜬 채 끊긴 뒤 같은 정정 문자를 다시 돌려도, 1차 때와 같은 판단(승인 요청)이 나온다.
+    정정은 원래 건(F1)에 붙어서, 다시 돌리면 그 건에 남은 자기 글자를 '중복'으로 잘못 봤다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+
+    class CrashOnF3(Owner):
+        def decide(self, req):
+            if req.event.id == "F3":
+                raise RuntimeError("서버 꺼짐")
+            return super().decide(req)
+
+    run_events(owner, state, script(F1_SEND), fake_classifier, Owner({"F1": [("approve", "")]}),
+               events=[ev["F1"]], say=lambda _: None)
+    with pytest.raises(RuntimeError):
+        run_events(owner, state, script(F3_SEND), fake_classifier, CrashOnF3({}), events=[ev["F3"]], say=lambda _: None)
+    first = history(state, "flower")["cases"]["F1"]
+    assert first["version"] == 2 and first["events"] == ["F1", "F3"]
+
+    said = []
+    boss = Owner({"F3": [("approve", "")]})
+    res = run_events(owner, state, script(F3_SEND), fake_classifier, boss, events=[ev["F3"]], say=said.append)
+    log = " ".join(said)
+    assert "link:정정" in log and "link:중복" not in log
+    o = res.outcomes[0]
+    assert o.action == "승인 요청" and o.case_id == "F1" and o.blocked == [] and o.sent == 1
+    # 1차 시도가 이미 올린 버전(v2)을 다시 쓴다. 정정 전 사실(꽃다발 4개)도 그대로라 '180,000원 → 120,000원'이 통과한다
+    case = history(state, "flower")["cases"]["F1"]
+    assert (boss.seen[0].case_id, boss.seen[0].version) == ("F1", 2) and case["version"] == 2
+    assert case["events"] == ["F1", "F3"] and case["facts"]["items"] == [{"name": "꽃바구니", "qty": 2}]
+
+    # 다른 이벤트가 같은 정정 글자로 오면 전처럼 중복
+    again = Event(**{**ev["F3"].model_dump(), "id": "F3b"})
+    said = []
+    silent = READ + [("record_decision", {"action": "침묵", "reason": "F3과 같은 문자", "clause_ids": [], "duplicate_of": "F1"})]
+    from judge_fixtures import FACTS
+    FACTS["F3b"] = FACTS["F3"]
+    try:
+        res = run_events(owner, state, script(silent), fake_classifier, Owner({}), events=[again], say=said.append)
+    finally:
+        del FACTS["F3b"]
+    assert "link:중복" in " ".join(said) and res.outcomes[0].action == "침묵"
+
+
+def test_rerun_after_crash_leaves_one_decision_per_event(tmp_path):
+    """끊긴 뒤 같은 이벤트를 다시 돌리면 판단 기록(decisions)엔 마지막 시도의 판단 한 줄만 남는다.
+    1차 시도의 기록은 지우지 않고 '다시 돌림' 칸(retried)으로 옮긴다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+
+    class Crash:
+        def decide(self, req):
+            raise RuntimeError("서버 꺼짐")
+
+    blocked_then_crash = F1_SEND[:-1] + [
+        ("send_message", {"text": "꽃다발 4개 99만 원이에요.", "clause_ids": ["C1"]}),  # 코드가 막는 초안
+        F1_SEND[-1],
+    ]
+    with pytest.raises(RuntimeError):
+        run_events(owner, state, script(blocked_then_crash), fake_classifier, Crash(), events=[ev["F1"]], say=lambda _: None)
+    assert [d["action"] for d in history(state, "flower")["decisions"]] == ["승인 요청", "코드 거부"]
+
+    run_events(owner, state, script(F1_SEND), fake_classifier, Owner({"F1": [("approve", "")]}),
+               events=[ev["F1"]], say=lambda _: None)
+    h = history(state, "flower")
+    assert [d["action"] for d in h["decisions"] if d["event_id"] == "F1"] == ["승인 요청"]
+    old = h["retried"]
+    assert [d["action"] for d in old] == ["승인 요청", "코드 거부"] and all(d["retried_at"] for d in old)
