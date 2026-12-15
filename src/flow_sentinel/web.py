@@ -18,6 +18,10 @@ runner.py(승인 화면)·plan_agent.py(계획서)·promote.py(판례를 규칙�
 - 파이썬 기본 웹 서버(http.server) + HTML 한 장(web_page.html). 새로 설치하는 패키지가 없다.
 - 엔진은 작업 스레드에서 돈다. 사장님 답이 필요하면 작업 스레드가 카드(pending)를 걸고 기다린다.
 - 브라우저는 1초마다 /api/state 를 읽어 화면을 그리고, 버튼을 누르면 /api/answer 로 답을 보낸다.
+- 화면에서 직접 넣기 (2026-12-15): /api/shops(새 가게 → 바로 계획서 만들기), /api/procedure(문장 고치기),
+  /api/message(손님 문자 받기). 넣은 것은 전부 state/ 아래에만 저장한다(data/owners 는 건드리지 않음, storage.py 참고).
+  직접 넣은 문자는 state/<가게>/web_events.json 에 남고, 준비된 문자와 똑같이 run_events 로 처리된다.
+- 화면에 보이는 번호는 사람 말로 바꾼다(F1 → '1번 문자', P1 → '1번 판례'). 엔진 번호는 그대로다.
 - 화면에 보이는 메시지 흐름(AI 도구 순서, 보낸 문자, 사장님 답)은 state/<가게>/web_log.json 에도 남겨
   서버를 껐다 켜도 이어서 보인다. `reset` 하면 같이 지워진다.
 - 이 컴퓨터(127.0.0.1)에서만 열린다. 다른 사이트가 몰래 버튼을 누르지 못하게 Host·Content-Type 을 확인한다.
@@ -35,6 +39,7 @@ import traceback
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -44,13 +49,22 @@ from urllib.parse import parse_qs, urlparse
 from langchain_core.language_models import BaseChatModel
 
 from .history import HistoryStore, PrecedentStore
-from .judge_agent import Classifier, load_events
+from .judge_agent import Classifier, Event, load_events
 from .plan_agent import run_plan
 from .promote import PromotionView
 from .runner import PROMOTE_QUESTION, QuestionRequest, SendRequest, run_events
-from .storage import Owner, PlanStore, list_owners, load_owner, plan_status
+from .storage import (
+    SHOP_INFO, Owner, PlanStore, create_shop, list_new_shops, list_owners, load_owner, plan_status,
+    save_edited_procedure,
+)
 
 PAGE = Path(__file__).with_name("web_page.html")
+KST = timezone(timedelta(hours=9))
+
+# 화면에서 넣는 글의 최대 글자 수. 넘으면 한 줄 안내로 거절한다. (나중에 바꾸기 쉽게 한곳에 모음)
+LIMITS = {"name": 30, "procedure": 4000, "store": 4000, "customer": 30, "text": 1000}
+LIMIT_KO = {"name": "가게 이름", "procedure": "사장님 문장", "store": "가게 자료", "customer": "손님 이름", "text": "문자 내용"}
+DIRECT_PREFIX = "M"  # 화면에서 직접 넣은 문자의 엔진 번호: M1, M2 ... (준비된 문자 번호와 겹치면 건너뛴다)
 
 
 class UserError(Exception):
@@ -96,14 +110,14 @@ def promotion_card(v: PromotionView) -> dict:
 # 사장님 화면에서만 한글로 바꿔 보여준다. web_log.json 에는 원래 줄을 그대로 둔다.
 TOOL_KO = {
     "read_plan": "계획서 확인", "read_history": "이력 확인", "read_precedents": "판례 확인",
-    "calc_quote": "견적 계산", "calc_refund": "환불 계산", "calc_share": "비율 계산",
+    "calc_quote": "견적 계산", "calc_refund": "환불 계산", "calc_share": "비율 계산", "calc_add": "금액 더하기",
     "shift_date": "날짜 계산", "next_time": "다음 수업 시각 계산", "check_time_gap": "시간 간격 확인",
     "lookup": "가게 자료 확인", "classify_message": "메시지 종류 확인", "link_message": "이어진 건 확인",
     "record_decision": "판단 기록", "send_message": "보내기 요청",
     "read_procedure": "사장님 문장 확인", "read_approved_plan": "지난 계획서 확인",
     "ask_owner_cases": "사례 질문", "submit_plan": "계획서 제출",
 }
-FACT_KO = {"stock": "재고", "students": "학생 명단", "timetable": "시간표"}
+FACT_KO = {"stock": "재고", "students": "학생 명단", "timetable": "시간표", SHOP_INFO: "가게 자료"}
 # "AI 도구:" 줄에 찍히는 '이름:값' 꼴
 STEP_KO = {
     "lookup": lambda v: f"{FACT_KO.get(v, v)} 확인",
@@ -143,6 +157,53 @@ def korean_line(line: str) -> str:
     return _TOOL_RE.sub(sub, line)
 
 
+# ---------------------------------------------------------------- 번호를 사람 말로
+
+# 엔진 번호(F1, M2, P1)는 기록·trace·평가가 쓰므로 그대로 둔다. 화면에서만 '1번 문자', '1번 판례'로 바꿔 보여준다.
+# 문자 번호는 이 가게에서 받은 순서, 판례 번호는 P 뒤 숫자다.
+# 바꾼 말('…문자', '…판례')은 받침이 없어서, 바로 뒤 조사를 받침 없는 꼴로 맞춘다 (F1은 → 1번 문자는).
+_AFTER_VOWEL = {"이에요": "예요", "으로": "로", "이라": "라", "이고": "고", "이랑": "랑", "은": "는", "을": "를", "과": "와", "이": "가"}
+_PARTICLE = r"(이에요|으로|이라|이고|이랑|은|을|과|이(?![가-힣]))?"
+
+
+def number_labels(received: list[str], precedent_ids: list[str]) -> dict[str, str]:
+    labels = {eid: f"{i}번 문자" for i, eid in enumerate(received, 1)}
+    for pid in precedent_ids:
+        if re.fullmatch(r"P\d+", pid):
+            labels[pid] = f"{pid[1:]}번 판례"
+    return labels
+
+
+def relabel(text: str | None, labels: dict[str, str]) -> str | None:
+    """화면용 글 속 엔진 번호를 사람 말로: '건 F4 종료' → '4번 문자에서 시작한 일 종료', '판례 P1은' → '1번 판례는'."""
+    if not text or not labels:
+        return text
+    ids = "|".join(re.escape(x) for x in sorted(labels, key=len, reverse=True))
+    pat = re.compile(r"(건 |판례 )?(?<![A-Za-z0-9])(" + ids + r")(?![A-Za-z0-9])" + _PARTICLE)
+
+    def sub(m: re.Match) -> str:
+        head, eid, p = m.group(1) or "", m.group(2), m.group(3) or ""
+        if head == "건 ":  # '…에서 시작한 일'은 ㄹ받침이라 '으로'만 '로'로 바꾼다
+            return f"{labels[eid]}에서 시작한 일" + ("로" if p == "으로" else p)
+        if labels[eid].endswith("판례"):
+            head = ""  # '판례 1번 판례'처럼 겹치지 않게
+        return head + labels[eid] + _AFTER_VOWEL.get(p, p)
+
+    return pat.sub(sub, text)
+
+
+def _limit(body: dict, key: str, *, required: bool) -> str:
+    """화면에서 넣은 글 하나를 꺼내 확인한다. 빈칸·너무 긴 글은 한 줄 안내로 거절."""
+    text = str(body.get(key) or "").strip()
+    word = LIMIT_KO[key]
+    batchim = "가" <= word[-1] <= "힣" and (ord(word[-1]) - 0xAC00) % 28 != 0
+    if required and not text:
+        raise UserError(f"{word}{'을' if batchim else '를'} 적어 주세요.")
+    if len(text) > LIMITS[key]:
+        raise UserError(f"{word}{'은' if batchim else '는'} {LIMITS[key]:,}자까지 넣을 수 있어요. (지금 {len(text):,}자)")
+    return text
+
+
 # ---------------------------------------------------------------- 가게 하나
 
 
@@ -179,6 +240,35 @@ class Shop:
         self.web_log_path.parent.mkdir(parents=True, exist_ok=True)
         self.web_log_path.write_text(json.dumps({"events": self.events_log, "plan": self.plan_log},
                                                 ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # --- 화면에서 직접 넣은 손님 문자 (state/<가게>/web_events.json). 준비된 문자(events/)와 같은 모양이다 ---
+    @property
+    def direct_path(self) -> Path:
+        return self.state_dir / self.owner.id / "web_events.json"
+
+    def direct_events(self) -> list[Event]:
+        try:
+            return [Event(**x) for x in json.loads(self.direct_path.read_text(encoding="utf-8"))]
+        except FileNotFoundError:
+            return []
+
+    def add_direct_event(self, customer: str, text: str) -> Event:
+        """누른 순간(한국 시각)을 받은 시각으로, 준비된 문자와 겹치지 않는 번호로 저장한다. 처리 전에 저장해 둔다."""
+        mine = self.direct_events()
+        taken = {e.id for e in load_events(self.owner)} | {e.id for e in mine}
+        n = len(mine) + 1
+        while f"{DIRECT_PREFIX}{n}" in taken:
+            n += 1
+        ev = Event(id=f"{DIRECT_PREFIX}{n}", customer=customer, text=text,
+                   received_at=datetime.now(KST).isoformat(timespec="seconds"))
+        self.direct_path.parent.mkdir(parents=True, exist_ok=True)
+        self.direct_path.write_text(json.dumps([e.model_dump() for e in mine + [ev]], ensure_ascii=False, indent=2),
+                                    encoding="utf-8")
+        return ev
+
+    def all_events(self) -> list[Event]:
+        """준비된 문자 + 직접 넣은 문자."""
+        return load_events(self.owner) + self.direct_events()
 
     def outbox(self) -> list[dict]:
         p = self.state_dir / self.owner.id / "outbox.jsonl"
@@ -299,8 +389,9 @@ class WebApp:
         self._classifier: Classifier | None = None
         self.lock = threading.Lock()
         self.closed = threading.Event()
-        ids = owner_ids or list_owners(self.data_dir)
-        self.shops = {oid: Shop(load_owner(self.data_dir, oid), self.state_dir) for oid in ids}
+        # 준비된 가게(data/owners) 다음에 화면에서 만든 가게(state/new_shops). 고친 문장은 state 쪽을 읽는다
+        ids = owner_ids or list_owners(self.data_dir) + list_new_shops(self.state_dir)
+        self.shops = {oid: Shop(load_owner(self.data_dir, oid, self.state_dir), self.state_dir) for oid in ids}
 
     # --- 모델은 처음 쓸 때 만든다 ---
     def model(self) -> tuple[BaseChatModel, Classifier]:
@@ -365,18 +456,44 @@ class WebApp:
 
         threading.Thread(target=work, daemon=True, name=f"web-{shop.owner.id}-{where}").start()
 
-    def next_event(self, owner_id: str | None):
-        """아직 안 받은 메시지 중 첫 번째 하나를 처리한다."""
-        shop = self.shop(owner_id)
+    def _check_plan(self, shop: Shop) -> None:
+        """승인된 최신 계획서가 있어야 문자를 받는다. 사장님 문장을 고쳐 계획서가 낡았으면 다시 승인받기 전까지 막는다."""
         st = plan_status(shop.owner, PlanStore(self.state_dir, shop.owner.id))
         if st["approved_version"] is None:
             raise UserError("승인된 계획서가 없어요. 먼저 [계획서 만들기]를 눌러 주세요.")
+        if st["stale"]:
+            raise UserError("사장님 문장이 바뀌어 계획서가 낡았어요. [계획서 만들기]로 다시 승인받은 뒤 문자를 받아요.")
+
+    def _todo(self, shop: Shop) -> list[Event]:
+        """아직 처리 안 된 문자. 직접 넣었는데 처리가 끝나지 않은 문자(오류로 멈춤)가 먼저, 그다음 준비된 문자."""
         done = set(HistoryStore(self.state_dir, shop.owner.id).processed())
-        todo = [e for e in load_events(shop.owner) if e.id not in done]
+        return [e for e in shop.direct_events() + load_events(shop.owner) if e.id not in done]
+
+    def next_event(self, owner_id: str | None):
+        """아직 안 받은 메시지 중 첫 번째 하나를 처리한다."""
+        shop = self.shop(owner_id)
+        self._check_plan(shop)
+        todo = self._todo(shop)
         if not todo:
             raise UserError("받을 메시지를 다 받았어요.")
-        ev = todo[0]
+        self._run_event(shop, todo[0])
+        return todo[0].id
 
+    def receive_message(self, owner_id: str | None, body: dict) -> str:
+        """화면에서 직접 넣은 손님 문자를 받아, 준비된 문자와 똑같이 엔진(run_events)으로 처리한다."""
+        shop = self.shop(owner_id)
+        customer = _limit(body, "customer", required=True)
+        text = _limit(body, "text", required=True)
+        self._check_plan(shop)
+        with self.lock:
+            if any(s.busy for s in self.shops.values()):
+                raise UserError("지금 하던 일이 끝나면 다시 눌러 주세요.")
+        self.model()  # 키가 없으면 여기서 멈춘다 (문자를 저장하기 전에)
+        ev = shop.add_direct_event(customer, text)
+        self._run_event(shop, ev)
+        return ev.id
+
+    def _run_event(self, shop: Shop, ev: Event) -> None:
         def job(model: BaseChatModel, classifier: Classifier) -> None:
             before = len(shop.outbox())
             with shop._lock:
@@ -394,8 +511,31 @@ class WebApp:
                     "action": o.action, "reason": o.reason, "case_id": o.case_id, "owner": o.owner,
                     "blocked": len(o.blocked), "promotions": [p.line() for p in o.promotions]}
 
-        self._start(shop, f"{ev.id} 메시지를 처리하고 있어요", ev.id, job)
-        return ev.id
+        self._start(shop, f"{ev.customer} 문자를 처리하고 있어요", ev.id, job)
+
+    def create_shop(self, body: dict) -> str:
+        """'새 가게' 탭의 칸 세 개로 가게를 만들고, 바로 계획서 만들기를 시작한다."""
+        name = _limit(body, "name", required=True)
+        procedure = _limit(body, "procedure", required=True)
+        store = _limit(body, "store", required=False)
+        with self.lock:
+            if any(s.busy for s in self.shops.values()):
+                raise UserError("지금 하던 일이 끝나면 다시 눌러 주세요.")
+        self.model()  # 키가 없으면 가게를 만들기 전에 멈춘다
+        oid = create_shop(self.data_dir, self.state_dir, name, procedure, store)
+        with self.lock:
+            self.shops[oid] = Shop(load_owner(self.data_dir, oid, self.state_dir), self.state_dir)
+        self.make_plan(oid)
+        return oid
+
+    def edit_procedure(self, owner_id: str | None, body: dict) -> None:
+        """'문장 고치기'. 고친 문장은 state/<가게>/procedure.md 에만 저장한다(원문은 그대로)."""
+        shop = self.shop(owner_id)
+        text = _limit(body, "procedure", required=True)
+        with self.lock:
+            if shop.busy:
+                raise UserError("지금 하던 일이 끝나면 다시 눌러 주세요.")
+            save_edited_procedure(shop.owner, text)
 
     def make_plan(self, owner_id: str | None) -> None:
         """사장님 문장으로 계획서를 만든다 (사례 질문 → 답 → 승인/거절)."""
@@ -437,25 +577,37 @@ class WebApp:
         latest = store.latest_approved()
         hist = HistoryStore(self.state_dir, owner.id).load()
         done = hist.get("processed", [])
-        events = {e.id: e for e in load_events(owner)}
+        prepared = load_events(owner)
+        direct = shop.direct_events()
+        events = {e.id: e for e in prepared + direct}
         precedents = PrecedentStore(self.state_dir, owner.id).all()
         events_log, plan_log = shop.snapshot()
 
+        order = [eid for eid in done + ([running] if running in events and running not in done else []) if eid in events]
+        labels = number_labels(order, [p["id"] for p in precedents])
         received = []
-        for eid in done + ([running] if running in events and running not in done else []):
-            e = events.get(eid)
-            if e is None:
-                continue
+        for eid in order:
+            e = events[eid]
             rec = events_log.get(eid, {})
             decisions = [d for d in hist.get("decisions", []) if d.get("event_id") == eid]
             main = next((d for d in reversed(decisions) if d.get("action") in ("처리", "침묵", "물음", "승인 요청")), None)
+            outcome = rec.get("outcome")
             received.append({
-                "id": e.id, "customer": e.customer, "received_at": e.received_at, "text": e.text,
+                "id": e.id, "label": labels[eid], "customer": e.customer, "received_at": e.received_at, "text": e.text,
+                "direct": eid not in {x.id for x in prepared},
                 "running": eid == running and eid not in done,
-                "lines": [korean_line(x) for x in rec.get("lines", [])], "sent": rec.get("sent", []), "outcome": rec.get("outcome"),
-                "decision": main and {k: main.get(k) for k in ("action", "reason", "clause_ids", "precedent_ids", "case_id")},
+                "lines": [relabel(korean_line(x), labels) for x in rec.get("lines", [])], "sent": rec.get("sent", []),
+                "outcome": outcome and {**outcome, "reason": relabel(outcome.get("reason"), labels),
+                                        "owner": [relabel(x, labels) for x in outcome.get("owner", [])],
+                                        "promotions": [relabel(x, labels) for x in outcome.get("promotions", [])]},
+                "decision": main and {k: main.get(k) for k in ("action", "reason", "clause_ids", "precedent_ids", "case_id")}
+                | {"reason": relabel(main.get("reason"), labels)},
             })
-        waiting = [e.id for e in events.values() if e.id not in done and e.id != running]
+        waiting = [e.id for e in direct + prepared if e.id not in done and e.id != running]
+        if pending:
+            for k in ("reason", "question", "detail"):
+                if k in pending:
+                    pending[k] = relabel(pending[k], labels)
 
         return {
             "shops": [{"id": s.owner.id, "name": s.owner.name} for s in self.shops.values()],
@@ -473,6 +625,9 @@ class WebApp:
             "plan_running": running == "plan",
             "events": received,
             "waiting": waiting,
+            "waiting_direct": [e.id for e in direct if e.id in waiting],  # 직접 넣었는데 처리가 멈춘 문자
+            "has_prepared": bool(prepared),  # 준비된 문자가 있는 가게인가 (새 가게는 없다)
+            "labels": labels,
             "precedents": [{k: p.get(k) for k in ("id", "customer", "case_id", "decision", "reason")}
                            | {"promotion": p.get("promotion")} for p in precedents],
             "pending": pending, "busy": busy, "error": error,
@@ -535,12 +690,23 @@ def make_handler(app: WebApp, port: int):
             owner = parse_qs(url.query).get("owner", [None])[0]
             try:
                 n = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(n) or b"{}") if n <= 100_000 else {}
+                if n > 100_000:
+                    raise UserError("글이 너무 길어요. 줄여서 다시 넣어 주세요.")
+                body = json.loads(self.rfile.read(n) or b"{}")
+                if not isinstance(body, dict):
+                    raise UserError("JSON 모양이 아니에요.")
                 if url.path == "/api/next":
                     self._json(HTTPStatus.OK, {"started": app.next_event(owner)})
                 elif url.path == "/api/plan":
                     app.make_plan(owner)
                     self._json(HTTPStatus.OK, {"started": "plan"})
+                elif url.path == "/api/shops":  # 새 가게: {name, procedure, store}
+                    self._json(HTTPStatus.OK, {"owner": app.create_shop(body), "started": "plan"})
+                elif url.path == "/api/procedure":  # 문장 고치기: {procedure}
+                    app.edit_procedure(owner, body)
+                    self._json(HTTPStatus.OK, {"ok": True})
+                elif url.path == "/api/message":  # 손님 문자 직접 넣기: {customer, text}
+                    self._json(HTTPStatus.OK, {"started": app.receive_message(owner, body)})
                 elif url.path == "/api/answer":
                     app.answer(owner, body)
                     self._json(HTTPStatus.OK, {"ok": True})
