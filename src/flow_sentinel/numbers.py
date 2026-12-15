@@ -55,20 +55,30 @@ _HALF = re.compile(r"절반|반액|(?<![가-힣0-9A-Za-z])반(?=\s|이|을|은|�
 # 수가 앞에 붙은 시각·기간의 '반'("10시 반", "한 시간 반", "두 달 반")은 _HALF 보기 전에 지운다.
 # 수가 없으면 지우지 않는다: "취소 시 반만 환불"의 '시'는 '~할 때'라 그 '반'은 비율이다.
 _TIME_HALF = re.compile(r"(?:\d+|(?<![가-힣])(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열))\s*(?:시간|개월|시|달|년|주)\s*반")
-# 홀로 쓴 '반'은 돈·환불·값을 말하는 문장에서만 비율이다. "반 배정", "반을 정해 드려요"는 학급이다.
-# 금지 낱말을 하나씩 늘리는 대신 거꾸로, 비율일 수 있는 문장만 고른다('절반'·'반액'은 늘 비율).
-_MONEY_WORDS = re.compile(r"환불|돌려|금액|값|가격|요금|비용|료|선금|잔금|돈|결제|할인|납부|\d\s*원|만\s*원|"
-                          r"내면|내시면|내셔|내요|낼|내야|내고")
-_SENTENCE = re.compile(r"[^.!?\n]+")
+# 홀로 쓴 '반'을 비율로 읽을지. 비율을 놓치면 검사 없이 손님에게 나가고, 잘못 읽으면 AI가 다시 쓰면 된다.
+# 그래서 놓침을 막는 쪽을 먼저 둔다.
+# 1) '절반'·'반액'은 늘 비율, 2) '반만'도 늘 비율("당일 취소는 반만 가능해요"),
+# 3) 학급 문맥("반 배정", "반 변경", "반을 옮기면", "반을 정해")이면 비율이 아니고,
+# 4) 그 밖의 '반'은 글 전체에 돈 낱말이 있으면 비율이다. 환불 안내는 돈 낱말이 앞 문장에 있을 때가 많다.
+# 금지 낱말을 하나씩 늘리는 대신 이 순서로 가른다(전에 '시 + 반'을 막았다가 '취소 시 반만 환불'을 놓쳤다).
+# '자료'의 '료', '안내요'의 '내요'처럼 다른 낱말 속 글자는 돈 낱말이 아니다.
+_MONEY_WORDS = re.compile(r"환불|돌려|금액|값|가격|요금|비용|(?<!자)료|선금|잔금|돈|결제|할인|납부|\d\s*원|만\s*원|"
+                          r"(?<!안)(?:내면|내시면|내셔|내요|낼|내야|내고)")
+# '반' 바로 뒤가 학급 일을 말하는 일반 낱말이면 학급이다
+_CLASS_AFTER = re.compile(r"\s*(?:배정|변경|편성|이동|수업|친구)|\s*(?:을|은|이|도)?\s*(?:옮기|옮겨|정해|정하|바꾸|바꿔)")
 
 
-def _half_in_money_sentence(text: str) -> bool:
-    for s in _SENTENCE.findall(text):
-        m = _HALF.search(s)
-        if m and (m.group() in ("절반", "반액") or _MONEY_WORDS.search(s)):
+def _half_is_ratio(text: str) -> bool:
+    money = bool(_MONEY_WORDS.search(text))
+    for m in _HALF.finditer(text):
+        if m.group() in ("절반", "반액"):
             return True
-        # 한 문장에 '반'이 여럿이면 '절반'·'반액'이 뒤에 있을 수도 있다
-        if any(w in s for w in ("절반", "반액")):
+        after = text[m.end():m.end() + 8]
+        if after.startswith("만"):
+            return True
+        if _CLASS_AFTER.match(after):
+            continue
+        if money:
             return True
     return False
 _HOURS = re.compile(r"(\d+)\s*시간")
@@ -183,7 +193,7 @@ def extract(text: str) -> set[Num]:
             nums.add(Num("date", f"{a:02d}-{b:02d}"))
         elif b:
             nums.add(Num("fraction", Fraction(a, b)))
-    if _half_in_money_sentence(_TIME_HALF.sub(" ", plain)):
+    if _half_is_ratio(_TIME_HALF.sub(" ", plain)):
         nums.add(Num("fraction", Fraction(1, 2)))
     for m in _HOURS.finditer(plain):
         nums.add(Num("hours", int(m.group(1))))

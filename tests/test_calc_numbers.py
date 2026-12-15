@@ -208,3 +208,14 @@ def test_count_units_beyond_items():
     assert of_kind("30분 뒤에 도착해요", "count") == set()
     assert of_kind("3시 30분에 2명 갈게요", "count") == {2}
     assert of_kind("15만 3명", "won") == {150000}
+
+
+def test_half_ratio_not_missed_when_money_word_is_elsewhere():
+    """'반만'은 돈 낱말이 없어도 비율이고, 돈 낱말은 앞 문장에 있어도 본다(놓치면 검사 없이 나간다).
+    학급 문맥('반 배정', '반을 옮기면')과 다른 낱말 속 글자('자료'의 료, '안내요'의 내요)는 비율로 안 읽는다."""
+    for text in ["당일 취소는 반만 가능해요", "환불 문의 주셨네요. 당일 취소는 반만 가능해요.",
+                 "환불 규정 안내드려요.\n당일 취소는 반만 돼요"]:
+        assert F(1, 2) in ratios(text), text
+    for text in ["반 배정 자료를 보내드릴게요", "반 배정은 내일 안내요", "반 변경 시 수강료 차액은 다음 달에 정산해요",
+                 "반을 옮기면 교재비는 따로 내셔야 해요"]:
+        assert F(1, 2) not in ratios(text), text
