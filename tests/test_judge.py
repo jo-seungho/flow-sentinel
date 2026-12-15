@@ -222,6 +222,29 @@ def test_fact_file_opens_only_listed_names(tmp_path):
     assert json.loads(tools["lookup"].invoke({"name": "stock"}))["items"]  # 원래 열리던 단가표는 그대로
 
 
+def test_calc_tools_refuse_wrong_shaped_values(tmp_path):
+    """AI가 모양이 틀린 값을 줘도 처리가 죽지 않고 '거부:' 문장으로 무엇을 고칠지 알려준다."""
+    owner, state, ev = setup_shop(tmp_path, "academy")
+    _, tools = session_and_tools(owner, state, ev["A3"])
+    gap = {"end": "2026-12-21T17:00:00+09:00", "min_hours": 24, "clause_ids": ["C2"]}
+    assert tools["check_time_gap"].invoke({**gap, "end": "2026-12-15T15:00"}).startswith("거부:")  # 시간대 없음
+    assert tools["check_time_gap"].invoke({**gap, "end": "다음 주"}).startswith("거부:")
+    assert json.loads(tools["check_time_gap"].invoke(gap))["hours"] == 2  # 올바른 값은 전과 같다
+    nt = {"after": "2026-12-21T15:00:00+09:00", "weekday": "월", "hhmm": "17:00"}
+    for bad in ({"weekday": "월요일"}, {"hhmm": "17시"}, {"hhmm": "25:00"}, {"after": "내일"}):
+        assert tools["next_time"].invoke({**nt, **bad}).startswith("거부:"), bad
+    assert tools["next_time"].invoke(nt) == "2026-12-21T17:00:00+09:00"
+    shift = {"base": "2026-12-21T17:00:00+09:00", "clause_ids": ["C2"]}
+    assert tools["shift_date"].invoke({**shift, "days": 10**9}).startswith("거부:")
+    assert tools["shift_date"].invoke({**shift, "days": -1}) == "2026-12-20T17:00:00+09:00"
+
+    owner, state, ev = setup_shop(tmp_path / "f", "flower")
+    _, tools = session_and_tools(owner, state, ev["F1"])
+    for items in ([{"name": "꽃다발"}], [{"qty": 4}], [{"name": "꽃다발", "qty": "네 개"}]):
+        assert tools["calc_quote"].invoke({**F1_QUOTE, "items": items}).startswith("거부:"), items
+    assert json.loads(tools["calc_quote"].invoke(F1_QUOTE))["subtotal"] == 180000
+
+
 def test_f3_correction_draft_may_repeat_the_case_date(tmp_path):
     """실제 실행: 정정 메시지엔 날짜가 없어서 초안의 '내일(12/15) 그대로' 가 막혔던 것."""
     owner, state, ev = setup_shop(tmp_path, "flower")
