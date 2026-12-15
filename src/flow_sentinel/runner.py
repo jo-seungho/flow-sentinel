@@ -359,6 +359,10 @@ class _Gate:
 
         if decision == "approve":
             s.owner_approved.add(key)  # type: ignore[arg-type]
+            # 사장님이 누른 승인도 판단 기록에 남긴다. 거절·취소·답만 남고 승인은 빠져 있었다.
+            # 판단 기록을 읽는 쪽(평가·화면·trace)은 처리·침묵·물음·승인 요청 넷만 AI 판단으로 읽어서 이 줄은 건너뛴다.
+            s.history.add_decision({"event_id": s.event.id, "customer": s.event.customer, "action": "사장님 승인",
+                                    "case_id": cid, "version": case["version"], "send_key": key, "reason": ""})
             return {"type": "approve"}
 
         base = {"event_id": s.event.id, "customer": s.event.customer, "case_id": cid, "reason": reason, "draft": text}

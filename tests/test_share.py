@@ -50,7 +50,7 @@ def test_half_refund_draft_reaches_owner_screen(tmp_path):
                      say=lambda _: None)
     f5_out = res.outcomes[-1]
     assert f5_out.blocked == [] and len(boss.seen) == 1 and boss.seen[0].text == DRAFT
-    assert f5_out.sent == 1 and history(state, "flower")["decisions"][-1]["clause_ids"] == ["C4"]
+    assert f5_out.sent == 1 and history(state, "flower")["decisions"][-2]["clause_ids"] == ["C4"]
 
 
 def test_share_needs_code_base_and_clause_ratio(tmp_path):
