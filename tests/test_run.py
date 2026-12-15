@@ -223,7 +223,8 @@ def test_answer_files_match_events_and_stay_hidden_from_agent(tmp_path):
         owner = load_owner(REPO / "data", shop)
         path = owner.dir / "answers.run.json"
         approver = ScriptedApprover.from_file(path)  # 모양이 틀리면 여기서 멈춘다
-        assert set(approver.approvals) <= {e.id for e in load_events(owner)}
+        ids = {e.id for e in load_events(owner)}
+        assert set(approver.approvals) <= ids and set(approver.questions) <= ids
     owner, state, ev = setup_shop(tmp_path, "flower")
     _, tools = session_and_tools(owner, state, ev["F1"])
     assert "없음" in tools["lookup"].invoke({"name": "answers.run"})
