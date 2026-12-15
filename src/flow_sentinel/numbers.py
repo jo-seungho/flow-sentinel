@@ -84,7 +84,7 @@ def _half_is_ratio(text: str) -> bool:
 _HOURS = re.compile(r"(\d+)\s*시간")
 _KM = re.compile(r"(\d+(?:\.\d+)?)\s*(?:km|키로|킬로)", re.IGNORECASE)
 # 업종 낱말이 아닌 일반 세는 말. 뒤에 다른 낱말이 붙어 뜻이 바뀌는 것("장미", "회원", "잔금")은 뺀다.
-_COUNT = re.compile(r"(\d+)\s*(?:개|다발|송이|켤레|인분|마리|박스|상자|명(?!함)|병|장(?!미|소)|잔(?!금|액)|"
+_COUNT = re.compile(r"(?<!\d)(?<!\d,)(\d{1,3}(?:,\d{3})+|\d+)\s*(?:개|다발|송이|켤레|인분|마리|박스|상자|명(?!함)|병|장(?!미|소)|잔(?!금|액)|"
                     r"건(?!강|물)|회(?!원|의|사)|판(?!매)|벌)")
 _DATE = re.compile(r"(\d{1,2})\s*월\s*(\d{1,2})\s*일")
 _WEEKDAY_AFTER = re.compile(r"\s*\(?\s*[월화수목금토일](?:요일)?\s*\)?")
@@ -208,7 +208,7 @@ def extract(text: str) -> set[Num]:
     for m in _KM.finditer(plain):
         nums.add(Num("km", Fraction(m.group(1))))
     for m in _COUNT.finditer(plain):
-        nums.add(Num("count", int(m.group(1))))
+        nums.add(Num("count", _int(m.group(1))))
     for m in _DATE.finditer(text):
         nums.add(Num("date", f"{int(m.group(1)):02d}-{int(m.group(2)):02d}"))
     return nums

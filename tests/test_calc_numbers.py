@@ -229,3 +229,10 @@ def test_number_after_man_is_added_when_it_is_thousands():
     got = extract("선금 9만 3시까지 입금해 주세요")
     assert {n.value for n in got if n.kind == "won"} == {90000} and {n.kind for n in got} == {"won", "time"}
     assert of_kind("선금 5만 1588-9999로 문의", "won") == {50000}  # 뒤 숫자가 번호면 더하지 않는다
+
+
+def test_count_with_thousands_comma():
+    """'1,200명'의 뒷자리 200만 읽었다."""
+    assert of_kind("회원 1,200명이 다녀요", "count") == {1200}
+    assert of_kind("재고 1,200개 있어요", "count") == {1200}
+    assert of_kind("재고 1,200개 있어요", "won") == set()
