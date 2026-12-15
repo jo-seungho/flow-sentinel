@@ -6,7 +6,7 @@
 - 도구는 세 무리다.
   1) 읽기: read_plan, read_history, read_precedents, lookup (가게 사실 데이터)
   2) 판단 재료: classify_message(메시지 분류, 여기서만 Claude 구조화 출력을 쓴다),
-     link_message(중복·정정 연결과 바뀐 점), calc_quote / calc_refund / calc_share / check_time_gap / next_time (숫자 계산)
+     link_message(중복·정정 연결과 바뀐 점), calc_quote / calc_refund / calc_share / calc_add / check_time_gap / next_time (숫자 계산)
   3) 기록·발송: record_decision(네 행동 중 하나를 기록), send_message(고객에게 보냄, 사장님 승인 대기)
 - 숫자·사실은 전부 코드(calc.py, linking.py)가 낸다. Claude는 어떤 도구를 부를지, 어느 조항·판례가 맞는지,
   넷 중 무슨 행동인지, 초안 문장을 정한다.
@@ -47,7 +47,8 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시
 2. classify_message 로 메시지를 분류하고, link_message 로 이전 건과의 관계(중복·정정)를 확인한다.
 3. 숫자가 필요하면 계산 도구를 쓴다. 기준값은 계획서 조항에 적힌 숫자만 쓰고 그 조항 번호를 clause_ids 로 댄다.
    금액·환불액·시간 차이·기한 날짜(예: 배달 전날)를 머리로 계산하지 않는다. 기한 날짜는 shift_date 로 구한다.
-   '선금의 반액 환불'처럼 계산한 금액의 일부는 calc_share 로 구한다. 앞선 건의 금액이면 link_message 가 준
+   '선금의 반액 환불'처럼 계산한 금액의 일부는 calc_share 로 구한다. '견적 합계 + 배달비'처럼 금액을 더한 값은
+   calc_add 로 구한다(더할 금액은 계산 도구 값이나 조항·가게 자료에 적힌 값). 앞선 건의 금액이면 link_message 가 준
    old_facts 품목으로 calc_quote 를 다시 불러 그 금액부터 코드로 낸다.
    정정이면 calc_quote 가 정정 전 견적과 바뀐 점(changes)을 같이 준다. 초안은 새 금액을 중심으로 쓰고,
    옛 금액은 changes 처럼 "합계 180,000원 → 120,000원", "선금 54,000원 → 없음"으로 새 금액과 바로 이어서만 쓴다.
@@ -183,6 +184,29 @@ class JudgeSession:
         date, time = _date_time(t)
         self.remember("date", date)
         self.remember("time", time)
+
+    def shop_amounts(self) -> set[int]:
+        """lookup 으로 읽은 가게 자료에 적힌 금액: 숫자 칸(45000)과 글 속 금액("95,000원")."""
+        out: set[int] = set()
+
+        def walk(v: Any) -> None:
+            if isinstance(v, bool):
+                return
+            if isinstance(v, int):
+                out.add(v)
+            elif isinstance(v, str):
+                out.update(numbers.of_kind(v, "won"))
+            elif isinstance(v, dict):
+                for x in v.values():
+                    walk(x)
+            elif isinstance(v, list):
+                for x in v:
+                    walk(x)
+
+        for name in self.looked_up:
+            if name in self.fact_files():
+                walk(self.fact_file(name))
+        return out
 
     def read_sources(self) -> str:
         """AI가 이번 메시지에서 읽은 자료의 글: 고객 문자, 조회한 가게 자료, 읽은 판례.
@@ -600,6 +624,32 @@ def make_tools(s: JudgeSession) -> list:
         return json.dumps({"amount": sh.amount, "rule": sh.rule}, ensure_ascii=False)
 
     @tool
+    def calc_add(amounts: list[int], clause_ids: list[str]) -> str:
+        """금액 둘 이상을 더한다. 예: 견적 합계 + 배달비. 초안에 합계를 쓰려면 머리로 더하지 말고 이걸 부른다.
+        amounts 는 이번 메시지에서 계산 도구가 낸 금액이거나, clause_ids 로 댄 조항·lookup 으로 읽은 가게 자료에
+        적힌 금액이어야 한다."""
+        if len(amounts) < 2:
+            return _refuse(["amounts 에 더할 금액을 둘 이상 줘라"])
+        known = (set(s.ledger["won"]) | guardrails.ledger_from_text(s.clause_text(clause_ids))["won"]
+                 | s.shop_amounts())
+        problems = []
+        r = s.plan_record()
+        if r is not None:
+            problems += guardrails.check_clause_ids(r["plan"], clause_ids)
+        for a in amounts:
+            if isinstance(a, bool) or not isinstance(a, int) or a < 0:
+                problems.append(f"금액 {a} 은(는) 0 이상의 정수(원)로 줘라")
+            elif a not in known:
+                problems.append(f"금액 {a:,}원은 계산 도구가 낸 값도, 조항 {', '.join(clause_ids) or '(없음)'}·"
+                                "조회한 가게 자료에 있는 값도 아니다")
+        if problems:
+            return _refuse(problems)
+        res = calc.add(amounts)
+        s.remember("won", res.total)
+        s.events.append("calc_add")
+        return json.dumps({"total": res.total, "rule": res.rule}, ensure_ascii=False)
+
+    @tool
     def next_time(after: str, weekday: str, hhmm: str) -> str:
         """after(ISO 시각) 이후 처음 오는 '그 요일(월~일) 그 시각(HH:MM)'. 시간표의 다음 수업 시각을 구할 때."""
         try:
@@ -834,7 +884,7 @@ def make_tools(s: JudgeSession) -> list:
         return f"보냄({key})"
 
     return [read_plan, read_history, read_precedents, lookup, classify_message, link_message,
-            calc_quote, calc_refund, calc_share, next_time, shift_date, check_time_gap, check_requests, record_decision,
+            calc_quote, calc_refund, calc_share, calc_add, next_time, shift_date, check_time_gap, check_requests, record_decision,
             send_message]
 
 
