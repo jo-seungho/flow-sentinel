@@ -90,6 +90,9 @@ class SendRequest:
     action: str  # AI 판단: 처리 / 승인 요청
     reason: str
     precedents: list[dict]  # AI가 근거로 댄 판례
+    # 사장님이 AI 물음에 답한 뒤 AI가 이어 쓴 초안이면 True. 답 파일 대역은 이걸 보고 questions.<이벤트>.then 에서 답을 꺼낸다.
+    # 화면(web.py)과 터미널 직접 입력은 이 표시를 쓰지 않는다.
+    after_answer: bool = False
 
 
 def render_request(req: SendRequest) -> str:
@@ -215,7 +218,12 @@ class ScriptedApprover:
     promote 가 true 면 새 계획서 안을 쓸지(promote_review: approve/reject)도 적는다. 없으면 '보류'(안 바꿈).
 
     AI가 '물음'으로 끝낸 메시지의 사장님 답은 questions 에 적는다. 없으면 답하지 않은 것(기록만, 판례 없음).
-        {"questions": {"F4": {"answer": "수진 님은 단골이라 반액 환불해줘", "promote": true, "promote_review": "approve"}}}
+        {"questions": {"F4": {"answer": "수진 님은 단골이라 반액 환불해줘", "promote": false,
+                              "then": [{"decision": "approve"}]}}}
+    사장님이 답하면 AI가 그 답으로 같은 문자를 한 번 더 판단해 초안을 쓸 수 있다. 그 '답한 뒤 이어 쓴 초안'의 답은
+    then 에만 적는다(모양은 approvals 의 한 칸과 같다). approvals 는 AI가 묻지 않고 바로 보내려 한 초안에만 쓴다.
+    AI가 어느 길로 갈지는 정해 줄 수 없어서 두 길을 다 적어 두는데, 섞어 꺼내면 "사장님이 시킨 대로 쓴 초안을
+    같은 말로 거절한" 기록이 생기기 때문이다. then 이 없거나 다 썼으면 보류.
     """
 
     def __init__(self, data: dict, ask_ids: set[str] | None = None,
@@ -230,15 +238,7 @@ class ScriptedApprover:
         # 새 계획서 안을 쓸지(promote_review)는 이벤트가 아니라 판례로 찾는다.
         self.promote_src: dict[str, dict] = {}
         for eid, answers in self.approvals.items():
-            for a in answers:
-                if a.get("decision") not in DECISIONS:
-                    raise SystemExit(f"answers 파일 {eid}: decision 은 approve / reject / cancel 중 하나여야 해요")
-                if a["decision"] != "approve" and not a.get("message"):
-                    raise SystemExit(f"answers 파일 {eid}: 거절·취소엔 message(사유)가 필요해요")
-                if "promote" in a and (not isinstance(a["promote"], bool) or a["decision"] == "approve"):
-                    raise SystemExit(f"answers 파일 {eid}: promote 는 거절·취소에만, true / false 로 적어요")
-                if "promote_review" in a and (a.get("promote") is not True or a["promote_review"] not in ("approve", "reject")):
-                    raise SystemExit(f"answers 파일 {eid}: promote_review 는 promote 가 true 일 때만, approve / reject 로 적어요")
+            _check_send_answers(eid, answers)
         for eid, q in self.questions.items():
             if not isinstance(q, dict) or not str(q.get("answer", "")).strip():
                 raise SystemExit(f"answers 파일 questions.{eid}: answer(사장님 답)를 적어요")
@@ -246,6 +246,12 @@ class ScriptedApprover:
                 raise SystemExit(f"answers 파일 questions.{eid}: promote 는 true / false 로 적어요")
             if "promote_review" in q and (q.get("promote") is not True or q["promote_review"] not in ("approve", "reject")):
                 raise SystemExit(f"answers 파일 questions.{eid}: promote_review 는 promote 가 true 일 때만, approve / reject 로 적어요")
+            if "then" in q:
+                if not isinstance(q["then"], list):
+                    raise SystemExit(f"answers 파일 questions.{eid}.then: approvals 처럼 [{{\"decision\": ...}}] 목록으로 적어요")
+                _check_send_answers(f"questions.{eid}.then", q["then"])
+        # 답한 뒤 이어 쓴 초안의 답 (꺼내 쓰면 줄어든다. questions 원본은 그대로 둔다)
+        self.thens = {eid: list(q.get("then", [])) for eid, q in self.questions.items()}
 
     @classmethod
     def from_file(cls, path: Path, **kw) -> ScriptedApprover:
@@ -256,10 +262,12 @@ class ScriptedApprover:
             if self.interactive is None:
                 raise SystemExit("--ask 는 터미널에서 직접 실행할 때만 쓸 수 있어요.")
             return self.interactive.decide(req)
-        queue = self.approvals.get(req.event.id, [])
+        # 물음에 답한 뒤 이어 쓴 초안은 questions.<이벤트>.then 에서만, 바로 보내려 한 초안은 approvals 에서만 꺼낸다
+        queue = (self.thens if req.after_answer else self.approvals).get(req.event.id, [])
         self.say(render_request(req))
         if not queue:
-            self.say("→ 보류: 답 파일에 이 발송에 대한 답이 없어서 보내지 않았어요")
+            where = f"questions.{req.event.id}.then 에 이어 쓴 초안" if req.after_answer else "이 발송"
+            self.say(f"→ 보류: 답 파일에 {where}에 대한 답이 없어서 보내지 않았어요")
             return "hold", "답 파일에 답이 없음"
         a = queue.pop(0)
         self.last[req.event.id] = a
@@ -299,6 +307,19 @@ class ScriptedApprover:
             return "hold"
         self.say(f"→ {'새 계획서로' if answer == 'approve' else '지금 계획서 그대로'}  (파일 답)")
         return answer
+
+
+def _check_send_answers(where: str, answers: list) -> None:
+    """발송 답 목록(approvals 의 한 칸, questions 의 then) 모양 검사. 틀리면 한 줄 안내로 멈춘다."""
+    for a in answers:
+        if not isinstance(a, dict) or a.get("decision") not in DECISIONS:
+            raise SystemExit(f"answers 파일 {where}: decision 은 approve / reject / cancel 중 하나여야 해요")
+        if a["decision"] != "approve" and not a.get("message"):
+            raise SystemExit(f"answers 파일 {where}: 거절·취소엔 message(사유)가 필요해요")
+        if "promote" in a and (not isinstance(a["promote"], bool) or a["decision"] == "approve"):
+            raise SystemExit(f"answers 파일 {where}: promote 는 거절·취소에만, true / false 로 적어요")
+        if "promote_review" in a and (a.get("promote") is not True or a["promote_review"] not in ("approve", "reject")):
+            raise SystemExit(f"answers 파일 {where}: promote_review 는 promote 가 true 일 때만, approve / reject 로 적어요")
 
 
 def make_approver(answers: Path | None, ask_ids: list[str], say: SAY = print) -> Approver:
@@ -366,6 +387,7 @@ class _Gate:
             approval_clauses=guardrails.approval_clauses(plan, clause_ids),
             action=dec.get("action", ""), reason=dec.get("reason", ""),
             precedents=[cited_p[p] for p in dec.get("precedent_ids", []) if p in cited_p],
+            after_answer=s.owner_answer is not None,
         )
         decision, reason = self.approver.decide(sr)
         self.out.owner.append(LABEL[decision] + (f": {reason}" if reason else ""))

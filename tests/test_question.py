@@ -74,11 +74,12 @@ def test_no_answer_keeps_record_only(tmp_path):
 
 def test_answer_file_questions(tmp_path):
     owner, state, ev = setup_shop(tmp_path, "flower")
-    data = {"approvals": {"F4a": [{"decision": "approve"}], "F4": [{"decision": "approve"}]},
-            "questions": {"F4": {"answer": "단골은 반액", "promote": True, "promote_review": "approve"}}}
+    data = {"approvals": {"F4a": [{"decision": "approve"}]},
+            "questions": {"F4": {"answer": "단골은 반액", "promote": True, "promote_review": "approve",
+                                 "then": [{"decision": "approve"}]}}}
     res = run_events(owner, state, run_script(F4A, F4_ASK, CONT, PROMOTE_OK), fake_classifier,
                      ScriptedApprover(data, say=lambda _: None), events=pick(ev, "F4a", "F4"), say=lambda _: None)
-    # 이어 쓴 초안을 승인한 답(approvals)이 '새 계획서로 쓸까요?' 답(promote_review)을 덮어쓰지 않는다
+    # 이어 쓴 초안을 승인한 답(then)이 '새 계획서로 쓸까요?' 답(promote_review)을 덮어쓰지 않는다
     assert res.outcomes[1].owner == ["답: 단골은 반액", "승인"] and [x.line() for x in res.outcomes[1].promotions] == ["P1 → 계획서 2안"]
     for bad in ({"F4": {"answer": ""}}, {"F4": {"answer": "x", "promote": "yes"}},
                 {"F4": {"answer": "x", "promote_review": "approve"}}):
