@@ -616,3 +616,23 @@ def test_day_count_that_is_also_a_known_date_passes():
     assert check("이번 달 15일 안으로 연락드릴게요", guardrails.ledger_from_text("상담은 12월 15일이에요.")) == []
     assert check("이번 달 15일 안으로 연락드릴게요", allowed) == [
         "초안의 15일(기간) 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요"]
+
+
+def test_amount_written_in_looked_up_shop_text_may_appear_in_draft(tmp_path):
+    """조회한 가게 자료 글에 원으로 적힌 금액("와이셔츠 3,000원")은 조항에 없어도 초안에 그대로 쓸 수 있다.
+    조회 안 한 자료의 금액, 자료에 없는 금액, 맨 숫자 칸(unit_price 45000), 메모 칸(_note) 속 금액은 막는다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    (owner.dir / "shop_info.json").write_text(json.dumps({"가게 자료": "와이셔츠 3,000원 / 정장 12,000원"},
+                                                         ensure_ascii=False), encoding="utf-8")
+    s, tools = session_and_tools(owner, state, ev["F1"])
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools[name].invoke({})
+    tools["record_decision"].invoke({"action": "처리", "reason": "가격 안내", "clause_ids": ["C1"]})
+    draft = "와이셔츠는 3,000원이에요."
+    assert s.send_problems(draft, ["C1"], check_approval=False)  # 조회 전엔 막힘
+    tools["lookup"].invoke({"name": "shop_info"})
+    assert s.send_problems(draft, ["C1"], check_approval=False) == []
+    assert s.send_problems("와이셔츠는 4,000원이에요.", ["C1"], check_approval=False)  # 자료에 없는 금액
+    tools["lookup"].invoke({"name": "stock"})
+    assert s.send_problems("꽃다발은 45,000원이에요.", ["C1"], check_approval=False)  # 맨 숫자 칸
+    assert s.send_problems("다발은 4만원대예요.", ["C1"], check_approval=False)  # _note 메모 속 금액
