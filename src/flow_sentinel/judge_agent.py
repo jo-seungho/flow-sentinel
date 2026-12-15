@@ -387,7 +387,8 @@ def make_tools(s: JudgeSession) -> list:
     def _compute_link() -> None:
         h = s.history.load()
         cust = s.event.customer
-        dup = linking.find_duplicate(h, cust, s.facts)
+        # 이번 이벤트가 (끊기기 전 1차 시도에서) 연 건은 빼고 본다. 아래 진행 예정과 같은 뜻.
+        dup = linking.find_duplicate(h, cust, s.facts, skip=s.event.id)
         # 사장님 답을 아직 기다리는 물음(진행 예정)과 글자 그대로 같은 문자인가. 이번 메시지가 만든 것은 빼고 본다.
         # 사장님이 이미 답한 물음은 빼고(답이 판례로 남았으니 다시 판단한다), 분류 사실이 아니라 글자로만 맞춘다
         # (codex 검토 12/14: '목요일 1시 미용'과 '목요일 1시 픽업'이 같은 요청으로 묶일 수 있었다).

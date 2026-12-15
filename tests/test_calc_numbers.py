@@ -93,6 +93,20 @@ def test_identical_resend_is_duplicate_even_without_date():
     assert find_duplicate(h, "김하늘 어머님", other) is None
 
 
+def test_duplicate_skips_only_the_case_this_event_opened():
+    """끊긴 뒤 같은 이벤트를 다시 돌릴 때: 그 이벤트가 연 건은 빼고, 다른 건은 전처럼 중복으로 본다."""
+    from flow_sentinel.linking import find_duplicate
+
+    f = {"kind": "새 요청", "items": [{"name": "꽃다발", "qty": 4}], "target_at": "2026-12-15T15:00",
+         "source_text": "꽃다발 4개 내일 오후 3시"}
+    h = {"cases": {"F1": {"customer": "민지", "status": "열림", "facts_history": [f]}}}
+    assert find_duplicate(h, "민지", f, skip="F1") is None  # 글자도 사실도 같지만 자기 건
+    assert find_duplicate(h, "민지", {**f, "source_text": "다른 말"}, skip="F1") is None
+    assert find_duplicate(h, "민지", f, skip="F2") == "F1"  # 다른 이벤트면 중복
+    h["cases"]["F1"]["status"] = "종료"
+    assert find_duplicate(h, "민지", f, skip="F2") == "F1"  # 끝난 건도 그대로
+
+
 def test_shift_date_for_deadlines():
     from datetime import datetime
 
