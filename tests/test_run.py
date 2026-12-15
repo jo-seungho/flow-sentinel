@@ -318,3 +318,28 @@ def test_rerun_of_correction_after_crash_is_not_duplicate(tmp_path):
     finally:
         del FACTS["F3b"]
     assert "link:중복" in " ".join(said) and res.outcomes[0].action == "침묵"
+
+
+def test_rerun_after_crash_leaves_one_decision_per_event(tmp_path):
+    """끊긴 뒤 같은 이벤트를 다시 돌리면 판단 기록(decisions)엔 마지막 시도의 판단 한 줄만 남는다.
+    1차 시도의 기록은 지우지 않고 '다시 돌림' 칸(retried)으로 옮긴다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+
+    class Crash:
+        def decide(self, req):
+            raise RuntimeError("서버 꺼짐")
+
+    blocked_then_crash = F1_SEND[:-1] + [
+        ("send_message", {"text": "꽃다발 4개 99만 원이에요.", "clause_ids": ["C1"]}),  # 코드가 막는 초안
+        F1_SEND[-1],
+    ]
+    with pytest.raises(RuntimeError):
+        run_events(owner, state, script(blocked_then_crash), fake_classifier, Crash(), events=[ev["F1"]], say=lambda _: None)
+    assert [d["action"] for d in history(state, "flower")["decisions"]] == ["승인 요청", "코드 거부"]
+
+    run_events(owner, state, script(F1_SEND), fake_classifier, Owner({"F1": [("approve", "")]}),
+               events=[ev["F1"]], say=lambda _: None)
+    h = history(state, "flower")
+    assert [d["action"] for d in h["decisions"] if d["event_id"] == "F1"] == ["승인 요청"]
+    old = h["retried"]
+    assert [d["action"] for d in old] == ["승인 요청", "코드 거부"] and all(d["retried_at"] for d in old)
