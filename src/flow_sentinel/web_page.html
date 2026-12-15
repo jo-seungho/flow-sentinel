@@ -414,7 +414,7 @@ function renderHeader(s) {
   const st = document.getElementById("status");
   st.className = "status" + (s.busy ? " busy" : "");
   st.textContent = s.busy ? (s.pending ? "사장님 답을 기다리고 있어요" : s.busy)
-    : s.plan ? `계획서 ${s.plan.version}안으로 일하는 중` : "계획서가 아직 없어요";
+    : !s.plan ? "계획서가 아직 없어요" : s.plan.stale ? "계획서가 낡았어요" : `계획서 ${s.plan.version}안으로 일하는 중`;
   // 준비된 문자 받기: 준비된 문자가 없는 가게(새 가게)에선 숨긴다. 직접 넣었다가 멈춘 문자가 있으면 다시 처리 버튼이 된다
   const next = document.getElementById("btn-next");
   next.hidden = newMode || (!s.has_prepared && !s.waiting.length);
