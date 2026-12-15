@@ -47,12 +47,15 @@ def find_duplicate(history: dict, customer: str, facts: dict, skip: str | None =
     1) 글자가 그대로 같은 메시지면 분류 결과와 상관없이 중복이다.
        (실제 평가 T18: 취소된 보강 요청을 똑같이 다시 보냈는데, 날짜가 비어 분류돼 새 건으로 열렸다)
     2) 아니면 분류된 사실(품목·수량·날짜·대상·거리)로 비교한다.
-    skip 은 빼고 보는 건 번호다. 끊긴 뒤 같은 이벤트를 다시 돌리면 1차 시도가 연 건(건 번호 = 이벤트 번호)이
-    자기 자신의 중복이 되지 않게 지금 이벤트 번호를 넘긴다."""
+    skip 은 빼고 보는 이벤트 번호다. 끊긴 뒤 같은 이벤트를 다시 돌리면 1차 시도가 남긴 기록이 자기 자신의
+    중복이 되지 않게 지금 이벤트 번호를 넘긴다. 그 이벤트가 연 건(건 번호 = 이벤트 번호)도, 그 이벤트가
+    정정으로 다른 건에 붙인 사실도 빼고 본다.
+    (정정 문자를 끊긴 뒤 다시 돌리면, 1차 시도가 원래 건에 붙여 둔 자기 글자를 '중복'으로 봤다)"""
     src = same_text_key(facts.get("source_text", ""))
     if src:
         for cid, c in history["cases"].items():
-            if cid != skip and c["customer"] == customer and any(same_text_key(f.get("source_text", "")) == src for f in c["facts_history"]):
+            if cid != skip and c["customer"] == customer and any(
+                    same_text_key(f.get("source_text", "")) == src for f in _facts_except(c, skip)):
                 return cid
     if facts.get("kind") != "새 요청":
         return None
@@ -64,8 +67,23 @@ def find_duplicate(history: dict, customer: str, facts: dict, skip: str | None =
     for cid, c in history["cases"].items():
         if cid == skip or c["customer"] != customer:
             continue
-        if any(fact_key(f) == key for f in c["facts_history"]):
+        if any(fact_key(f) == key for f in _facts_except(c, skip)):
             return cid
+    return None
+
+
+def _facts_except(case: dict, event_id: str | None) -> list[dict]:
+    """건의 사실 기록 중 event_id 이벤트가 남긴 것만 뺀다. facts_history 와 events 는 같은 순서로 쌓인다."""
+    events = case.get("events") or []
+    return [f for i, f in enumerate(case["facts_history"])
+            if event_id is None or i >= len(events) or events[i] != event_id]
+
+
+def case_with_event(history: dict, customer: str, event_id: str) -> tuple[str, int] | None:
+    """이 이벤트가 이미 사실을 남긴 건과 그 자리. 끊기기 전 1차 시도가 정정을 붙여 둔 경우다. 없으면 None."""
+    for cid, c in history["cases"].items():
+        if c["customer"] == customer and event_id in (c.get("events") or []):
+            return cid, c["events"].index(event_id)
     return None
 
 

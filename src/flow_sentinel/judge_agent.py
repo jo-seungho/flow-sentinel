@@ -401,6 +401,12 @@ def make_tools(s: JudgeSession) -> list:
             s.link = {"relation": "중복(진행 예정)", "case_id": None, "pending_id": pdup, "status": pend[pdup]["status"]}
         elif s.facts["kind"] in ("정정", "취소"):
             target = linking.correction_target(h, cust)
+            # 끊기기 전 1차 시도가 이미 이 정정을 건에 붙였으면 그 건에, 붙이기 전 사실과 견준다.
+            # (안 그러면 '정정 전 = 정정 후'가 되어 "180,000원 → 120,000원" 같은 초안이 막힌다)
+            redo = linking.case_with_event(h, cust, s.event.id)
+            old_index = None
+            if redo and redo[1] > 0:
+                target, old_index = redo[0], redo[1] - 1
             waiting = [k for k, v in pend.items() if v["customer"] == cust]
             if target is None and waiting:
                 # 아직 사장님 답을 기다리는 물음을 손님이 바꾸거나 취소한다. 진행 중인 일이 없으니 그 진행 예정에 잇는다.
@@ -408,7 +414,8 @@ def make_tools(s: JudgeSession) -> list:
             elif target is None:
                 s.link = {"relation": f"{s.facts['kind']}(이어질 건 없음)", "case_id": None}
             else:
-                old = h["cases"][target]["facts"]
+                case = h["cases"][target]
+                old = case["facts"] if old_index is None else case["facts_history"][old_index]
                 new = linking.merge_facts(old, s.facts) if s.facts["kind"] == "정정" else old
                 s.remember("count", *[i["qty"] for i in old.get("items", [])])  # "4개 → 2개" 처럼 옛 수량도 말할 수 있다
                 # 정정 메시지엔 날짜가 없어도 그 건의 배달일·수업일은 초안에 다시 쓸 수 있다 ("내일(12/15) 그대로")
@@ -743,7 +750,9 @@ def make_tools(s: JudgeSession) -> list:
             if link.get("relation") in ("정정", "취소") and link.get("case_id"):
                 # 정정·취소는 같은 건의 새 버전이다. 버전이 올라가야 '주문 확인 문자' 다음에
                 # '취소 답장'을 보낼 때 멱등키(고객, 건, 버전)가 겹치지 않는다.
-                s.history.revise_case(link["case_id"], link["new_facts"], s.event.id)
+                # 같은 이벤트를 다시 돌린 경우엔 1차 시도가 올린 버전을 그대로 쓴다(버전을 두 번 올리지 않는다).
+                if s.event.id not in (s.history.case(link["case_id"]) or {}).get("events", []):
+                    s.history.revise_case(link["case_id"], link["new_facts"], s.event.id)
                 record["case_id"] = link["case_id"]
             elif link.get("case_id"):
                 record["case_id"] = link["case_id"]
