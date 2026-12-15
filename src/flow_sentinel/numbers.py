@@ -46,10 +46,10 @@ _FRAC_KO = re.compile(r"(\d+)\s*분\s*의\s*(\d+)")  # 3분의1 = 1/3
 _FRAC_SLASH = re.compile(r"(?<![\d/])(\d+)\s*/\s*(\d+)(?![\d/])")
 # 시각·기간·학급의 '반'은 비율이 아니다: "6시 반", "1시간 반", "두 달 반", "3반", "A반", "반 친구들".
 # (12/14 30명 시험 3차 G03-M4: "6시 반 시작은 어려워요" 초안이 1/2로 읽혀 막혔다)
-_HALF = re.compile(
-    r"절반|반액|(?<![가-힣0-9A-Za-z])(?<!시\s)(?<!시간\s)(?<!달\s)(?<!개월\s)(?<!년\s)"
-    r"반(?=\s|이|을|은|도|만|지|$)(?!\s*친구)"
-)
+_HALF = re.compile(r"절반|반액|(?<![가-힣0-9A-Za-z])반(?=\s|이|을|은|도|만|지|$)(?!\s*친구)")
+# 수가 앞에 붙은 시각·기간의 '반'("10시 반", "한 시간 반", "두 달 반")은 _HALF 보기 전에 지운다.
+# 수가 없으면 지우지 않는다: "취소 시 반만 환불"의 '시'는 '~할 때'라 그 '반'은 비율이다.
+_TIME_HALF = re.compile(r"(?:\d+|(?<![가-힣])(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열))\s*(?:시간|개월|시|달|년)\s*반")
 _HOURS = re.compile(r"(\d+)\s*시간")
 _KM = re.compile(r"(\d+(?:\.\d+)?)\s*(?:km|키로|킬로)", re.IGNORECASE)
 _COUNT = re.compile(r"(\d+)\s*(?:개|다발|송이)")
@@ -107,7 +107,7 @@ def extract(text: str) -> set[Num]:
             nums.add(Num("date", f"{a:02d}-{b:02d}"))
         elif b:
             nums.add(Num("fraction", Fraction(a, b)))
-    if _HALF.search(plain):
+    if _HALF.search(_TIME_HALF.sub(" ", plain)):
         nums.add(Num("fraction", Fraction(1, 2)))
     for m in _HOURS.finditer(plain):
         nums.add(Num("hours", int(m.group(1))))
