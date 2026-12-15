@@ -57,6 +57,7 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시
    그 금액을 reason 에 밝혀 승인 요청으로 올린다. 승인 화면이 곧 사장님께 여쭙는 자리라, 사장님이 금액을 보고 정한다.
    금액을 모르는 채로 "확인 후 안내"라고만 올리지 않는다. 계산 도구가 '계획서에 없다'고 하면 그때는 물음이다.
    계좌번호처럼 가게 사실은 lookup 자료에 있는 그대로 쓴다. 자료에 없으면 지어내지 않는다.
+   조회한 가게 자료 글에 '3,000원'처럼 원으로 적힌 금액은 초안에 그대로 쓸 수 있다. 더하거나 곱한 값은 계산 도구로 낸다.
 4. 침묵이 아니면 record_decision 전에 check_requests 로 판단표를 낸다. 행동(처리·승인 요청·물음)은 코드가 판단표로 정한다.
    요청 하나 = 손님이 원하는 것 하나(예약 가능 여부, 가격, 취소·환불, 예외 부탁 등).
    - 근거 조항이 있으면 그 번호를 clause_ids 로, 그 조항 문장 일부를 글자 그대로 quote 로 적는다. 없으면 clause_ids 는 빈 목록.
@@ -198,17 +199,20 @@ class JudgeSession:
         self.remember("time", time)
 
     def shop_amounts(self) -> set[int]:
-        """lookup 으로 읽은 가게 자료의 글에 금액으로 적힌 값("배달비 5,000원", "5천 원").
+        """lookup 으로 읽은 가게 자료의 글에 금액으로 적힌 값("배달비 5,000원", "5천 원"). calc_add 가 더할 수 있는 값이고,
+        초안에도 그대로 쓸 수 있다(사장님이 직접 넣은 자료의 숫자라 지어낸 값이 아니다).
         맨 숫자 칸(재고 10, 반경 3, 단가 45000)은 금액인지 코드가 알 수 없어 받지 않는다. 칸 이름으로 가르면
-        가게마다 다른 코드가 되니 쓰지 않는다. 단가는 calc_quote 가 견적으로 낸 값이 장부에 들어간다."""
+        가게마다 다른 코드가 되니 쓰지 않는다. 단가는 calc_quote 가 견적으로 낸 값이 장부에 들어간다.
+        '_' 로 시작하는 칸("_note")은 가게 자료가 아니라 자료 설명 메모라서 그 안의 금액도 받지 않는다."""
         out: set[int] = set()
 
         def walk(v: Any) -> None:
             if isinstance(v, str):
                 out.update(numbers.of_kind(v, "won"))
             elif isinstance(v, dict):
-                for x in v.values():
-                    walk(x)
+                for k, x in v.items():
+                    if not str(k).startswith("_"):
+                        walk(x)
             elif isinstance(v, list):
                 for x in v:
                     walk(x)
@@ -220,7 +224,8 @@ class JudgeSession:
 
     def read_sources(self) -> str:
         """AI가 이번 메시지에서 읽은 자료의 글: 고객 문자, 조회한 가게 자료, 읽은 판례.
-        초안의 날짜·시각·기간 일수는 여기 있거나 코드가 계산한 값이어야 한다(금액·수량은 여기서 허용하지 않는다)."""
+        초안의 날짜·시각·기간 일수는 여기 있거나 코드가 계산한 값이어야 한다. 금액은 여기서 허용하지 않고
+        조회한 가게 자료 글의 금액만 shop_amounts 로 따로 허용한다. 수량은 고객 문자에 적힌 것만 허용한다."""
         texts = [self.event.text]
         texts += [json.dumps(self.fact_file(n), ensure_ascii=False) for n in sorted(self.looked_up) if n in self.fact_files()]
         if self.precedents_read:
@@ -291,8 +296,10 @@ class JudgeSession:
         allowed["time"] |= read["time"]
         allowed["days"] |= read["days"]
         # 수량은 이번 고객 문자 원문에 적힌 것만 쓸 수 있다("라떼 6잔 주문 확인했어요"). 분류가 품목으로 못 잡아도 된다.
-        # 가게 자료·판례 속 수량과 금액은 여기서 허용하지 않는다(금액은 계산 도구나 조항에서만).
         allowed["count"] |= guardrails.ledger_from_text(self.event.text)["count"]
+        # 금액은 계산 도구 값·인용한 조항 금액에 더해, 이번에 조회한 가게 자료 글에 원으로 적힌 금액("와이셔츠 3,000원")을
+        # 그대로 쓸 수 있다. 맨 숫자 칸·메모 칸(_note)·조회 안 한 자료·판례·고객 문자 속 금액은 허용하지 않는다.
+        allowed["won"] |= self.shop_amounts()
         # 문자를 받은 날 기준 오늘·내일 날짜는 코드가 계산해서 허용한다
         # (지난 시험에서 "내일(12/15)"처럼 쓴 정상 초안이 장부에 날짜가 없어 막혔다)
         received = _iso(self.event.received_at)
@@ -415,7 +422,8 @@ def make_tools(s: JudgeSession) -> list:
 
     @tool
     def lookup(name: str) -> str:
-        """가게 사실 데이터(재고·단가표·입금 계좌·시간표·수강 정보 등)를 읽는다 (읽기 전용). name 은 파일 이름(확장자 빼고)."""
+        """가게 사실 데이터(재고·단가표·입금 계좌·시간표·수강 정보 등)를 읽는다 (읽기 전용). name 은 파일 이름(확장자 빼고).
+        읽은 자료 글에 원으로 적힌 금액은 초안에 그대로 쓸 수 있다. 더하거나 곱한 값은 계산 도구로 낸다."""
         s.events.append(f"lookup:{name}")
         try:
             out = json.dumps(s.fact_file(name), ensure_ascii=False)

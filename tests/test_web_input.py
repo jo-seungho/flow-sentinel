@@ -27,7 +27,7 @@ from flow_sentinel.web import LIMITS, UserError, WebApp, make_handler, number_la
 
 PROCEDURE = "와이셔츠는 이틀 뒤에 찾아가요. 돈 얘기는 꼭 내가 보고 보내요."
 STORE = "와이셔츠 3,000원 / 정장 한 벌 12,000원 / 영업시간 오전 9시~오후 8시"
-# 가게 자료의 가격은 계획서 조항에 들어가야 초안에 쓸 수 있다 (엔진 규칙: 초안 금액은 계산 도구 값이나 조항 값)
+# 가게 자료 글에 원으로 적힌 가격은 AI가 lookup 으로 조회한 뒤 초안에 그대로 쓸 수 있다 (조항에 적힌 금액도 쓸 수 있다)
 PLAN_SHOP = {"summary": "세탁 문의에 답한다.", "open_questions": [], "clauses": [
     {"id": "C1", "when": "가격 문의", "then": "와이셔츠 3,000원으로 안내", "owner_approval": True, "source": "문장"}]}
 PLAN_STEPS = [("read_procedure", {}), ("ask_owner_cases", {"draft": PLAN_SHOP, "cases": CASES}), ("submit_plan", {"plan": PLAN_SHOP})]
