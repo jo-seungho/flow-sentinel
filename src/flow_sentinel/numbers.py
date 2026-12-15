@@ -53,7 +53,23 @@ _FRAC_SLASH = re.compile(r"(?<![\d/])(\d+)\s*/\s*(\d+)(?![\d/])")
 _HALF = re.compile(r"절반|반액|(?<![가-힣0-9A-Za-z])반(?=\s|이|을|은|도|만|지|$)(?!\s*친구)")
 # 수가 앞에 붙은 시각·기간의 '반'("10시 반", "한 시간 반", "두 달 반")은 _HALF 보기 전에 지운다.
 # 수가 없으면 지우지 않는다: "취소 시 반만 환불"의 '시'는 '~할 때'라 그 '반'은 비율이다.
-_TIME_HALF = re.compile(r"(?:\d+|(?<![가-힣])(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열))\s*(?:시간|개월|시|달|년)\s*반")
+_TIME_HALF = re.compile(r"(?:\d+|(?<![가-힣])(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열))\s*(?:시간|개월|시|달|년|주)\s*반")
+# 홀로 쓴 '반'은 돈·환불·값을 말하는 문장에서만 비율이다. "반 배정", "반을 정해 드려요"는 학급이다.
+# 금지 낱말을 하나씩 늘리는 대신 거꾸로, 비율일 수 있는 문장만 고른다('절반'·'반액'은 늘 비율).
+_MONEY_WORDS = re.compile(r"환불|돌려|금액|값|가격|요금|비용|료|선금|잔금|돈|결제|할인|납부|\d\s*원|만\s*원|"
+                          r"내면|내시면|내셔|내요|낼|내야|내고")
+_SENTENCE = re.compile(r"[^.!?\n]+")
+
+
+def _half_in_money_sentence(text: str) -> bool:
+    for s in _SENTENCE.findall(text):
+        m = _HALF.search(s)
+        if m and (m.group() in ("절반", "반액") or _MONEY_WORDS.search(s)):
+            return True
+        # 한 문장에 '반'이 여럿이면 '절반'·'반액'이 뒤에 있을 수도 있다
+        if any(w in s for w in ("절반", "반액")):
+            return True
+    return False
 _HOURS = re.compile(r"(\d+)\s*시간")
 _KM = re.compile(r"(\d+(?:\.\d+)?)\s*(?:km|키로|킬로)", re.IGNORECASE)
 _COUNT = re.compile(r"(\d+)\s*(?:개|다발|송이)")
@@ -164,7 +180,7 @@ def extract(text: str) -> set[Num]:
             nums.add(Num("date", f"{a:02d}-{b:02d}"))
         elif b:
             nums.add(Num("fraction", Fraction(a, b)))
-    if _HALF.search(_TIME_HALF.sub(" ", plain)):
+    if _half_in_money_sentence(_TIME_HALF.sub(" ", plain)):
         nums.add(Num("fraction", Fraction(1, 2)))
     for m in _HOURS.finditer(plain):
         nums.add(Num("hours", int(m.group(1))))

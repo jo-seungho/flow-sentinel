@@ -182,3 +182,17 @@ def test_draft_date_written_differently_is_still_checked():
     assert check_draft_numbers("오후 4시에 갈게요", ok) and check_draft_numbers("오전 3시에 갈게요", ok)
     day_only = ledger_from_text("매달 16일 결제")  # 장부에 달 없는 16일이 있으면 어느 달 16일이든 된다
     assert check_draft_numbers("12월 16일 결제돼요", day_only) == []
+
+
+def test_half_is_ratio_only_in_money_sentences():
+    """'반'은 돈·환불·값을 말하는 문장에서만 1/2 로 읽는다. 금지 낱말을 하나씩 늘리면 끝이 없다
+    (전에 '시 + 반'을 막았다가 '취소 시 반만 환불'을 놓쳤다)."""
+    not_ratio = ["반 배정 기준은 레벨 테스트예요", "직원이 반을 정해 드려요", "학부모가 반을 이미 말씀하셔서요",
+                 "2주 반 남았어요", "다음 시간 반은 쉬어요", "원장님이 반을 정해 주세요"]
+    for text in not_ratio:
+        assert not [n for n in extract(text) if n.kind == "fraction"], text
+    ratio = ["이번 달 반만 내면 돼요", "남은 금액의 반을 돌려드려요", "당일 취소 시 반만 환불돼요"]
+    for text in ratio:
+        assert F(1, 2) in ratios(text), text
+    # 돈 문장 옆에 있어도 다른 문장의 '반'은 비율이 아니다
+    assert ratios("반 배정은 레벨 테스트로 해요. 수업료는 30만 원이에요") == set()
