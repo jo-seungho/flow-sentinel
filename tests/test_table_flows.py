@@ -147,4 +147,4 @@ def test_flower_correction_rerun_with_table_on(tmp_path):
     o = res.outcomes[0]
     assert (o.action, o.case_id, o.blocked, o.sent) == ("처리", "F1", [], 1)
     f3 = [d for d in history(state, "flower")["decisions"] if d["event_id"] == "F3"]
-    assert [d["action"] for d in f3] == ["처리"] and f3[0]["decided_by"] == "판단표(코드)"
+    assert [d["action"] for d in f3] == ["처리", "사장님 승인"] and f3[0]["decided_by"] == "판단표(코드)"

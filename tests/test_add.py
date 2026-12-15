@@ -37,12 +37,27 @@ def test_add_refuses_amounts_not_from_code(tmp_path):
     assert tools["calc_add"].invoke({"amounts": [180000, -1], "clause_ids": []}).startswith("거부:")
 
 
-def test_add_accepts_amount_in_looked_up_shop_data(tmp_path):
+def test_add_accepts_amount_written_in_looked_up_shop_text(tmp_path):
+    """가게 자료의 글에 금액으로 적힌 값("배달비 5,000원")은 조회한 뒤에 더할 수 있다.
+    (전에는 stock.json 의 맨 숫자 칸 unit_price 60000 을 더하는 예였다. 맨 숫자 칸은 이제 금액으로 안 받아서 글 속 금액으로 바꿨다)"""
+    s, tools = ready(tmp_path)
+    (s.owner.dir / "fees.json").write_text(json.dumps({"note": "시내 배달비 5,000원"}, ensure_ascii=False), encoding="utf-8")
+    tools["calc_quote"].invoke(F1_QUOTE)
+    assert tools["calc_add"].invoke({"amounts": [180000, 5000], "clause_ids": []}).startswith("거부:")  # 조회 전
+    tools["lookup"].invoke({"name": "fees"})
+    assert json.loads(tools["calc_add"].invoke({"amounts": [180000, 5000], "clause_ids": []}))["total"] == 185000
+
+
+def test_add_refuses_bare_number_fields_in_shop_data(tmp_path):
+    """가게 자료의 맨 숫자 칸(재고 10, 배달 반경 3, 단가 60000)은 금액이 아니다. 조회했어도 더하지 않는다.
+    (AI가 calc_add([180000, 10]) 을 부르면 180,010원이 허용 장부에 들어가 초안 검사를 통과했다)"""
     s, tools = ready(tmp_path)
     tools["calc_quote"].invoke(F1_QUOTE)
-    assert tools["calc_add"].invoke({"amounts": [180000, 60000], "clause_ids": []}).startswith("거부:")
-    tools["lookup"].invoke({"name": "stock"})  # 꽃바구니 단가 60,000원이 가게 자료에 있다
-    assert json.loads(tools["calc_add"].invoke({"amounts": [180000, 60000], "clause_ids": []}))["total"] == 240000
+    tools["lookup"].invoke({"name": "stock"})
+    for bare in (10, 3, 60000):
+        out = tools["calc_add"].invoke({"amounts": [180000, bare], "clause_ids": []})
+        assert out.startswith("거부:"), bare
+    assert 180010 not in s.ledger["won"]
 
 
 def test_time_gap_refuses_infinite_or_nan_hours(tmp_path):

@@ -25,7 +25,7 @@ from fractions import Fraction
 from . import numbers
 
 # 초안에서 대조하는 숫자 종류. 퍼센트와 분수는 같은 '비율'로 본다.
-CHECKED_KINDS = ("won", "ratio", "count", "date", "time")
+CHECKED_KINDS = ("won", "ratio", "count", "date", "time", "days")
 # 계산 없이도 늘 쓸 수 있는 값: "1개당 4만 5천 원" 의 1개
 ALWAYS_ALLOWED = {"count": {1}}
 
@@ -33,7 +33,7 @@ ALWAYS_ALLOWED = {"count": {1}}
 def _bucket(n: numbers.Num) -> tuple[str, object] | None:
     if n.kind in ("percent", "fraction"):
         return ("ratio", Fraction(n.value))
-    if n.kind in ("won", "count", "date", "time"):
+    if n.kind in ("won", "count", "date", "time", "days"):
         return (n.kind, n.value)
     return None  # 시간 길이·거리는 대조하지 않는다
 
@@ -43,12 +43,16 @@ def _choices(v: object) -> set[str]:
     return set(str(v).split("|"))
 
 
-def is_allowed(kind: str, v: object, allowed: set) -> bool:
+def is_allowed(kind: str, v: object, allowed: set, dates: set | None = None) -> bool:
     """초안 값 하나가 허용 장부에 있나. 날짜·시각은 표기가 덜 적힌 쪽을 넓게 맞춘다.
     - 날짜: 달 없는 "??-15" 는 장부에 15일이 하나라도 있으면, 장부의 "??-15" 는 어느 달 15일이든 맞는다.
-    - 시각: 오전·오후 없는 "3시"("03:00|15:00")는 둘 중 하나라도 장부에 있으면 맞는다."""
+    - 시각: 오전·오후 없는 "3시"("03:00|15:00")는 둘 중 하나라도 장부에 있으면 맞는다.
+    - 기간 일수: "20일 전까지"는 '20일이 되기 전까지'(날짜)로도 읽혀서, 허용된 날짜(dates)에 그 달의 20일이 있어도 맞는다.
+      한계: "3일 전까지 취소"가 우연히 허용된 3일(날짜) 때문에 통과할 수 있다(전에는 이 숫자를 아예 안 봤다)."""
     if v in allowed or v in ALWAYS_ALLOWED.get(kind, set()):
         return True
+    if kind == "days" and dates and isinstance(v, int) and 1 <= v <= 31:
+        return is_allowed("date", f"??-{v:02d}", dates)
     if kind == "time":
         have = set().union(*(_choices(a) for a in allowed)) if allowed else set()
         return bool(_choices(v) & have)
@@ -77,6 +81,8 @@ def _fmt(kind: str, v: object) -> str:
         return f"{float(v) * 100:g}%"
     if kind == "count":
         return f"{v}개"
+    if kind == "days":
+        return f"{v}일(기간)"
     if kind == "date" and str(v).startswith("??-"):
         return f"{int(str(v)[3:])}일"
     if kind == "time":
@@ -100,7 +106,7 @@ def check_draft_numbers(draft: str, allowed: dict[str, set], before: dict[int, s
     paired_ok = _paired_old_amounts(draft, before)
     for n in numbers.extract(draft):
         b = _bucket(n)
-        if b is None or is_allowed(b[0], b[1], allowed.get(b[0], set())):
+        if b is None or is_allowed(b[0], b[1], allowed.get(b[0], set()), dates=allowed.get("date", set())):
             continue
         if b[0] == "won" and b[1] in before and b[1] in paired_ok:
             continue

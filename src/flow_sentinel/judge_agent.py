@@ -49,7 +49,7 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시
 3. 숫자가 필요하면 계산 도구를 쓴다. 기준값은 계획서 조항에 적힌 숫자만 쓰고 그 조항 번호를 clause_ids 로 댄다.
    금액·환불액·시간 차이·기한 날짜(예: 배달 전날)를 머리로 계산하지 않는다. 기한 날짜는 shift_date 로 구한다.
    '선금의 반액 환불'처럼 계산한 금액의 일부는 calc_share 로 구한다. '견적 합계 + 배달비'처럼 금액을 더한 값은
-   calc_add 로 구한다(더할 금액은 계산 도구 값이나 조항·가게 자료에 적힌 값). 앞선 건의 금액이면 link_message 가 준
+   calc_add 로 구한다(더할 금액은 계산 도구 값, 인용한 조항의 금액, 가게 자료 글에 '5,000원'처럼 원으로 적힌 금액). 앞선 건의 금액이면 link_message 가 준
    old_facts 품목으로 calc_quote 를 다시 불러 그 금액부터 코드로 낸다.
    정정이면 calc_quote 가 정정 전 견적과 바뀐 점(changes)을 같이 준다. 초안은 새 금액을 중심으로 쓰고,
    옛 금액은 changes 처럼 "합계 180,000원 → 120,000원", "선금 54,000원 → 없음"으로 새 금액과 바로 이어서만 쓴다.
@@ -157,10 +157,21 @@ class JudgeSession:
     events: list[str] = field(default_factory=list)  # 테스트·화면용 도구 호출 기록
     table: dict | None = None  # check_requests 결과: 판단표와 코드가 정한 행동
     looked_up: set[str] = field(default_factory=set)  # lookup 으로 읽은 가게 자료 이름
+    # AI 물음에 사장님이 답해서 같은 메시지를 다시 판단하는 중이면 {"precedent_id", "answer"}. runner.py 가 넣는다.
+    owner_answer: dict | None = None
     # classify_message 와 link_message 를 AI가 한 번에(병렬로) 부르면 둘이 동시에 돈다. 분류는 한 번만 하게 잠근다.
     _classify_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     # link_message 와 calc_quote 를 한 번에 부르면 견적이 정정 연결 전에 계산될 수 있다. 연결도 한 번만, 잠가서 한다.
     _link_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    # --- 사장님 답을 받아 다시 판단 ---
+    def start_continuation(self, answer: str, precedent_id: str) -> None:
+        """물음에 사장님이 답했다. 같은 메시지를 한 번 더 판단하게 판단 기록·판단표를 비운다.
+        읽은 계획서·분류·계산 값은 그대로 두고, 판례는 새 답이 생겼으니 다시 읽어야 판단할 수 있다."""
+        self.owner_answer = {"precedent_id": precedent_id, "answer": answer}
+        self.decision = None
+        self.table = None
+        self.precedents_read = False
 
     # --- 공용 ---
     def plan_record(self) -> dict | None:
@@ -187,15 +198,13 @@ class JudgeSession:
         self.remember("time", time)
 
     def shop_amounts(self) -> set[int]:
-        """lookup 으로 읽은 가게 자료에 적힌 금액: 숫자 칸(45000)과 글 속 금액("95,000원")."""
+        """lookup 으로 읽은 가게 자료의 글에 금액으로 적힌 값("배달비 5,000원", "5천 원").
+        맨 숫자 칸(재고 10, 반경 3, 단가 45000)은 금액인지 코드가 알 수 없어 받지 않는다. 칸 이름으로 가르면
+        가게마다 다른 코드가 되니 쓰지 않는다. 단가는 calc_quote 가 견적으로 낸 값이 장부에 들어간다."""
         out: set[int] = set()
 
         def walk(v: Any) -> None:
-            if isinstance(v, bool):
-                return
-            if isinstance(v, int):
-                out.add(v)
-            elif isinstance(v, str):
+            if isinstance(v, str):
                 out.update(numbers.of_kind(v, "won"))
             elif isinstance(v, dict):
                 for x in v.values():
@@ -211,7 +220,7 @@ class JudgeSession:
 
     def read_sources(self) -> str:
         """AI가 이번 메시지에서 읽은 자료의 글: 고객 문자, 조회한 가게 자료, 읽은 판례.
-        초안의 날짜·시각은 여기 있거나 코드가 계산한 값이어야 한다(금액·수량은 여기서 허용하지 않는다)."""
+        초안의 날짜·시각·기간 일수는 여기 있거나 코드가 계산한 값이어야 한다(금액·수량은 여기서 허용하지 않는다)."""
         texts = [self.event.text]
         texts += [json.dumps(self.fact_file(n), ensure_ascii=False) for n in sorted(self.looked_up) if n in self.fact_files()]
         if self.precedents_read:
@@ -276,10 +285,14 @@ class JudgeSession:
                 date, time = _date_time(_iso(c["facts"]["target_at"]))
                 allowed["date"].add(date)
                 allowed["time"].add(time)
-        # 날짜·시각은 AI가 읽은 자료(고객 문자, 조회한 가게 자료, 판례)에 있으면 쓸 수 있다
+        # 날짜·시각·기간 일수("7일 이내")는 AI가 읽은 자료(고객 문자, 조회한 가게 자료, 판례)에 있으면 쓸 수 있다
         read = guardrails.ledger_from_text(self.read_sources())
         allowed["date"] |= read["date"]
         allowed["time"] |= read["time"]
+        allowed["days"] |= read["days"]
+        # 수량은 이번 고객 문자 원문에 적힌 것만 쓸 수 있다("라떼 6잔 주문 확인했어요"). 분류가 품목으로 못 잡아도 된다.
+        # 가게 자료·판례 속 수량과 금액은 여기서 허용하지 않는다(금액은 계산 도구나 조항에서만).
+        allowed["count"] |= guardrails.ledger_from_text(self.event.text)["count"]
         # 문자를 받은 날 기준 오늘·내일 날짜는 코드가 계산해서 허용한다
         # (지난 시험에서 "내일(12/15)"처럼 쓴 정상 초안이 장부에 날짜가 없어 막혔다)
         received = _iso(self.event.received_at)
@@ -322,6 +335,8 @@ class Need(BaseModel):
     clause_ids: list[str] = Field(default_factory=list, description="근거 조항 번호. 없으면 빈 목록")
     quote: str = Field(default="", description="근거 조항 문장 일부를 글자 그대로")
     missing: str = Field(default="", description="답하려면 사장님이 정해야 할 것. 없으면 빈 글")
+    precedent_ids: list[str] = Field(default_factory=list,
+                                     description="근거 판례 번호(방금 사장님이 물음에 답한 판례 등). 없으면 빈 목록")
 
 
 # 판단표 없이 record_decision 을 못 하게 한다. 옛 대본 테스트만 끈다(tests/conftest.py).
@@ -600,7 +615,8 @@ def make_tools(s: JudgeSession) -> list:
         """코드가 이미 계산한 금액(base_won)의 일부를 계산한다. 예: 선금의 반액 환불 → base_won=선금, ratio='1/2'.
         base_won 은 이번 메시지에서 calc_quote·calc_refund 가 낸 금액이어야 한다
         (앞선 건의 금액이면 link_message 의 old_facts 품목으로 calc_quote 를 다시 불러라).
-        ratio 는 계획서 조항에 적힌 비율 그대로('1/2', '30%'), 그 조항을 clause_ids 로 댄다."""
+        ratio 는 계획서 조항에 적힌 비율 그대로('1/2', '30%'), 그 조항을 clause_ids 로 댄다.
+        사장님이 방금 물음에 답한 말에 적힌 비율('단골은 반액')도 쓸 수 있다."""
         try:
             rates = numbers.ratios(ratio) or {Fraction(ratio.strip())}
         except (ValueError, ZeroDivisionError):
@@ -609,6 +625,10 @@ def make_tools(s: JudgeSession) -> list:
             return _refuse(["ratio 는 하나만 줘라"])
         rate = next(iter(rates))
         problems = need_clause_numbers(clause_ids, "ratio", [rate])
+        plan_rec = s.plan_record()
+        if problems and s.owner_answer and plan_rec is not None and rate in numbers.ratios(s.owner_answer["answer"]) \
+                and not guardrails.check_clause_ids(plan_rec["plan"], clause_ids):
+            problems = []  # 사장님이 이번 물음에 답한 말("단골은 반액")에 그 비율이 있다
         # 기준 금액도 코드 값이어야 한다. AI가 이력에서 읽은 숫자를 그대로 넣는 걸 막는다.
         if base_won not in s.ledger["won"]:
             problems.append(f"기준 금액 {base_won:,}원은 이번 메시지에서 코드가 계산한 값이 아니다. "
@@ -627,8 +647,8 @@ def make_tools(s: JudgeSession) -> list:
     @tool
     def calc_add(amounts: list[int], clause_ids: list[str]) -> str:
         """금액 둘 이상을 더한다. 예: 견적 합계 + 배달비. 초안에 합계를 쓰려면 머리로 더하지 말고 이걸 부른다.
-        amounts 는 이번 메시지에서 계산 도구가 낸 금액이거나, clause_ids 로 댄 조항·lookup 으로 읽은 가게 자료에
-        적힌 금액이어야 한다."""
+        amounts 는 이번 메시지에서 계산 도구가 낸 금액이거나, clause_ids 로 댄 조항의 금액, lookup 으로 읽은 가게 자료
+        글에 '5,000원'처럼 금액으로 적힌 값이어야 한다. 가게 자료의 맨 숫자 칸(재고·단가 등)은 받지 않는다."""
         if len(amounts) < 2:
             return _refuse(["amounts 에 더할 금액을 둘 이상 줘라"])
         known = (set(s.ledger["won"]) | guardrails.ledger_from_text(s.clause_text(clause_ids))["won"]
@@ -641,8 +661,8 @@ def make_tools(s: JudgeSession) -> list:
             if isinstance(a, bool) or not isinstance(a, int) or a < 0:
                 problems.append(f"금액 {a} 은(는) 0 이상의 정수(원)로 줘라")
             elif a not in known:
-                problems.append(f"금액 {a:,}원은 계산 도구가 낸 값도, 조항 {', '.join(clause_ids) or '(없음)'}·"
-                                "조회한 가게 자료에 있는 값도 아니다")
+                problems.append(f"금액 {a:,}원은 계산 도구가 낸 값도, 조항 {', '.join(clause_ids) or '(없음)'}의 금액도, "
+                                "조회한 가게 자료 글에 원으로 적힌 금액도 아니다(맨 숫자 칸은 금액으로 안 받는다)")
         if problems:
             return _refuse(problems)
         res = calc.add(amounts)
@@ -714,7 +734,11 @@ def make_tools(s: JudgeSession) -> list:
             return _refuse(["손님 요청을 하나 이상 적어라"])
         by_id = {c["id"]: c for c in r["plan"]["clauses"]}
         problems = []
+        known_p = {p["id"] for p in s.precedents.all()}
         for n in requests:
+            bad_p = [p for p in n.precedent_ids if p not in known_p]
+            if bad_p:
+                problems.append(f"'{n.ask}': 판례 {', '.join(bad_p)} 은(는) 없어요")
             unknown = [c for c in n.clause_ids if c not in by_id]
             if unknown:
                 problems.append(f"'{n.ask}': 조항 {', '.join(unknown)} 은 계획서에 없다")
@@ -722,15 +746,21 @@ def make_tools(s: JudgeSession) -> list:
                 problems.append(f"'{n.ask}': 인용 '{n.quote}' 이(가) 조항 {', '.join(n.clause_ids)} 문장에 없다. 조항 글자 그대로 인용하라")
         if problems:
             return _refuse(problems)
-        open_ = [n for n in requests if not n.clause_ids or n.missing.strip()]
+        # 사장님이 이번 메시지의 물음에 방금 답했으면, 그 답(판례)을 근거로 댄 요청은 사장님이 정한 것이다.
+        # 조항이 없거나 계획서와 부딪혀도 다시 묻지 않는다. 초안은 승인 요청으로 올라가 사장님이 한 번 더 본다.
+        answer_pid = (s.owner_answer or {}).get("precedent_id")
+        by_answer = [n for n in requests if answer_pid and answer_pid in n.precedent_ids]
+        open_ = [n for n in requests if (not n.clause_ids and n not in by_answer) or n.missing.strip()]
         cited = sorted({c for n in requests for c in n.clause_ids})
         if s.plan_stale():
             action, why = "물음", "계획서가 낡았어요"
         elif open_:
             action = "물음"
-            why = "; ".join(f"'{n.ask}' " + (f"사장님이 정할 것: {n.missing}" if n.clause_ids else "근거 조항 없음") for n in open_)
-        elif precedent_conflict:
+            why = "; ".join(f"'{n.ask}' " + (f"사장님이 정할 것: {n.missing}" if n.clause_ids or n in by_answer else "근거 조항 없음") for n in open_)
+        elif precedent_conflict and not by_answer:
             action, why = "물음", "계획서와 판례가 부딪혀요"
+        elif by_answer:
+            action, why = "승인 요청", f"사장님 답(판례 {answer_pid})을 근거로 해요"
         elif guardrails.approval_clauses(r["plan"], cited):
             action, why = "승인 요청", f"근거 조항 {', '.join(cited)} 중 사장님 승인 조항이 있어요"
         else:
@@ -823,6 +853,9 @@ def make_tools(s: JudgeSession) -> list:
         if action == "침묵":
             h = s.history.load()
             problems = guardrails.check_silence(None, duplicate_of, h, (s.facts or {}).get("kind"), s.event.customer)
+            answer_pid = (s.owner_answer or {}).get("precedent_id")
+            if answer_pid and answer_pid in (precedent_ids or []):
+                problems = []  # 사장님이 답장하지 말라고(직접 연락한다고) 답했다. 그 답 판례가 침묵의 근거다
             if problems:
                 record.update(action="물음", escalated_from="침묵", reason=f"[코드] {'; '.join(problems)}. 그래서 물음으로 바꿨어요. 원래 판단: {reason}")
             elif not duplicate_of or duplicate_of in h["cases"]:
@@ -907,6 +940,17 @@ def build_judge_agent(model: BaseChatModel, session: JudgeSession):
 def kickoff_message(event: Event) -> str:
     """에이전트에게 줄 첫 메시지. 장면 설명(scene)은 정답 힌트라서 빼고 준다."""
     return "새 고객 메시지가 왔다.\n" + json.dumps(event.model_dump(exclude={"scene"}), ensure_ascii=False)
+
+
+def continue_message(answer: str, precedent_id: str) -> str:
+    """AI 물음에 사장님이 답한 뒤, 같은 대화에 이어서 줄 메시지. 다시 판단은 이 한 번뿐이다."""
+    return (f"사장님이 네 물음에 답했다: \"{answer}\" (판례 {precedent_id}로 남았다).\n"
+            "이 답을 근거로 같은 고객 메시지를 다시 판단하라. read_precedents 로 판례를 다시 읽고, "
+            f"판단표(check_requests)를 다시 낸 뒤 record_decision 을 한 번 한다. 사장님 답을 근거로 대는 요청엔 "
+            f"precedent_ids 에 {precedent_id} 를 적는다. 금액은 계산 도구로 낸다.\n"
+            "사장님 답이 손님에게 답장하지 말라거나 사장님이 직접 연락한다는 뜻이면 초안을 쓰지 말고 "
+            f"침묵으로 기록하고 precedent_ids 에 {precedent_id} 를 댄다.\n"
+            "사장님께 다시 묻지는 않는다. 그래도 사장님이 정할 게 남으면 물음으로 기록하고, 그 메시지는 진행 예정에 남는다.")
 
 
 def new_session(owner: Owner, state_dir: Path, classifier: Classifier, event: Event) -> JudgeSession:

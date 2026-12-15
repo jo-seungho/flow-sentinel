@@ -257,6 +257,22 @@ def test_rerun_after_crash_is_not_duplicate_of_its_own_case(tmp_path):
     assert "link:중복" in " ".join(said) and res.outcomes[0].action == "침묵"
 
 
+def test_owner_approval_is_recorded(tmp_path):
+    """사장님이 '승인 · 보내요'를 누른 것도 판단 기록에 한 줄 남는다(이벤트, 건, 버전, 보낸 초안의 멱등키).
+    판단 기록을 읽는 쪽(trace 내보내기·평가)은 새 줄 때문에 이 이벤트를 다르게 읽지 않는다."""
+    from flow_sentinel.traces import event_kind
+
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    run_events(owner, state, script(F1_SEND), fake_classifier, Owner({"F1": [("approve", "")]}),
+               events=[ev["F1"]], say=lambda _: None)
+    h = history(state, "flower")
+    assert [d["action"] for d in h["decisions"]] == ["승인 요청", "사장님 승인"]
+    ok = h["decisions"][-1]
+    assert (ok["event_id"], ok["case_id"], ok["version"], ok["send_key"]) == ("F1", "F1", 1, "민지 님|F1|v1")
+    assert h["sent"] == [ok["send_key"]]
+    assert event_kind(h, "F1") == ("정상", "선금 안내")
+
+
 def test_send_before_decision_can_retry_after_recording(tmp_path):
     """실제 실행 F3: 판단 기록 전에 보내려다 막힌 뒤, 기록하고 다시 보내면 승인 화면까지 간다."""
     owner, state, ev = setup_shop(tmp_path, "flower")
@@ -340,6 +356,6 @@ def test_rerun_after_crash_leaves_one_decision_per_event(tmp_path):
     run_events(owner, state, script(F1_SEND), fake_classifier, Owner({"F1": [("approve", "")]}),
                events=[ev["F1"]], say=lambda _: None)
     h = history(state, "flower")
-    assert [d["action"] for d in h["decisions"] if d["event_id"] == "F1"] == ["승인 요청"]
+    assert [d["action"] for d in h["decisions"] if d["event_id"] == "F1"] == ["승인 요청", "사장님 승인"]
     old = h["retried"]
     assert [d["action"] for d in old] == ["승인 요청", "코드 거부"] and all(d["retried_at"] for d in old)
