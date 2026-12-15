@@ -64,18 +64,35 @@ def _slash_is_date(a: int, b: int, after: str) -> bool:
     return (not proper_small) or bool(_WEEKDAY_AFTER.match(after))
 
 
+# 쉼표로 천 단위를 끊은 숫자("90,000"). 원이 없어도 뒤에 다른 단위가 안 붙으면 금액으로 본다.
+_THOUSANDS = re.compile(r"\d{1,3}(?:,\d{3})+")
+# 숫자 바로 뒤에 오면 금액이 아닌 단위 (쉼표 숫자를 금액으로 볼지 가를 때)
+_OTHER_UNIT = re.compile(r"\s*(?:%|퍼센트|프로|km|키로|킬로|시간|시|분|초|일|월|년|호|층|번|등|위|점|"
+                         r"개|다발|송이|명|마리|병|박스|상자|장|잔|건|회|판|벌|켤레|인분|권|대|쌍|통|봉|팩|세트|줄)",
+                         re.IGNORECASE)
+
+
 def money_spans(text: str) -> list[tuple[int, int, int]]:
     """금액과 그 위치: [(값, 시작, 끝)]. 정정 전 금액이 '→ 새 금액' 바로 앞에 있는지 볼 때 쓴다."""
     out = []
     for m in _WON.finditer(text):
         man, cheon, one, won = m.group("man"), m.group("cheon"), m.group("one"), m.group("won")
-        if man is None and cheon is None and (one is None or won is None):
-            continue  # 단위가 없는 숫자("2개"의 2 같은 것)는 금액이 아니다
-        if one is not None and won is None and (man or cheon):
-            continue  # "15만 3개" 처럼 뒤 숫자가 다른 단위일 수 있으면 건너뛴다
+        end = m.end()
+        if man is None and cheon is None and one is not None and won is None:
+            # 단위 없는 숫자("2개"의 2, "3시"의 3)는 금액이 아니다. 단 "90,000" 처럼 쉼표로 끊은 천 단위 숫자는
+            # 뒤에 다른 단위가 없으면 금액이다 ("선금 90,000 입금해 주세요")
+            digits = one.rstrip(",")
+            if not _THOUSANDS.fullmatch(digits) or _OTHER_UNIT.match(text, m.start("one") + len(digits)):
+                continue
+            end = m.start("one") + len(digits)
+        elif man is None and cheon is None and one is None:
+            continue
+        elif one is not None and won is None:
+            # "15만 3개", "9만 3시까지" 처럼 만·천 뒤에 붙은 숫자는 다른 단위다. 만·천까지만 금액으로 본다.
+            one, end = None, m.start("one")
         v = _int(man) * 10000 + _int(cheon) * 1000 + _int(one)
         if v > 0:
-            out.append((v, m.start(), m.end()))
+            out.append((v, m.start(), end))
     return out
 
 

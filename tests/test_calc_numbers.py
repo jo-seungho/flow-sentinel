@@ -128,3 +128,22 @@ def test_shift_date_for_deadlines():
 
     t = shift_date(datetime.fromisoformat("2026-12-15T15:00:00+09:00"), -1, "18:00")
     assert t.isoformat() == "2026-12-14T18:00:00+09:00"
+
+
+def test_money_without_won_unit():
+    """'선금 9만 3시까지', '선금 90,000' 처럼 원이 없어도 금액이다. 못 뽑으면 초안 검사 없이 지나간다."""
+    assert of_kind("선금 9만 3시까지 입금해 주세요", "won") == {90000}
+    assert of_kind("선금 90,000 입금해 주세요", "won") == {90000}
+    assert of_kind("합계 1,250,000 이에요", "won") == {1250000}
+    got = extract("15만 3개 주문이요")
+    assert {n.value for n in got if n.kind == "won"} == {150000} and {n.value for n in got if n.kind == "count"} == {3}
+    assert of_kind("선금 5만4천 입금해 주세요", "won") == {54000}
+    for text in ["010-1234-5678로 연락 주세요", "계좌 110-123-456789", "2026년 12월", "101호로 오세요", "3시에 뵐게요",
+                 "1,000개 있어요", "1,500km 거리예요"]:
+        assert of_kind(text, "won") == set(), text
+    # 초안 검사에서도 걸린다: 코드가 계산한 선금이 54,000원인데 "9만"이라고 쓰면 막힌다
+    from flow_sentinel.guardrails import check_draft_numbers
+    allowed = {"won": {54000}, "ratio": set(), "count": set(), "date": set()}
+    assert check_draft_numbers("선금 9만 3시까지 입금해 주세요", allowed)
+    assert check_draft_numbers("선금 90,000 입금해 주세요", allowed)
+    assert not check_draft_numbers("선금 54,000 입금해 주세요", allowed)
