@@ -144,8 +144,16 @@ def money_spans(text: str) -> list[tuple[int, int, int]]:
         elif man is None and cheon is None and one is None:
             continue
         elif one is not None and won is None:
-            # "15만 3개", "9만 3시까지" 처럼 만·천 뒤에 붙은 숫자는 다른 단위다. 만·천까지만 금액으로 본다.
-            one, end = None, m.start("one")
+            # 만 뒤에 원 없이 붙은 숫자. "1만 5000", "5만 4,000" 처럼 천 단위 숫자(1000~9999)이고 뒤에 다른 단위·번호
+            # 기호가 없으면 더한다. "15만 3개", "9만 3시까지" 처럼 다른 단위가 붙거나 작은 수면 만·천까지만 금액이다.
+            digits = one.rstrip(",")
+            after = m.start("one") + len(digits)
+            thousands = (len(digits.replace(",", "")) == 4 or _THOUSANDS.fullmatch(digits)) and _int(digits) < 10000
+            if man and not cheon and thousands and not _OTHER_UNIT.match(text, after) \
+                    and not re.match(r"\s*[-.:\d]", text[after:after + 2]):
+                end = after
+            else:
+                one, end = None, m.start("one")
         v = _int(man) * 10000 + _int(cheon) * 1000 + _int(one)
         if v > 0:
             out.append((v, m.start(), end))

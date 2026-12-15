@@ -219,3 +219,13 @@ def test_half_ratio_not_missed_when_money_word_is_elsewhere():
     for text in ["반 배정 자료를 보내드릴게요", "반 배정은 내일 안내요", "반 변경 시 수강료 차액은 다음 달에 정산해요",
                  "반을 옮기면 교재비는 따로 내셔야 해요"]:
         assert F(1, 2) not in ratios(text), text
+
+
+def test_number_after_man_is_added_when_it_is_thousands():
+    """'1만 5000', '5만 4,000'의 뒤 숫자를 버려 10000·50000으로 틀리게 읽었다. 뒤에 다른 단위가 없는 천 단위면 더한다."""
+    assert of_kind("1만 5000 입금해 주세요", "won") == {15000}
+    assert of_kind("5만 4,000 입금해 주세요", "won") == {54000}
+    assert of_kind("15만 3개 주문이요", "won") == {150000}
+    got = extract("선금 9만 3시까지 입금해 주세요")
+    assert {n.value for n in got if n.kind == "won"} == {90000} and {n.kind for n in got} == {"won", "time"}
+    assert of_kind("선금 5만 1588-9999로 문의", "won") == {50000}  # 뒤 숫자가 번호면 더하지 않는다
