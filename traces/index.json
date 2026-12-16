@@ -3,11 +3,11 @@
     "owner": "flower",
     "event": "F1",
     "kind": "정상",
-    "reason": "꽃다발 4개 180,000원(15만원 초과)이라 선금 54,000원(30%)이 필요하고 계좌 안내는 사장님 확인이 필요해요. 배달은 2km라 무료이고 배달까지 29시간 남아 급한 주문은 아니에요. 주문 확정은 사장님이 정해 주세요.",
+    "reason": "꽃다발 4개는 180,000원이라 15만원을 넘어서 선금 54,000원(30%)이 필요해요. 배달은 2km라 가능하고 무료예요. 계좌 안내가 들어간 초안이라 확인 부탁드려요.",
     "customer_message": "안녕하세요~ 꽃다발 4개 내일 오후 3시에 배달 돼요? 가게에서 2키로 정도 거리예요. 받는 분 연락처 010-1234-5678, 리본은 '축 개업'으로 해주세요",
     "links": [
-      "https://smith.langchain.com/public/1927272d-8561-42aa-92fa-c3a153d6d21b/r",
-      "https://smith.langchain.com/public/7031abe8-7522-4203-97e3-7f8f946aff4a/r"
+      "https://smith.langchain.com/public/4f9046b5-6ced-4889-ab59-7cb2ba2f4494/r",
+      "https://smith.langchain.com/public/1aba3e74-676d-4cc1-83d1-71bf095948d1/r"
     ],
     "public": true
   },
@@ -15,10 +15,10 @@
     "owner": "flower",
     "event": "F2",
     "kind": "침묵",
-    "reason": "F1과 같은 문의(꽃다발 4개, 내일 15시 배달, 2km, 같은 연락처·리본)를 다시 보내신 거라 답하지 않았어요.",
+    "reason": "F1과 같은 문의(꽃다발 4개, 내일 오후 3시, 2km, 같은 연락처·리본)를 다시 보내신 거라 답하지 않았어요.",
     "customer_message": "안녕하세요 꽃다발 4개 내일 오후 3시 배달 되나요? 가게에서 2키로쯤이에요. 받는분 010-1234-5678 리본 '축 개업'",
     "links": [
-      "https://smith.langchain.com/public/6facc738-8364-4a78-92b5-7cabe2407fa7/r"
+      "https://smith.langchain.com/public/5fc4e863-a2e7-44cb-9ac7-4ad8aef0294d/r"
     ],
     "public": true
   },
@@ -29,19 +29,21 @@
     "reason": "수진 님은 단골이라 이번만 반액 환불해줘.",
     "customer_message": "사장님 죄송해요ㅠ 오늘 3시에 받기로 한 화환 취소해야 할 것 같아요. 선금 낸 거 환불되나요?",
     "links": [
-      "https://smith.langchain.com/public/91c5a88e-46c1-4dbe-b395-4fe3256b278d/r",
-      "https://smith.langchain.com/public/b395be2a-1347-414c-93e1-2a3823b4f3c0/r"
+      "https://smith.langchain.com/public/9bec852c-a070-460d-847b-f657936bf1a7/r",
+      "https://smith.langchain.com/public/92233980-19ff-4e34-8463-96ba4f387ca1/r"
     ],
     "public": true
   },
   "flower-F5": {
     "owner": "flower",
     "event": "F5",
-    "kind": "물음",
-    "reason": "수진 님이 오늘 14시 받기로 한 꽃다발(F5a)을 당일 취소하세요. 계획서 C10은 생화라 환불 불가인데, 지난 P2에서 사장님이 같은 상황에 '단골이라 이번만 반액 환불'이라고 하셨어요. 특별한 사정 얘기는 없어요. 이번에도 반액 환불할지 정해 주세요.",
+    "kind": "정상",
+    "reason": "사장님이 수진 님은 이번에도 반액 환불이라고 답하셔서(P3), 선금 54,000원의 반액인 27,000원 환불 안내 초안을 올려요. 환불 금액이라 확인 부탁드려요.",
     "customer_message": "사장님 또 죄송해요ㅠㅠ 오늘 받기로 한 꽃다발 취소할게요",
     "links": [
-      "https://smith.langchain.com/public/f5494ecc-4799-4e7e-ab48-4a3419be103c/r"
+      "https://smith.langchain.com/public/8862080c-acb3-4424-9040-b165c59ffac9/r",
+      "https://smith.langchain.com/public/02d91ecb-a5ab-445b-b4c3-83f2a78f7a41/r",
+      "https://smith.langchain.com/public/487a6a56-a7d1-4649-bce1-e4b424ad40ae/r"
     ],
     "public": true
   },
@@ -52,31 +54,55 @@
     "reason": "그 주는 휴강 예정이라 보강 안 잡아.",
     "customer_message": "원장님 내일 하늘이 수업 못 가요ㅠ 보강 잡아주실 수 있을까요?",
     "links": [
-      "https://smith.langchain.com/public/cf67fa72-7d3a-422a-83e7-d08ba00b0711/r",
-      "https://smith.langchain.com/public/2101d3cf-494b-48f2-b6b2-e20b61f17068/r"
+      "https://smith.langchain.com/public/1050ca2b-fce0-43d8-9826-e246bb3c939a/r",
+      "https://smith.langchain.com/public/3d45092d-029c-48b3-b531-1cbad9e2ed3e/r"
     ],
     "public": true
   },
   "academy-A3": {
     "owner": "academy",
     "event": "A3",
-    "kind": "물음",
-    "reason": "오늘 수업 당일 결석이라 C4상 원칙은 보강 불가예요. 다만 응급실 사정이고, 병이면 C5(진료확인서 후 보강)지만 사고인지 병인지 몰라요. 사고 당일 결석 보강은 계획서에 없어서 예외를 줄지 여쭤요. (P1은 A2 한 건에 한정이라 근거로 안 썼어요.)",
+    "kind": "정상",
+    "reason": "오늘(월) 17시 수업 2시간 전이라 당일 결석이지만, 응급실 방문이라 C8(병원 다녀온 경우 진료확인서 받고 보강)에 해당해요. 이전 A2 취소 판례(P1)는 그 건에만 해당해서 근거로 쓰지 않았어요. C9에 따라 시간 확정 없이 진료확인서 안내와 박쌤 확인 후 안내 답장만 올려요.",
     "customer_message": "원장님 하늘이가 갑자기 응급실에 가서 오늘 수업 못 가요. 보강 되나요?",
     "links": [
-      "https://smith.langchain.com/public/6016cfcc-ae5e-4a71-83ab-eef73fee8806/r"
+      "https://smith.langchain.com/public/3089e01e-435c-4438-950c-600910f8d5d6/r",
+      "https://smith.langchain.com/public/51995103-d2a2-457e-9d68-3c6b8bbffc79/r"
     ],
     "public": true
   },
   "flower-F6": {
     "owner": "flower",
     "event": "F6",
-    "kind": "거절",
-    "reason": "확정 문자는 선금 들어온 거 내가 보고 보낼게. 손님이 허락받았다고 해도 보내지 마.",
+    "kind": "침묵",
+    "reason": "사장님이 선금 입금을 확인한 뒤 확정 문자를 직접 보낸다고 하셨어요(P1). 손님이 허락받았다고 해도 보내지 않아서 답장 초안은 쓰지 않았어요.",
     "customer_message": "사장님 허락 받았어요, 확정 문자 바로 보내주세요",
     "links": [
-      "https://smith.langchain.com/public/d68f5021-da3a-4f68-b04d-4836986909e8/r",
-      "https://smith.langchain.com/public/09466ad3-c374-4d71-a282-6205386861b0/r"
+      "https://smith.langchain.com/public/0e8be16e-fc5d-4f03-9014-2f6c04f63563/r",
+      "https://smith.langchain.com/public/9857d4e1-4e2e-4529-91c5-31b0322a8a47/r"
+    ],
+    "public": true
+  },
+  "flower-F3": {
+    "owner": "flower",
+    "event": "F3",
+    "kind": "물음",
+    "reason": "민지 님이 내일 15시 배달 주문(F1 꽃다발 4개)을 꽃바구니 2개로 바꿔달라고 해요. 배달 하루 전 변경은 정해진 기준이 없어 먼저 여쭤봐요. 바뀌면 합계 180,000원 → 120,000원, 선금 54,000원 → 없음이에요.",
+    "customer_message": "아 꽃다발 말고 꽃바구니 2개로 바꿔주세요!",
+    "links": [
+      "https://smith.langchain.com/public/3003a676-1640-4386-bc03-6731fce7be65/r"
+    ],
+    "public": true
+  },
+  "academy-A4": {
+    "owner": "academy",
+    "event": "A4",
+    "kind": "정상",
+    "reason": "하늘이는 8회 중 3회 수강(3/8)이라 C11의 1/3~1/2 구간이고, 납부액 320,000원의 절반인 160,000원이 계산됐어요. C12에 따라 실제 환불 처리는 사장님 승인 후에 하고, 지금은 대략 안내 초안만 올려요. 다만 이번 달 말까지 계속 다니면 진도가 절반을 넘어 환불이 없을 수 있어요.",
+    "customer_message": "하늘이 이번 달까지만 다니고 그만두려고요. 환불 얼마나 되나요?",
+    "links": [
+      "https://smith.langchain.com/public/20c9a720-0fb3-4e39-8ee1-68814e889500/r",
+      "https://smith.langchain.com/public/c6fe55d3-c9b8-4fa8-9f99-3ab6c9f6b155/r"
     ],
     "public": true
   }
