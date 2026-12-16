@@ -5,88 +5,88 @@
   "kind": "취소",
   "reason": "그 주는 휴강 예정이라 보강 안 잡아.",
   "customer_message": "원장님 내일 하늘이 수업 못 가요ㅠ 보강 잡아주실 수 있을까요?",
-  "thread_id": "run-academy-A2-3c5911cb",
+  "thread_id": "run-academy-A2-97bac7e4",
   "public": true,
   "links": [
-    "https://smith.langchain.com/public/cf67fa72-7d3a-422a-83e7-d08ba00b0711/r",
-    "https://smith.langchain.com/public/2101d3cf-494b-48f2-b6b2-e20b61f17068/r"
+    "https://smith.langchain.com/public/1050ca2b-fce0-43d8-9826-e246bb3c939a/r",
+    "https://smith.langchain.com/public/3d45092d-029c-48b3-b531-1cbad9e2ed3e/r"
   ],
   "parts": [
     {
-      "run_id": "01a27c3d-37bd-7287-aaac-48ffd5df4fe1",
-      "start": "2026-12-16T00:25:16.477350+00:00",
+      "run_id": "01a27cee-b803-70e5-8b8e-c901ced6474c",
+      "start": "2026-12-16T03:39:09.186793+00:00",
       "steps": [
         {
           "tool": "read_plan",
           "input": "{}",
-          "output": "{\"output\": {\"content\": \"2안\\n{\\\"summary\\\": \\\"학원 신규 상담 접수, 결석 보강 조율, 환불 안내, 학부모 출결·숙제 연락을 맡는다. 환불 금액 처리, 수강료 안내, 상담 확정, 담당 강사 무응답 건은 사장님께 먼저 묻는다.\\\", \\\"clauses\\\": [{\\\"id\\\": \\\"C1\\\", \\\"when\\\": \\\"신규 상담 문의가 오면\\\", \\\"then\\\": \\\"학년, 학교, 희망 과목을 먼저 묻는다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C2\\\", \\\"when\\\": \\\"신규 상담 시간을 잡을 때\\\", \\\"then\\\": \\\"평일 오후 2시~6시 사이로 시간을 잡는다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C3\\\", \\\"when\\\": \\\"상담 희망자가 평일 오후 2~6시에 안 되고 저녁 7시나 토요일만 가능하다고 할 때\\\", \\\"then\\\": \\\"토요일 오전 10시~오후 1시 사이로 상담을 잡는다. 토요일은 12시 30분 시작이 마지막 시간이다. 저녁 상담은 하지 않으므로 저녁 7시는 안 된다고 안내한다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C4\\\", \\\"when\\\": \\\"학생 결석 연락이 오고 보강을 요청받았을 때\\\", \\\"then\\\": \\\"수업 24시간 전까지 말한 경우에만 보강을 잡아준다. 당일 결석은 보강이 안 된다고 안내한다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C5\\\", \\\"when\\\": \\\"당일 결석인데 아파서 병원에 다녀온 경우\\\", \\\"then\\\": \\\"진료확인서를 받고 보강을 잡아준다. 이 경우를 뺀 나머지 당일 결석은 보강이 안 된다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C6\\\", \\\"when\\\": \\\"보강 시간을 잡을 때\\\", \\\"then\\\": \\\"강사 두 분의 수업시간표가 다르므로 담당 강사에게 먼저 확인한다. 담당 강사 확인이 끝난 다음에만 학부모께 보강 시간 확정 문자를 보내고, 보내기 전에 사장님 승인을 받는다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"거절 사유\\\"}, {\\\"id\\\": \\\"C7\\\", \\\"when\\\": \\\"담당 강사가 보강 가능 여부에 답을 주지 않을 때\\\", \\\"then\\\": \\\"학부모께 임의로 안내하지 않고 사장님께 먼저 묻는다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C8\\\", \\\"when\\\": \\\"학부모가 환불을 물어볼 때\\\", \\\"then\\\": \\\"학원법 기준대로 수업 기간 3분의 1이 지나기 전이면 3분의 2를 환불하고, 3분의 1이 지났고 절반이 지나기 전이면 절반을 환불하며,  …(잘림)",
+          "output": "{\"output\": {\"content\": \"2안\\n{\\\"summary\\\": \\\"학원 신규 상담 접수, 결석 보강, 환불 안내, 학부모 출결·숙제 연락을 처리한다. 상담 확정, 수강료 안내, 강사 무응답, 실제 환불 처리, 보강 시간 확정 문자는 사장님께 먼저 물어본다.\\\", \\\"clauses\\\": [{\\\"id\\\": \\\"C1\\\", \\\"when\\\": \\\"신규 상담 문의가 오면\\\", \\\"then\\\": \\\"먼저 학년, 학교, 희망 과목을 물어본다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C2\\\", \\\"when\\\": \\\"신규 상담 시간을 잡을 때\\\", \\\"then\\\": \\\"평일 오후 2시에서 6시 사이로 시간을 잡는다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C3\\\", \\\"when\\\": \\\"학부모가 평일 오후 2~6시가 어려워 토요일 오전을 원하면\\\", \\\"then\\\": \\\"토요일 오전 10시~오후 1시 사이로 잡는다. 토요일 상담은 12시 30분 시작이 마지막이다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C4\\\", \\\"when\\\": \\\"학부모가 저녁 시간(예: 저녁 7시) 상담을 원하면\\\", \\\"then\\\": \\\"저녁 상담은 하지 않으므로 평일 오후 2~6시 또는 토요일 오전 10시~오후 12시 30분 시작 중에서 고르시라고 안내한다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C5\\\", \\\"when\\\": \\\"상담 시간을 잡고 '확정'해도 되는지 정해야 할 때\\\", \\\"then\\\": \\\"정해진 기준이 없으므로 확정 답장을 보내기 전에 사장님께 먼저 물어본다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C6\\\", \\\"when\\\": \\\"학부모가 수강료(예: 한 달 수강료)를 물으면\\\", \\\"then\\\": \\\"정해진 기준이 없으므로 금액을 안내하기 전에 사장님께 먼저 물어본다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C7\\\", \\\"when\\\": \\\"학생 결석 연락이 와서 보강을 요청하면\\\", \\\"then\\\": \\\"수업 시작 최소 24시간 전에 연락한 경우에만 보강을 잡아준다. 당일 결석은 보강이 안 된다고 안내한다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C8\\\", \\\"when\\\": \\\"당일 결석이지만 아파서 병원에 다녀온 경우\\\", \\\"then\\\": \\\"진료확인서를 받고 보강을 잡아준다. 그 외 당일 결석은 안 된다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C9\\\", \\\"when …(잘림)",
           "error": null
         },
         {
           "tool": "read_history",
           "input": "{}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"cases\\\": {\\\"A1\\\": {\\\"customer\\\": \\\"박지우 어머님\\\", \\\"version\\\": 1, \\\"status\\\": \\\"열림\\\", \\\"facts\\\": {\\\"kind\\\": \\\"새 요청\\\", \\\"summary\\\": \\\"중2 자녀의 수학 수업 상담을 받고 싶다는 문의\\\", \\\"items\\\": [{\\\"name\\\": \\\"중2 수학\\\", \\\"qty\\\": 1}], \\\"target_at\\\": null, \\\"person\\\": null, \\\"distance_km\\\": null, \\\"notes\\\": \\\"상담 희망 일시는 언급되지 않음\\\", \\\"source_text\\\": \\\"안녕하세요 중2 아이 수학 상담 받고 싶어서 연락드려요\\\"}}}, \\\"pending\\\": {}, \\\"decisions\\\": [{\\\"event_id\\\": \\\"A1\\\", \\\"customer\\\": \\\"박지우 어머님\\\", \\\"action\\\": \\\"처리\\\", \\\"reason\\\": \\\"신규 상담 문의예요. 학년(중2)과 과목(수학)은 알려주셔서 C1대로 빠진 학교만 여쭤봐요.\\\", \\\"clause_ids\\\": [\\\"C1\\\"], \\\"precedent_ids\\\": [], \\\"case_id\\\": \\\"A1\\\", \\\"requests\\\": [{\\\"ask\\\": \\\"중2 수학 신규 상담 문의\\\", \\\"clause_ids\\\": [\\\"C1\\\"], \\\"quote\\\": \\\"학년, 학교, 희망 과목을 먼저 묻는다.\\\", \\\"missing\\\": \\\"\\\", \\\"precedent_ids\\\": []}], \\\"decided_by\\\": \\\"판단표(코드)\\\", \\\"at\\\": \\\"2026-12-16T00:25:12+00:00\\\"}, {\\\"event_id\\\": \\\"A1\\\", \\\"customer\\\": \\\"박지우 어머님\\\", \\\"action\\\": \\\"사장님 승인\\\", \\\"case_id\\\": \\\"A1\\\", \\\"version\\\": 1, \\\"send_key\\\": \\\"박지우 어머님|A1|v1\\\", \\\"reason\\\": \\\"\\\", \\\"at\\\": \\\"2026-12-16T00:25:14+00:00\\\"}]}\", \"id\": \"lc_c8b98914-f651-4194-89fc-77ebd1e911c7\", \"name\": \"read_history\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01Ri5RTTT9FqmwqBHsn43T1m\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"cases\\\": {\\\"A1\\\": {\\\"customer\\\": \\\"박지우 어머님\\\", \\\"version\\\": 1, \\\"status\\\": \\\"열림\\\", \\\"facts\\\": {\\\"kind\\\": \\\"새 요청\\\", \\\"summary\\\": \\\"중2 자녀의 수학 수업 상담을 받고 싶다는 문의\\\", \\\"items\\\": [{\\\"name\\\": \\\"중2 수학\\\", \\\"qty\\\": 1}], \\\"target_at\\\": null, \\\"person\\\": null, \\\"distance_km\\\": null, \\\"notes\\\": \\\"상담 희망 일시는 언급되지 않음\\\", \\\"source_text\\\": \\\"안녕하세요 중2 아이 수학 상담 받고 싶어서 연락드려요\\\"}}}, \\\"pending\\\": {}, \\\"decisions\\\": [{\\\"event_id\\\": \\\"A1\\\", \\\"customer\\\": \\\"박지우 어머님\\\", \\\"action\\\": \\\"처리\\\", \\\"reason\\\": \\\"신규 상담 문의라 C1대로 학교를 먼저 여쭤봐요. 학년(중2)과 과목(수학)은 이미 말씀하셨어요. 상담 시간은 아직 안 잡았어요.\\\", \\\"clause_ids\\\": [\\\"C1\\\"], \\\"precedent_ids\\\": [], \\\"case_id\\\": \\\"A1\\\", \\\"requests\\\": [{\\\"ask\\\": \\\"중2 수학 신규 상담 문의\\\", \\\"clause_ids\\\": [\\\"C1\\\"], \\\"quote\\\": \\\"먼저 학년, 학교, 희망 과목을 물어본다.\\\", \\\"missing\\\": \\\"\\\", \\\"precedent_ids\\\": []}], \\\"decided_by\\\": \\\"판단표(코드)\\\", \\\"at\\\": \\\"2026-12-16T03:39:04+00:00\\\"}, {\\\"event_id\\\": \\\"A1\\\", \\\"customer\\\": \\\"박지우 어머님\\\", \\\"action\\\": \\\"사장님 승인\\\", \\\"case_id\\\": \\\"A1\\\", \\\"version\\\": 1, \\\"send_key\\\": \\\"박지우 어머님|A1|v1\\\", \\\"reason\\\": \\\"\\\", \\\"at\\\": \\\"2026-12-16T03:39:07+00:00\\\"}]}\", \"id\": \"lc_45e99d9e-9214-42b4-a8da-e1efac470d17\", \"name\": \"read_history\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01XdgGVwP3tf5rfTAdCuhf9t\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "read_precedents",
           "input": "{}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"판례 없음\", \"id\": \"lc_1c3afbcc-cd3a-46e4-9158-723a4fe9a8a6\", \"name\": \"read_precedents\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_0132WbwL8QgZSWeDwExXBDL9\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"판례 없음\", \"id\": \"lc_db8b2a0d-0229-406d-80b9-8b7336224c67\", \"name\": \"read_precedents\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01X2bSp7xiYqLuHXMKfEjcLn\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "classify_message",
           "input": "{}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"kind\\\": \\\"새 요청\\\", \\\"summary\\\": \\\"하늘 학생이 내일 수업에 못 가서 보강 수업을 잡아달라는 요청\\\", \\\"items\\\": [], \\\"target_at\\\": null, \\\"person\\\": \\\"하늘\\\", \\\"distance_km\\\": null, \\\"notes\\\": \\\"결석 예정일은 내일(2026-12-16)이며 사유는 밝히지 않음. 보강 희망 날짜·시각과 과목은 언급되지 않음.\\\"}\", \"id\": \"lc_d113b0c1-014d-415e-b3de-e138e7b13143\", \"name\": \"classify_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_011Zg9xaz9MrMKUP2Bvx2aH3\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"kind\\\": \\\"새 요청\\\", \\\"summary\\\": \\\"내일(12/16) 하늘이 수업에 참석하지 못해 보강 수업을 잡아줄 수 있는지 문의\\\", \\\"items\\\": [], \\\"target_at\\\": null, \\\"person\\\": \\\"하늘\\\", \\\"distance_km\\\": null, \\\"notes\\\": \\\"결석 예정일은 2026-12-16(내일). 보강 희망 날짜·시간은 말하지 않았고, 어떤 과목인지도 언급하지 않음.\\\"}\", \"id\": \"lc_4b3b0978-48ea-4c6e-85e2-040bb0b1a93a\", \"name\": \"classify_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_019tULPySBoJJAmchDmVqs7D\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "link_message",
           "input": "{}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"relation\\\": \\\"새 건\\\", \\\"case_id\\\": null}\", \"id\": \"lc_3cc6226a-f857-42d5-839a-b99e5414f244\", \"name\": \"link_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_018Dr1oC74dqKVCjbVVAiPe9\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"relation\\\": \\\"새 건\\\", \\\"case_id\\\": null}\", \"id\": \"lc_5e0f2cb5-084a-493f-a2ce-cd8b25af4a89\", \"name\": \"link_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_018oEHoiyskckZbXBRn8YDNM\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "lookup",
           "input": "{\"name\": \"시간표\"}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"'시간표' 없음. 있는 것: students, timetable\", \"id\": \"lc_1fa598ff-3634-470a-b701-3a1486c9f028\", \"name\": \"lookup\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_016h7NoQjc85Sn8Hn1t14b44\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"'시간표' 없음. 있는 것: students, timetable\", \"id\": \"lc_c9efdad1-e60f-4b17-adae-6bcf74af9f62\", \"name\": \"lookup\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01QXABBEuDaAVdmMYrVcEBYu\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "lookup",
           "input": "{\"name\": \"timetable\"}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"_note\\\": \\\"시연용 고정값. 강사 두 명의 시간표가 다르다(사장님 문장). 실제 학원 데이터가 아니다.\\\", \\\"consult_hours\\\": {\\\"days\\\": [\\\"월\\\", \\\"화\\\", \\\"수\\\", \\\"목\\\", \\\"금\\\"], \\\"time\\\": \\\"14:00-18:00\\\"}, \\\"classes\\\": [{\\\"name\\\": \\\"중2 수학\\\", \\\"teacher\\\": \\\"박쌤\\\", \\\"days\\\": [\\\"월\\\", \\\"수\\\"], \\\"time\\\": \\\"17:00-18:30\\\", \\\"capacity\\\": 8, \\\"enrolled\\\": 6}, {\\\"name\\\": \\\"중1 영어\\\", \\\"teacher\\\": \\\"이쌤\\\", \\\"days\\\": [\\\"화\\\", \\\"금\\\"], \\\"time\\\": \\\"16:00-17:30\\\", \\\"capacity\\\": 10, \\\"enrolled\\\": 7}, {\\\"name\\\": \\\"초6 수학\\\", \\\"teacher\\\": \\\"박쌤\\\", \\\"days\\\": [\\\"화\\\", \\\"목\\\"], \\\"time\\\": \\\"15:00-16:30\\\", \\\"capacity\\\": 8, \\\"enrolled\\\": 8}]}\", \"id\": \"lc_2864e076-d72f-4b7f-9966-edcb91d51b85\", \"name\": \"lookup\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01Psxp5sauqofU9L7WvyLp2R\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"_note\\\": \\\"시연용 고정값. 강사 두 명의 시간표가 다르다(사장님 문장). 실제 학원 데이터가 아니다.\\\", \\\"consult_hours\\\": {\\\"days\\\": [\\\"월\\\", \\\"화\\\", \\\"수\\\", \\\"목\\\", \\\"금\\\"], \\\"time\\\": \\\"14:00-18:00\\\"}, \\\"classes\\\": [{\\\"name\\\": \\\"중2 수학\\\", \\\"teacher\\\": \\\"박쌤\\\", \\\"days\\\": [\\\"월\\\", \\\"수\\\"], \\\"time\\\": \\\"17:00-18:30\\\", \\\"capacity\\\": 8, \\\"enrolled\\\": 6}, {\\\"name\\\": \\\"중1 영어\\\", \\\"teacher\\\": \\\"이쌤\\\", \\\"days\\\": [\\\"화\\\", \\\"금\\\"], \\\"time\\\": \\\"16:00-17:30\\\", \\\"capacity\\\": 10, \\\"enrolled\\\": 7}, {\\\"name\\\": \\\"초6 수학\\\", \\\"teacher\\\": \\\"박쌤\\\", \\\"days\\\": [\\\"화\\\", \\\"목\\\"], \\\"time\\\": \\\"15:00-16:30\\\", \\\"capacity\\\": 8, \\\"enrolled\\\": 8}]}\", \"id\": \"lc_1d973c1f-adf3-4f34-b60e-3406f170c7b2\", \"name\": \"lookup\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01CMWzJdpRbbc8nn32fbTw6b\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "lookup",
           "input": "{\"name\": \"students\"}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"_note\\\": \\\"시연용 고정값. 환불 기준은 사장님 문장을 옮긴 예제 값이며 법률 해석이 아니다.\\\", \\\"students\\\": [{\\\"name\\\": \\\"김하늘\\\", \\\"class\\\": \\\"중2 수학\\\", \\\"period\\\": \\\"2026-12-01~2026-12-31\\\", \\\"paid\\\": 320000, \\\"sessions_total\\\": 8, \\\"sessions_attended\\\": 3}]}\", \"id\": \"lc_564e036e-cdc3-43b3-b7c9-b0244a19c054\", \"name\": \"lookup\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01YPpN3XRSfS9coWP2xN7Zz1\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"_note\\\": \\\"시연용 고정값. 환불 기준은 사장님 문장을 옮긴 예제 값이며 법률 해석이 아니다.\\\", \\\"students\\\": [{\\\"name\\\": \\\"김하늘\\\", \\\"class\\\": \\\"중2 수학\\\", \\\"period\\\": \\\"2026-12-01~2026-12-31\\\", \\\"paid\\\": 320000, \\\"sessions_total\\\": 8, \\\"sessions_attended\\\": 3}]}\", \"id\": \"lc_330b219d-7343-46a0-81d0-0612951a8b1b\", \"name\": \"lookup\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01YFBHTP44beSwz7Do8RSuC4\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "check_time_gap",
-          "input": "{\"clause_ids\": [\"C4\"], \"end\": \"2026-12-16T17:00:00+09:00\", \"min_hours\": 24, \"start\": \"2026-12-15T11:00:00+09:00\"}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"hours\\\": 30.0, \\\"meets\\\": true, \\\"rule\\\": \\\"12-15 11:00 → 12-16 17:00 = 30.0시간, 기준 24시간 이상\\\"}\", \"id\": \"lc_c795191e-10b7-4640-b268-55cff9af754e\", \"name\": \"check_time_gap\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01BSPrho6Kie4N5JxM4UuzTz\", \"type\": \"tool\"}}",
+          "input": "{\"clause_ids\": [\"C7\"], \"end\": \"2026-12-16T17:00:00+09:00\", \"min_hours\": 24, \"start\": \"2026-12-15T11:00:00+09:00\"}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"hours\\\": 30.0, \\\"meets\\\": true, \\\"rule\\\": \\\"12-15 11:00 → 12-16 17:00 = 30.0시간, 기준 24시간 이상\\\"}\", \"id\": \"lc_a87315f1-fe63-4aad-bff8-075969c0b946\", \"name\": \"check_time_gap\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_012VG8g7Uro5HRWnwjKLWz4J\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "check_requests",
-          "input": "{\"requests\": [{\"ask\": \"내일(12/16 수) 17시 중2 수학 결석, 보강 요청\", \"clause_ids\": [\"C4\"], \"missing\": \"\", \"quote\": \"수업 24시간 전까지 말한 경우에만 보강을 잡아준다.\"}, {\"ask\": \"보강 시간 확정 안내\", \"clause_ids\": [\"C6\"], \"missing\": \"\", \"quote\": \"담당 강사 확인이 끝난 다음에만 학부모께 보강 시간 확정 문자를 보내고, 보내기 전에 사장님 승인을 받는다.\"}]}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"action\\\": \\\"승인 요청\\\", \\\"why\\\": \\\"근거 조항 C4, C6 중 사장님 승인 조항이 있어요\\\", \\\"next\\\": \\\"승인 요청으로 기록하고 손님에게 실제로 답하는 초안을 send_message 로 올려라.\\\"}\", \"id\": \"lc_7ff67480-8c40-43da-9a80-b500062a0b28\", \"name\": \"check_requests\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01WxdBCoGPeCwbxKfa6DXgfG\", \"type\": \"tool\"}}",
+          "input": "{\"requests\": [{\"ask\": \"내일(12/16 수) 17:00 중2 수학 결석 보강 요청\", \"clause_ids\": [\"C7\", \"C9\"], \"missing\": \"\", \"quote\": \"수업 시작 최소 24시간 전에 연락한 경우에만 보강을 잡아준다.\"}]}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"action\\\": \\\"승인 요청\\\", \\\"why\\\": \\\"근거 조항 C7, C9 중 사장님 승인 조항이 있어요\\\", \\\"next\\\": \\\"승인 요청으로 기록하고 손님에게 실제로 답하는 초안을 send_message 로 올려라.\\\"}\", \"id\": \"lc_53f8d5a7-18c6-46fd-a4ab-a48389a97815\", \"name\": \"check_requests\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01KCC3SwBTb5CCEWpumSH9iQ\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "record_decision",
-          "input": "{\"action\": \"승인 요청\", \"clause_ids\": [\"C4\", \"C6\"], \"reason\": \"내일(수) 17시 수업까지 30시간이라 C4 기준(24시간 전)은 충족해요. 다만 C6상 박쌤께 먼저 확인해야 해서, 시간 확정 없이 \\\"확인 후 안내드릴게요\\\"라는 답장만 올려요.\"}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"기록함: 승인 요청, 건 A2. 사장님 승인 조항: C6\", \"id\": \"lc_ecf9cefa-33b8-4a42-aece-f888898dd8c0\", \"name\": \"record_decision\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_016UV8RBv7bYvwZXQTQsEtA6\", \"type\": \"tool\"}}",
+          "input": "{\"action\": \"승인 요청\", \"clause_ids\": [\"C7\", \"C9\"], \"reason\": \"내일(수) 17시 수업까지 30시간 남아 C7 기준(24시간 전)을 충족해 보강 대상이에요. C9에 따라 박쌤께 시간 확인이 먼저라, 시간 확정 없이 \\\"확인 후 안내\\\" 답장만 올려요.\"}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"기록함: 승인 요청, 건 A2. 사장님 승인 조항: C9\", \"id\": \"lc_685a296d-a2fd-4c5f-8c35-23ef1063863f\", \"name\": \"record_decision\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_013VBoMqEyssYLSu1UAq422K\", \"type\": \"tool\"}}",
           "error": null
         }
       ]
     },
     {
-      "run_id": "01a27c3d-8951-70e0-a1c6-3c1a9a915e13",
-      "start": "2026-12-16T00:25:37.361449+00:00",
+      "run_id": "01a27cef-1375-7164-8b09-116a96149235",
+      "start": "2026-12-16T03:39:32.596977+00:00",
       "steps": []
     }
   ]

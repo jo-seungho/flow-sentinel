@@ -249,8 +249,8 @@ AI가 부른 도구 순서와 결과를 `traces/<가게>-<이벤트>.json` 에, 
 판단 종류는 실행 기록(`state/<가게>/history.json`)에서 읽는다. 승인돼 실제로 보낸 건은 "정상", 나머지는 침묵·물음·거절·취소 등 기록 그대로다. 대회 필수 다섯 가지가 다 있는지도 표에 표시된다.
 
 ```bash
-uv run flow-sentinel traces --owner flower  --events F1,F2,F4,F5   # 정상·침묵·거절·물음
-uv run flow-sentinel traces --owner academy --events A2,A3          # 취소·물음
+uv run flow-sentinel traces --owner flower  --events F1,F2,F3,F4,F5,F6   # 정상·침묵·물음·거절, F5 는 물음 → 사장님 답 → 이어 쓴 초안 → 승인
+uv run flow-sentinel traces --owner academy --events A2,A3,A4            # 취소·정상, A4 는 환불 안내 초안 승인
 ```
 
 공개 링크를 만들지 않고 JSON 만 받으려면 `--no-share`.
