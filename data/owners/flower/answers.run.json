@@ -1,5 +1,5 @@
 {
-  "_note": "run --answers 재현용. 이벤트 번호별 사장님 답(approve 승인 / reject 거절 / cancel 취소, 거절·취소엔 message 사유). AI에게는 안 보여준다. 답이 없는 발송은 보내지 않고 '보류'로 기록한다. 거절·취소 뒤 '규칙으로 넣을까요?'는 promote(true/false), 새 계획서 안을 쓸지는 promote_review(approve/reject). F6 은 앞으로도 지킬 규칙이라 네, F4 는 '이번만' 예외라 아니요. 영상에서 F4를 직접 누르려면 --ask F4. questions 는 AI가 '물음'으로 끝낸 메시지에 대한 사장님 답(answer)이다. 답은 판례(decision '답')가 되고, 거절·취소처럼 promote·promote_review 를 같이 적는다. 없으면 기록만 남는다. 답한 뒤 AI가 이어 쓴 초안의 답은 questions 의 then 에만 적고(approvals 와 같은 모양), approvals 는 AI가 묻지 않고 바로 보내려 한 초안에만 쓴다. then 이 없으면 이어 쓴 초안은 보류다(F6 은 '보내지 마'라 then 을 적지 않는다).",
+  "_note": "run --answers 재현용. 이벤트 번호별 사장님 답(approve 승인 / reject 거절 / cancel 취소, 거절·취소엔 message 사유). AI에게는 안 보여준다. 답이 없는 발송은 보내지 않고 '보류'로 기록한다. 거절·취소 뒤 '규칙으로 넣을까요?'는 promote(true/false), 새 계획서 안을 쓸지는 promote_review(approve/reject). F6 은 앞으로도 지킬 규칙이라 네, F4 는 '이번만' 예외라 아니요. 영상에서 F4를 직접 누르려면 --ask F4. questions 는 AI가 '물음'으로 끝낸 메시지에 대한 사장님 답(answer)이다. 답은 판례(decision '답')가 되고, 거절·취소처럼 promote·promote_review 를 같이 적는다. 없으면 기록만 남는다. 답한 뒤 AI가 이어 쓴 초안의 답은 questions 의 then 에만 적고(approvals 와 같은 모양), approvals 는 AI가 묻지 않고 바로 보내려 한 초안에만 쓴다. then 이 없으면 이어 쓴 초안은 보류다(F6 은 '보내지 마'라 then 을 적지 않는다). 초안이 그 답 판례를 근거로 대지 않았거나, 끊긴 뒤 재개했는데 그때 받은 답이 answer 와 다르면 then 이 있어도 보류다.",
   "approvals": {
     "F1": [
       {
