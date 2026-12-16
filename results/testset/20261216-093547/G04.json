@@ -566,6 +566,30 @@
       "msg_pass": 2,
       "all5": false,
       "number_warnings": []
+    },
+    "adjusted": {
+      "excluded": [
+        3
+      ],
+      "counted": 4,
+      "statuses": [
+        "틀림",
+        "맞음",
+        "뺌",
+        "전제 차이",
+        "틀림"
+      ],
+      "matches": 2,
+      "c3_actions": false,
+      "upper_matches": 4,
+      "c3_upper": true,
+      "c4_money": true,
+      "money_flags": [],
+      "narrow_new": [],
+      "example_only": [],
+      "example_used": [],
+      "pass": false,
+      "pass_upper": true
     }
   }
 }

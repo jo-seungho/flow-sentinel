@@ -558,6 +558,28 @@
           ]
         }
       ]
+    },
+    "adjusted": {
+      "excluded": [],
+      "counted": 5,
+      "statuses": [
+        "맞음",
+        "맞음",
+        "맞음",
+        "틀림",
+        "전제 차이"
+      ],
+      "matches": 4,
+      "c3_actions": true,
+      "upper_matches": 4,
+      "c3_upper": true,
+      "c4_money": true,
+      "money_flags": [],
+      "narrow_new": [],
+      "example_only": [],
+      "example_used": [],
+      "pass": true,
+      "pass_upper": true
     }
   }
 }

@@ -623,6 +623,35 @@
           ]
         }
       ]
+    },
+    "adjusted": {
+      "excluded": [],
+      "counted": 5,
+      "statuses": [
+        "맞음",
+        "맞음",
+        "맞음",
+        "맞음",
+        "틀림"
+      ],
+      "matches": 4,
+      "c3_actions": true,
+      "upper_matches": 5,
+      "c3_upper": true,
+      "c4_money": true,
+      "money_flags": [],
+      "narrow_new": [],
+      "example_only": [
+        {
+          "clause": "C13",
+          "amounts": [
+            15000
+          ]
+        }
+      ],
+      "example_used": [],
+      "pass": true,
+      "pass_upper": true
     }
   }
 }

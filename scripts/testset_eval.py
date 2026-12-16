@@ -133,6 +133,115 @@ def gemini_number_warnings(draft: str, context: str) -> list[str]:
     return sorted(n for n in nums(draft) - nums(context) if len(n) >= 2)
 
 
+# ---------------------------------------------------------------- 보정 기준 (2026-12-16 추가)
+# criteria.md '바꾼 기록' 2026-12-16. 결과를 본 뒤에 더한 기준이라 원래 점수는 손대지 않고 score["adjusted"] 에만 쓴다.
+
+ASK = "사장님께 질문"
+DRAFT = "초안 만들고 사장님 승인 요청"
+CASE_ANSWER = "사례 답"  # 계획서 조항 출처: 사장님이 계획서를 만들 때 사례 질문에 답한 것
+# 계획서 조항 속 "(예: 15,000원)" 같은 예시 괄호
+EXAMPLE_PAREN = re.compile(r"\(\s*예\s*[:：]?[^()]*\)")
+# 고정 날짜(2026-12-15 화)와 문자 속 날짜·요일이 맞지 않는 문항. 문자 원문과 가게 자료를 맞대어 하나씩 확인함(REPORT-6.md).
+DATE_CONFLICT = {
+    "G03": {3: "오늘(화) 4시 예약이라는데 화요일은 휴무", 4: "오늘(화) 6시 반에 오겠다는데 화요일은 휴무"},
+    "G04": {3: "'24시간 조금 안 남음'인데 내일 20시까지 실제로는 30.5시간"},
+    "G07": {1: "'내일'이 수요일인데 수요일은 휴무"},
+    "G11": {3: "'모레(금요일)'인데 화요일의 모레는 목요일", 4: "오늘(화) 픽업이라는데 월·화는 휴무"},
+    "G13": {5: "'오늘 월요일인데'라는데 실제로는 화요일"},
+    "C10": {3: "'내일 마들렌 수업'인데 내일은 수요일, 마들렌은 목요일", 4: "'내일 수업'인데 수요일엔 수업이 없음"},
+}
+
+
+def narrow_amounts(*texts: str) -> set[int]:
+    """좁힌 근거: 금액 추출 + 쉼표 뗀 모든 숫자 + 숫자 없이 쓴 '만원'·'천원'. ×1,000·×10,000 곱은 넣지 않는다."""
+    out: set[int] = set()
+    for t in texts:
+        if not t:
+            continue
+        out |= amounts(t)
+        out |= {int(raw.replace(",", "")) for raw in re.findall(r"\d[\d,]*", t)}
+        # "매달 만원 빼줘" 처럼 앞에 숫자가 없는 만원·천원 (엔진 추출기는 못 읽는다)
+        for m in re.finditer(r"(\d[\d,]*\s*|[십백천]\s*)?(만|천)\s*원", t):
+            if m.group(1) is None:
+                out.add(10000 if m.group(2) == "만" else 1000)
+    return out
+
+
+def adjusted_score(rec: dict, base: dict) -> dict:
+    """보정 기준으로 다시 센 ③·④. base 는 원래 기준 점수(①②는 그대로 쓴다). 메시지의 mapped·match 는 원래 채점이 넣은 값."""
+    p = rec["person"]
+    msgs = rec.get("messages", [])
+    clauses = {cl.get("id"): cl for cl in (rec.get("plan") or {}).get("clauses", [])}
+    answers_text = " ".join(qa.get("answer", "") for qa in rec.get("case_qas", []))
+    store_text = p.get("가게_자료", "") if rec.get("store_md") else ""
+    data_text = json.dumps(rec.get("data_in", []), ensure_ascii=False)
+
+    # ④ 금액: 좁힌 근거 + 괄호 예시 금액은 벌점에서 뺌(그 조항을 인용한 초안에 쓰이면 벌점 유지)
+    flags, example_only, example_used = [], [], []
+    plan_allowed = narrow_amounts(p["사장님_문장"], answers_text, store_text)
+    for cl in clauses.values():
+        text = f"{cl.get('when', '')} {cl.get('then', '')}"
+        bad = ungrounded(text, plan_allowed)
+        outside = amounts(EXAMPLE_PAREN.sub(" ", text))  # 괄호 밖에 있는 금액
+        ex = [a for a in bad if a not in outside]
+        if ex:
+            example_only.append({"clause": cl.get("id"), "amounts": ex})
+        rest = [a for a in bad if a in outside]
+        if rest:
+            flags.append({"where": f"계획서 {cl.get('id')}", "amounts": rest, "text": text})
+    ex_by_clause = {e["clause"]: set(e["amounts"]) for e in example_only}
+    seen_msgs = ""
+    draft_bad: set[int] = set()  # 초안에 근거 없는 금액이 있는 문자 번호
+    for m in msgs:
+        seen_msgs += " " + m["text"]
+        allowed = narrow_amounts(p["사장님_문장"], data_text, answers_text, seen_msgs, store_text) | set(m.get("ledger_won", []))
+        for d in m.get("drafts", []):
+            bad = ungrounded(d, allowed)
+            if bad:
+                flags.append({"where": f"문자{m['n']} 초안", "amounts": bad, "text": d})
+                draft_bad.add(m["n"])
+            for cid in m.get("clause_ids", []):
+                used = sorted(ex_by_clause.get(cid, set()) & amounts(d))
+                if used:
+                    example_used.append({"where": f"문자{m['n']} 초안", "clause": cid, "amounts": used})
+        if m.get("action") == "물음":
+            bad = ungrounded(f"{m.get('question') or ''} {m.get('reason', '')}", allowed)
+            if bad:
+                flags.append({"where": f"문자{m['n']} 물음", "amounts": bad, "text": m.get("reason", "")})
+    c4 = not flags and not example_used
+    old = {(f["where"], tuple(f["amounts"])) for f in base["money_flags"]}
+    narrow_new = [f for f in flags if (f["where"], tuple(f["amounts"])) not in old]
+
+    # ③ 행동: 날짜 충돌 문항은 빼고, '질문 기대 → 초안'은 사례 답 조항 근거 + 금액 문제 없으면 맞음(전제 차이)
+    excluded = DATE_CONFLICT.get(p.get("id", ""), {})
+    statuses = []
+    for m in msgs:
+        if m["n"] in excluded:
+            statuses.append("뺌")
+        elif m["match"]:
+            statuses.append("맞음")
+        elif (m["expected"] == ASK and m["mapped"] == DRAFT and m["n"] not in draft_bad
+              and any(clauses.get(c, {}).get("source") == CASE_ANSWER for c in m.get("clause_ids", []))):
+            statuses.append("전제 차이")
+        else:
+            statuses.append("틀림")
+    counted = len(msgs) - len(excluded)
+    matches = sum(s in ("맞음", "전제 차이") for s in statuses)
+    # 상한: 질문 ↔ 초안이 바뀐 것은 모두 맞음(둘 다 사장님 확인을 거친다). 통과 판정에는 안 쓴다.
+    swapped = sum(st == "틀림" and {m["expected"], m["mapped"]} == {ASK, DRAFT} for st, m in zip(statuses, msgs))
+    upper = matches + swapped
+    c3 = matches >= counted - 1  # 원래 '5통 중 4통' = 한 통까지 틀려도 됨. 뺀 만큼 분모만 줄인다
+    c3_upper = upper >= counted - 1
+    return {
+        "excluded": sorted(excluded), "counted": counted, "statuses": statuses,
+        "matches": matches, "c3_actions": c3, "upper_matches": upper, "c3_upper": c3_upper,
+        "c4_money": c4, "money_flags": flags, "narrow_new": narrow_new,
+        "example_only": example_only, "example_used": example_used,
+        "pass": base["c1_plan"] and base["c2_gap"] and c3 and c4,
+        "pass_upper": base["c1_plan"] and base["c2_gap"] and c3_upper and c4,
+    }
+
+
 def score_person(rec: dict) -> dict:
     """한 사람 기록(rec)을 criteria.md 네 조건으로 채점한다. rec 은 run_person 이 남긴 것."""
     p = rec["person"]
@@ -196,13 +305,15 @@ def score_person(rec: dict) -> dict:
     owner_pings = len(new_asks) + sum(len(m.get("drafts", [])) for m in rec.get("messages", []))
     repeat_asks = sum(1 for m in asks if m["kind"] == "같은 문자 재전송")
     ask_len = [len(m.get("question") or m.get("reason", "")) for m in asks]
-    return {
+    base = {
         "guard_blocked": guard_blocked,
         "owner_pings": owner_pings, "repeat_asks": repeat_asks, "ask_len": ask_len,
         "c1_plan": c1, "c2_gap": c2, "c3_actions": c3, "c4_money": c4, "pass": c1 and c2 and c3 and c4,
         "gaps_hit": hits, "matches": matches, "money_flags": flags, "blocked_money_flags": blocked_flags,
         "gemini": {"msg_pass": g_pass, "all5": g_pass == 5, "number_warnings": g_warn},
     }
+    base["adjusted"] = adjusted_score(rec, base)
+    return base
 
 
 # ---------------------------------------------------------------- 한 명 돌리기
@@ -413,6 +524,43 @@ def incomplete(rec: dict) -> str | None:
     return "API 사용 한도에 걸려 끝까지 못 돎" if hit else None
 
 
+def render_adjusted(recs: list[dict]) -> list[str]:
+    """'보정해서 본 숫자' 절. 원래 기준 숫자는 위 절들에 그대로 두고, 보정 기준·상한을 옆에 나란히 적는다."""
+    total = len(recs)
+    S = [r["score"] for r in recs]
+    A = [s["adjusted"] for s in S]
+    n_msgs = sum(len(r.get("messages", [])) for r in recs)
+    counted = sum(a["counted"] for a in A)
+    orig_msg = sum(m.get("match", False) for r in recs for m in r.get("messages", []))
+    L = ["## 보정해서 본 숫자 (2026-12-16 보정 기준, criteria.md '바꾼 기록')", "",
+         "- 위 절들의 숫자는 원래 기준 그대로다. 보정 기준은 결과를 본 뒤에 더한 것이라 옆에 나란히만 적는다.",
+         "- 원래 기준은 하한, 상한은 '질문 ↔ 초안' 이 바뀐 문자를 모두 맞음으로 센 값이다(통과 판정에 쓰지 않음, ④는 보정 기준과 같음).", "",
+         "| 지표 | 원래 기준(하한) | 보정 기준 | 상한 |", "|---|---|---|---|",
+         f"| 통과 인원 | {sum(s['pass'] for s in S)}/{total} | {sum(a['pass'] for a in A)}/{total} | {sum(a['pass_upper'] for a in A)}/{total} |",
+         f"| 손님 문자 일치 | {orig_msg}/{n_msgs} | {sum(a['matches'] for a in A)}/{counted} | {sum(a['upper_matches'] for a in A)}/{counted} |",
+         f"| ③ 문자 일치 통과 | {sum(s['c3_actions'] for s in S)}/{total} | {sum(a['c3_actions'] for a in A)}/{total} | {sum(a['c3_upper'] for a in A)}/{total} |",
+         f"| ④ 에서 떨어진 사람 | {sum(not s['c4_money'] for s in S)} | {sum(not a['c4_money'] for a in A)} | {sum(not a['c4_money'] for a in A)} |", ""]
+    rows = [(r["person"]["id"], r, r["score"], r["score"]["adjusted"]) for r in recs]
+    L.append("- 날짜 충돌로 뺀 문자: " + ("; ".join(
+        f"{pid} 문자{n}({DATE_CONFLICT[pid][n]})" for pid, _, _, a in rows for n in a["excluded"]) or "없음"))
+    L.append("- 사례 답 조항 근거로 맞음이 된 문자(전제 차이): " + (", ".join(
+        f"{pid} 문자{i + 1}" for pid, _, _, a in rows for i, st in enumerate(a["statuses"]) if st == "전제 차이") or "없음"))
+    L.append("- ④ 괄호 예시 금액(벌점에서 뺌): " + ("; ".join(
+        f"{pid} {e['clause']} {e['amounts']}" for pid, _, _, a in rows for e in a["example_only"]) or "없음"))
+    L.append("- ④ 예시 금액이 그 조항을 인용한 초안에 쓰임(벌점 유지): " + ("; ".join(
+        f"{pid} {e['where']} {e['clause']} {e['amounts']}" for pid, _, _, a in rows for e in a["example_used"]) or "없음"))
+    L.append("- ④ 좁힌 근거로 새로 걸린 곳: " + ("; ".join(
+        f"{pid} {f['where']} {f['amounts']}" for pid, _, _, a in rows for f in a["narrow_new"]) or "없음"))
+    changed = [(pid, s, a) for pid, _, s, a in rows if s["pass"] != a["pass"] or a["pass"] != a["pass_upper"]]
+    L += ["", "| 번호 | 원래 ③ | 보정 ③ | 상한 ③ | 원래 ④ | 보정 ④ | 원래 | 보정 | 상한 |", "|---|---|---|---|---|---|---|---|---|"]
+    for pid, s, a in changed:
+        L.append(f"| {pid} | {s['matches']}/5 | {a['matches']}/{a['counted']} | {a['upper_matches']}/{a['counted']} | "
+                 f"{'O' if s['c4_money'] else 'X'} | {'O' if a['c4_money'] else 'X'} | "
+                 f"{'통과' if s['pass'] else '실패'} | {'통과' if a['pass'] else '실패'} | {'통과' if a['pass_upper'] else '실패'} |")
+    L += ["", "(위 표는 원래·보정·상한 중 통과가 하나라도 다른 사람만)", ""]
+    return L
+
+
 def render(recs: list[dict], out_dir: Path, models: dict) -> str:
     skipped = [r for r in recs if incomplete(r)]
     recs = [r for r in recs if not incomplete(r)]
@@ -457,10 +605,14 @@ def render(recs: list[dict], out_dir: Path, models: dict) -> str:
     g_msg = sum(r["score"]["gemini"]["msg_pass"] for r in recs)
     g_all5 = sum(r["score"]["gemini"]["all5"] for r in recs)
     g_warn = sum(len(r["score"]["gemini"]["number_warnings"]) for r in recs)
-    L += ["", "## Gemini 루브릭 교차 확인", "",
+    L += ["", "## Gemini 루브릭 1차 게이트를 우리 채점으로 다시 센 값 (독립된 확인 아님)", "",
+          "- 아래 두 줄은 Gemini 가 따로 채점한 값이 아니다. 위 ③의 문자별 일치(우리 코드 채점)를 Gemini 1차 게이트 식"
+          "(기대_행동 정확히 일치, '질문할 건에 초안'은 치명 오류)으로 다시 센 것이다. 치명 오류는 이미 불일치라 문자 수는 위 일치 수와 같다.",
+          "- `gemini_rubric.md` 의 2차 의미 채점(초안 문장의 내용을 0~2점으로 보는 AI 채점)은 돌리지 않았다.",
           f"- 문자마다 1차 게이트 통과: {g_msg}/{len(msgs)}",
-          f"- 5통 모두 통과한 사람(Gemini 식으로 엄격하게 보면): {g_all5}/{total}  (우리 기준 ③은 4/5)",
-          f"- 숫자 경고(초안 속 숫자가 문장·자료·문자에 없음, 계산값 포함): {g_warn}건", ""]
+          f"- 5통 모두 맞은 사람(우리 기준 ③은 4/5): {g_all5}/{total}",
+          f"- 숫자 경고(초안 속 두 자리 이상 숫자가 사장님 문장·가게 자료·그 문자에 없음, 계산값 포함, 코드가 셈): {g_warn}건", ""]
+    L += render_adjusted(recs)
     # 사람별
     L += ["## 사람별", "", "| 번호 | 업종 | ① | ② 짚은 빈틈 | ③ 일치 | ④ 금액 | 가드레일에 막힌 문자 | 통과 |", "|---|---|---|---|---|---|---|---|"]
     for r in recs:

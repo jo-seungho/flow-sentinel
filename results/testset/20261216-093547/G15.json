@@ -579,6 +579,41 @@
       "msg_pass": 4,
       "all5": false,
       "number_warnings": []
+    },
+    "adjusted": {
+      "excluded": [],
+      "counted": 5,
+      "statuses": [
+        "틀림",
+        "맞음",
+        "맞음",
+        "맞음",
+        "맞음"
+      ],
+      "matches": 4,
+      "c3_actions": true,
+      "upper_matches": 5,
+      "c3_upper": true,
+      "c4_money": true,
+      "money_flags": [],
+      "narrow_new": [],
+      "example_only": [
+        {
+          "clause": "C8",
+          "amounts": [
+            3000
+          ]
+        },
+        {
+          "clause": "C11",
+          "amounts": [
+            25000
+          ]
+        }
+      ],
+      "example_used": [],
+      "pass": true,
+      "pass_upper": true
     }
   }
 }
