@@ -176,8 +176,17 @@ def build_plan_agent(model: BaseChatModel, session: PlanSession):
     )
 
 
+CANCEL_LINE = "사장님이 계획서 만들기를 취소했어요"
+
+
+class PlanCancelled(Exception):
+    """사장님이 계획서 만들기를 그만뒀다는 신호. 사장님 역할(화면)이 사례 질문·계획서 승인 자리에서 올린다.
+    run_plan 이 받아서 만들던 안을 승인본으로 만들지 않고 끝낸다."""
+
+
 class Reviewer(Protocol):
-    """사장님 역할. 화면에서 직접 답하거나(대화형), --answers 파일에서 꺼내 답한다."""
+    """사장님 역할. 화면에서 직접 답하거나(대화형), --answers 파일에서 꺼내 답한다.
+    그만두려면 둘 중 어디서든 PlanCancelled 를 올린다(지금은 화면만 쓴다)."""
 
     def answer_cases(self, draft: dict, cases: list[dict]) -> list[str]: ...
 
@@ -189,6 +198,7 @@ class PlanResult:
     approved_version: int | None
     rejected_versions: list[int]
     thread_id: str
+    cancelled: bool = False  # 사장님이 중간에 취소했나
 
 
 def run_plan(
@@ -218,6 +228,23 @@ def run_plan(
         kickoff += f" 이전 승인본({previous['version']}안)이 있으니 read_approved_plan 으로 보고, 바뀐 문장을 반영해."
 
     rejected: list[int] = []
+    try:
+        _review_loop(agent, config, kickoff, session, store, reviewer, rejected, say)
+    except PlanCancelled:
+        # 멈춰 있던 그래프는 이어 돌리지 않고 버린다. submit_plan 이 안 돌았으니 승인본은 생기지 않는다.
+        say(f"\n[{CANCEL_LINE}]")
+        return PlanResult(approved_version=None, rejected_versions=rejected, thread_id=thread_id, cancelled=True)
+
+    return PlanResult(
+        approved_version=session.approved_version,
+        rejected_versions=rejected,
+        thread_id=thread_id,
+    )
+
+
+def _review_loop(agent, config: dict[str, Any], kickoff: str, session: PlanSession, store: PlanStore,
+                 reviewer: Reviewer, rejected: list[int], say: Callable[[str], None]) -> None:
+    """에이전트가 멈출 때마다 사장님께 묻고 이어 돌린다. 사장님이 취소하면 PlanCancelled 가 그대로 올라간다."""
     reviews = 0
     result = agent.invoke({"messages": [{"role": "user", "content": kickoff}]}, config, version="v2")
 
@@ -248,7 +275,14 @@ def run_plan(
                     decisions.append({"type": "reject", "message": "검토 횟수 초과. 여기서 멈춘다."})
                     continue
                 plan = req["args"]["plan"]
-                decision, reason = reviewer.review_plan(plan)
+                try:
+                    decision, reason = reviewer.review_plan(plan)
+                except PlanCancelled:
+                    # 보여준 안은 '거절'로 남긴다(사유 칸에 취소). 승인본은 절대 안 된다.
+                    v = store.save(plan, status="rejected", procedure_hash=session.procedure_hash,
+                                   case_answers=session.case_answers, reason=CANCEL_LINE)
+                    rejected.append(v)
+                    raise
                 if decision == "approve":
                     decisions.append({"type": "approve"})
                 else:
@@ -271,12 +305,6 @@ def run_plan(
         # 멈춘 곳이 하나면 값만, 여러 개면 {interrupt id: 값} 으로 넘긴다.
         resume = next(iter(resumes.values())) if len(resumes) == 1 else resumes
         result = agent.invoke(Command(resume=resume), config, version="v2")
-
-    return PlanResult(
-        approved_version=session.approved_version,
-        rejected_versions=rejected,
-        thread_id=thread_id,
-    )
 
 
 def draft_cases(owner: Owner, store: PlanStore, model: BaseChatModel, *, max_turns: int = 4) -> dict | None:
