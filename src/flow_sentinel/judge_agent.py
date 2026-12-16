@@ -224,7 +224,7 @@ class JudgeSession:
 
     def read_sources(self) -> str:
         """AI가 이번 메시지에서 읽은 자료의 글: 고객 문자, 조회한 가게 자료, 읽은 판례.
-        초안의 날짜·시각·기간 일수는 여기 있거나 코드가 계산한 값이어야 한다. 금액은 여기서 허용하지 않고
+        초안의 날짜·시각·기간 일수는 여기나 승인된 계획서에 있거나 코드가 계산한 값이어야 한다. 금액은 여기서 허용하지 않고
         조회한 가게 자료 글의 금액만 shop_amounts 로 따로 허용한다. 수량은 고객 문자에 적힌 것만 허용한다."""
         texts = [self.event.text]
         texts += [json.dumps(self.fact_file(n), ensure_ascii=False) for n in sorted(self.looked_up) if n in self.fact_files()]
@@ -295,8 +295,21 @@ class JudgeSession:
         allowed["date"] |= read["date"]
         allowed["time"] |= read["time"]
         allowed["days"] |= read["days"]
+        # 날짜·시각·기간 일수는 지금 승인된 계획서 전체(인용 안 한 조항 포함)에 있어도 쓸 수 있다. 계획서는 사장님이 승인했고
+        # AI가 read_plan 으로 읽은 글이다(2026-12-16 자기 승인. 30명 C06: 인용 안 한 조항의 배달 시간 11:00~13:30 이 막혔다).
+        # 금액·비율·수량은 넓히지 않는다. 돈과 수량을 정하는 값은 어느 조항을 근거로 댔는지가 기록에 남아야 한다.
+        r = self.plan_record()
+        all_ids = [c["id"] for c in r["plan"]["clauses"]] if r else []
+        whole = guardrails.ledger_from_text(self.clause_text(all_ids))
+        allowed["date"] |= whole["date"]
+        allowed["time"] |= whole["time"]
+        allowed["days"] |= whole["days"]
+        # 인용하지 않은 조항의 숫자: 거부 문장에 "그 값은 조항 C6에 있어요, 근거로 대세요"를 알려 주는 데만 쓴다
+        uncited = {cid: guardrails.ledger_from_text(self.clause_text([cid])) for cid in all_ids if cid not in clause_ids}
         # 수량은 이번 고객 문자 원문에 적힌 것만 쓸 수 있다("라떼 6잔 주문 확인했어요"). 분류가 품목으로 못 잡아도 된다.
+        # 한글로 쓴 수량("어른 세 명", "작은방 두 개")도 같다. (30명 G09·C04: 손님의 '두 개'를 초안이 '2개'로 써서 막혔다)
         allowed["count"] |= guardrails.ledger_from_text(self.event.text)["count"]
+        allowed["count"] |= numbers.native_counts(self.event.text)
         # 금액은 계산 도구 값·인용한 조항 금액에 더해, 이번에 조회한 가게 자료 글에 원으로 적힌 금액("와이셔츠 3,000원")을
         # 그대로 쓸 수 있다. 맨 숫자 칸·메모 칸(_note)·조회 안 한 자료·판례·고객 문자 속 금액은 허용하지 않는다.
         allowed["won"] |= self.shop_amounts()
@@ -306,7 +319,8 @@ class JudgeSession:
         allowed["date"] |= {_date_time(received + timedelta(days=d))[0] for d in (0, 1)}
         known = self.known_ids()
         # 번호 숫자("…789012만")가 금액으로 잘못 읽히지 않게, 알려진 번호는 지우고 숫자를 대조한다
-        problems += guardrails.check_draft_numbers(guardrails.strip_known_ids(text, known), allowed, self.before)
+        problems += guardrails.check_draft_numbers(guardrails.strip_known_ids(text, known), allowed, self.before,
+                                                   uncited=uncited)
         problems += guardrails.check_draft_ids(text, known)
         return problems
 
@@ -612,11 +626,16 @@ def make_tools(s: JudgeSession) -> list:
         r = rows[0]
         res = calc.refund(r["paid"], r["sessions_attended"], r["sessions_total"], bs)
         s.events.append("calc_refund")
+        # 전체 회차·들은 회차는 코드가 가게 자료에서 찾아 계산에 쓴 값이라 초안에 "8회 중 3회"로 쓸 수 있다.
+        # 결과 글에도 넣어 AI가 이 값을 그대로 옮기게 한다. (학원 A4: '8회 중 3회'가 장부에 없어 막혔다)
+        s.remember("count", r["sessions_total"], r["sessions_attended"])
+        sessions = {"sessions_attended": r["sessions_attended"], "sessions_total": r["sessions_total"]}
         if res.amount is None:
-            return json.dumps({"amount": None, "rule": res.rule, "note": "계획서에 없는 구간이다. 물음으로 기록하라."}, ensure_ascii=False)
+            return json.dumps({"amount": None, **sessions, "rule": res.rule, "note": "계획서에 없는 구간이다. 물음으로 기록하라."},
+                              ensure_ascii=False)
         s.remember("won", res.amount, r["paid"])
         s.remember("ratio", *[b.rate for b in bs])
-        return json.dumps({"amount": res.amount, "paid": r["paid"], "rule": res.rule}, ensure_ascii=False)
+        return json.dumps({"amount": res.amount, "paid": r["paid"], **sessions, "rule": res.rule}, ensure_ascii=False)
 
     @tool
     def calc_share(base_won: int, ratio: str, clause_ids: list[str]) -> str:

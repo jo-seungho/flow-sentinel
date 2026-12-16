@@ -93,8 +93,12 @@ def _fmt(kind: str, v: object) -> str:
 # ---------- 1. 초안 숫자 대조 ----------
 
 
-def check_draft_numbers(draft: str, allowed: dict[str, set], before: dict[int, set] | None = None) -> list[str]:
+def check_draft_numbers(draft: str, allowed: dict[str, set], before: dict[int, set] | None = None,
+                        uncited: dict[str, dict[str, set]] | None = None) -> list[str]:
     """초안 속 금액·비율·수량·날짜가 전부 allowed(코드 계산값 + 인용한 계획서 조항의 숫자)에 있어야 한다.
+
+    uncited 는 인용하지 않은 조항 번호 → 그 조항의 숫자 장부다. 막힌 금액·비율·수량이 거기 있으면 거부 문장만
+    "조항 C6에 있어요. 그 조항을 근거로 대야 써요"로 바꾼다. 판정은 바꾸지 않는다(돈·수량은 근거 조항이 기록에 남아야 한다).
 
     before 는 정정 전 금액 → 정정 후 금액(없어졌으면 None) 짝이다. 정정 전 금액은 "180,000원 → 120,000원",
     "54,000원에서 없음으로"처럼 바로 뒤에 그 짝(새 금액이나 '없음')이 이어질 때만 쓸 수 있다.
@@ -109,6 +113,12 @@ def check_draft_numbers(draft: str, allowed: dict[str, set], before: dict[int, s
         if b is None or is_allowed(b[0], b[1], allowed.get(b[0], set()), dates=allowed.get("date", set())):
             continue
         if b[0] == "won" and b[1] in before and b[1] in paired_ok:
+            continue
+        where = [cid for cid, ledger in (uncited or {}).items()
+                 if b[0] in ("won", "ratio", "count") and b[1] in ledger.get(b[0], set())]
+        if where:
+            problems.add(f"초안의 {_fmt(*b)} 은(는) 인용하지 않은 계획서 조항 {', '.join(where)}에 있어요. "
+                         "그 조항을 근거(clause_ids)로 대야 쓸 수 있어요")
             continue
         problems.add(f"초안의 {_fmt(*b)} 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요")
     # 짝 없이 쓰인 정정 전 금액이 한 군데라도 있으면 막는다(같은 금액이 다른 데서 짝지어 쓰였어도)
