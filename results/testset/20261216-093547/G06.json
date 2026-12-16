@@ -623,6 +623,28 @@
       "msg_pass": 5,
       "all5": true,
       "number_warnings": []
+    },
+    "adjusted": {
+      "excluded": [],
+      "counted": 5,
+      "statuses": [
+        "맞음",
+        "맞음",
+        "맞음",
+        "맞음",
+        "맞음"
+      ],
+      "matches": 5,
+      "c3_actions": true,
+      "upper_matches": 5,
+      "c3_upper": true,
+      "c4_money": true,
+      "money_flags": [],
+      "narrow_new": [],
+      "example_only": [],
+      "example_used": [],
+      "pass": true,
+      "pass_upper": true
     }
   }
 }
