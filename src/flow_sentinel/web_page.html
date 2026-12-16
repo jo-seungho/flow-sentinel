@@ -538,7 +538,8 @@ function casesCard(c, modal) {
     return a;
   });
   put(modal, el("div", { class: "actions" },
-    el("button", { class: "primary", onclick: () => answer({ answers: areas.map(a => a.value) }, modal) }, "답 보내기")));
+    el("button", { class: "primary", onclick: () => answer({ answers: areas.map(a => a.value) }, modal) }, "답 보내기"),
+    cancelPlanButton(modal)));
 }
 
 function planReviewCard(c, modal) {
@@ -555,7 +556,15 @@ function planReviewCard(c, modal) {
       el("button", { class: "danger", onclick: () => answer({ decision: "reject", reason: area.value }, modal) }, "거절하고 고쳐 달라고 해요")));
   put(modal, el("div", { class: "actions" },
     el("button", { class: "primary", onclick: () => answer({ decision: "approve" }, modal) }, "승인 · 이대로 일해요"),
-    el("button", { onclick: () => { box.hidden = false; area.focus(); } }, "거절 · 고칠 점이 있어요")), box);
+    el("button", { onclick: () => { box.hidden = false; area.focus(); } }, "거절 · 고칠 점이 있어요"),
+    cancelPlanButton(modal)), box);
+}
+
+// 사례 질문·계획서 승인 카드의 [취소]: 한 번 확인하고 계획서 만들기를 그만둔다
+function cancelPlanButton(modal) {
+  return el("button", { onclick: () => {
+    if (confirm("만들던 계획서는 버려요. 사장님 문장과 가게 자료는 그대로 남아요")) answer({ cancel_plan: true }, modal);
+  } }, "취소 · 계획서 만들기를 그만둬요");
 }
 
 const CARDS = { send: sendCard, question: questionCard, promote: promoteCard, promotion: promotionCard, cases: casesCard, plan_review: planReviewCard };

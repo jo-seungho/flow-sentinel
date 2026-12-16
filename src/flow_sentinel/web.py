@@ -50,7 +50,7 @@ from langchain_core.language_models import BaseChatModel
 
 from .history import HistoryStore, PrecedentStore
 from .judge_agent import Classifier, Event, load_events
-from .plan_agent import run_plan
+from .plan_agent import PlanCancelled, run_plan
 from .promote import PromotionView
 from .runner import PROMOTE_QUESTION, QuestionRequest, SendRequest, run_events
 from .storage import (
@@ -323,12 +323,16 @@ class WebOwner:
             "draft": {"summary": draft.get("summary", ""), "clauses": [_clause(c) for c in draft.get("clauses", [])],
                       "open_questions": draft.get("open_questions", [])},
             "cases": [{"question": c["question"], "why": c.get("why", "")} for c in cases]})
+        if a.get("cancel_plan"):
+            raise PlanCancelled()
         return a["answers"]
 
     def review_plan(self, plan: dict) -> tuple[str, str]:
         a = self.app.ask(self.shop, "plan_review", {
             "plan": {"summary": plan.get("summary", ""), "clauses": [_clause(c) for c in plan.get("clauses", [])],
                      "open_questions": plan.get("open_questions", [])}})
+        if a.get("cancel_plan"):
+            raise PlanCancelled()
         return a["decision"], a.get("reason", "")
 
 
@@ -357,6 +361,8 @@ def _check_answer(kind: str, pending: dict, body: dict) -> dict:
         if body.get("decision") not in ("approve", "reject"):
             raise UserError("새 계획서로 쓸지, 지금 계획서 그대로 둘지 골라 주세요.")
         return {"decision": body["decision"]}
+    if kind in ("cases", "plan_review") and body.get("cancel_plan") is True:
+        return {"cancel_plan": True}  # 계획서 만들기 취소: 계획서 카드 두 곳에서만 받는다
     if kind == "cases":
         answers = body.get("answers")
         n = len(pending["cases"])
@@ -546,6 +552,8 @@ class WebApp:
                 shop.plan_log.clear()
             r = run_plan(shop.owner, PlanStore(self.state_dir, shop.owner.id), model, WebOwner(self, shop),
                          say=shop.say)
+            if r.cancelled:  # 취소 한 줄은 엔진(run_plan)이 이미 남겼다
+                return
             shop.say(f"[{r.approved_version}안 승인. 이 계획서로 메시지를 받아요]" if r.approved_version
                      else "[승인된 계획서 없이 끝났어요. 다시 만들어 주세요]")
 
