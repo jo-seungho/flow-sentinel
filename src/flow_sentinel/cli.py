@@ -23,7 +23,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from .history import HistoryStore, PrecedentStore
-from .storage import PlanStore, list_owners, load_owner, plan_status, reset_owner
+from .shop_store import SHOPS
+from .storage import (PlanStore, list_new_shops, list_owners, load_owner, owners_in_shop, plan_status,
+                      reset_owner, reset_shop_store)
 
 DEFAULT_MODEL = "claude-sonnet-5-5"
 
@@ -206,10 +208,26 @@ def cmd_status(args, root: Path) -> int:
 
 
 def cmd_reset(args, root: Path) -> int:
+    """reset: data/owners 직원 전부 + 그 가게들의 공유 기록
+    reset --owner X: 그 직원 기록만 (가게 공유 기록은 남긴다)
+    reset --shop S: 가게 S 의 공유 기록 + S 에 속한 data/owners 직원 기록
+    화면에서 만든 가게 폴더(state/new_shops)는 지우지 않는다. 그 가게의 실행·공유 기록은 --owner·--shop 으로 짚을 때만 지운다."""
     data_dir, state_dir = root / "data", root / "state"
-    owners = [args.owner] if args.owner else list_owners(data_dir)
+    if args.shop:
+        owners, shops = owners_in_shop(data_dir, args.shop), [args.shop]
+    elif args.owner:
+        owners, shops = [args.owner], []
+    else:
+        owners = list_owners(data_dir)
+        shops = sorted({load_owner(data_dir, oid).shop_id for oid in owners})
     for oid in owners:
         print(f"{oid}: {'실행 기록 지움' if reset_owner(state_dir, oid) else '지울 기록 없음'}")
+    for sid in shops:
+        print(f"가게 {sid}: {'공유 기록 지움' if reset_shop_store(state_dir, sid) else '지울 공유 기록 없음'}")
+    if args.owner and args.owner in list_owners(data_dir) + list_new_shops(state_dir):
+        sid = load_owner(data_dir, args.owner, state_dir).shop_id
+        if (state_dir / SHOPS / sid).exists():
+            print(f"가게 공유 기록은 남아 있어요. 같이 지우려면 `reset --shop {sid}`")
     return 0
 
 
@@ -261,7 +279,9 @@ def main(argv: list[str] | None = None) -> int:
     ps.add_argument("--owner")
 
     pr = sub.add_parser("reset", help="실행 기록(state/)을 지운다")
-    pr.add_argument("--owner")
+    which = pr.add_mutually_exclusive_group()
+    which.add_argument("--owner", help="이 직원 기록만 지운다 (가게 공유 기록은 남긴다)")
+    which.add_argument("--shop", help="이 가게의 공유 기록과 그 가게 직원(data/owners) 기록을 지운다")
 
     args = p.parse_args(argv)
     cmds = {"plan": cmd_plan, "run": cmd_run, "eval": cmd_eval, "traces": cmd_traces, "web": cmd_web,

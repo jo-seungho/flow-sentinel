@@ -1,6 +1,10 @@
 {
   "name": "꽃집 사장님",
   "business": "동네 꽃집",
+  "shop_id": "flower",
+  "shop_name": "동네 꽃집",
+  "role": "주문·예약 직원",
+  "capabilities": ["send_message"],
   "user": {
     "_note": "대회 '사용자 정의' 조건(대상·목표·선호)을 한눈에 보이게 적은 이름표. 내용은 procedure.md 사장님 원문과 사례 질문 답(answers.plan.json 의 owner_memo, 선호의 이별·사고 예외)에서 뽑았고, 원문은 고치지 않았다. AI에게 보여주는 파일이 아니다(AI는 procedure.md 와 승인된 계획서만 본다).",
     "대상": "동네 꽃집 사장님(소상공인). 손님 문의·주문·취소 문자를 사장님이 직접 받는다.",

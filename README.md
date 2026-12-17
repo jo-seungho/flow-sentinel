@@ -75,6 +75,8 @@ uv run flow-sentinel web --owner flower --port 8765 --no-open
 
 # 실행 기록(state/) 지우고 처음부터
 uv run flow-sentinel reset
+# 가게 하나만: 그 가게 공유 기록(state/_shops/<가게>/)과 그 가게 직원 기록을 지운다. --owner <직원> 은 직원 기록만 지운다
+uv run flow-sentinel reset --shop flower
 ```
 
 **`--answers` 는 어떻게 답하나.** AI는 사례 질문을 매번 새로 만든다. 그래서 답 파일에는 질문별 답이 아니라
@@ -195,6 +197,7 @@ AI가 조회한 가게 자료 글에 '원'으로 적힌 금액("와이셔츠 3,0
 | 새 가게 | `state/new_shops/new1/`(`owner.json`, `procedure.md`, 가게 자료가 있으면 `store.md`·`shop_info.json`). 가게 번호는 코드가 붙인다 |
 | 고친 사장님 문장 | `state/<가게>/procedure.md`. 원문 대신 이걸 읽고, `reset --owner <가게>` 하면 지워져 원문으로 돌아간다 |
 | 직접 넣은 손님 문자 | `state/<가게>/web_events.json`(번호 M1, M2 …). 화면을 껐다 켜도 남는다 |
+| 가게 공유 기록 | `state/_shops/<가게>/`(일정표 `schedules.json`, 장부 `ledger.json`, 인계 `handoffs.jsonl`). 같은 가게 AI 직원들이 함께 쓴다. `reset --shop <가게>` 로 지운다 |
 
 화면이 받는 요청(모두 JSON, 이 컴퓨터에서만): `POST /api/shops` `{name, procedure, store}`, `POST /api/procedure?owner=<가게>` `{procedure}`, `POST /api/message?owner=<가게>` `{customer, text}`.
 
