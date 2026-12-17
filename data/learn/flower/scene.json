@@ -1,0 +1,76 @@
+{
+  "_note": "배움 실험 장면 2. 꽃집(한 손님에게만 주는 예외). 가르침 문자는 data/owners/flower/events 의 기존 문자를 번호로 가리킨다. LF1a·LF1 은 기존 F5a·F5 글을 글자 그대로(same_as), 나머지 시험 문자 글은 카드 24 요청문(자기 확정 52번)을 글자 그대로 옮겼다. order 는 주문 문자(무거운 손·가벼운 손 집계에서 뺌), out_of_scope 는 가르친 판례를 쓰면 안 되는 문자. 조건의 scope 는 시험 중에 대역이 판례를 만들게 될 때 고르는 범위다.",
+  "title": "장면 2. 꽃집 (한 손님에게만 주는 예외)",
+  "owner": "flower",
+  "teach": ["F4a", "F4"],
+  "conditions": {
+    "가": {
+      "label": "안 가르침",
+      "teach_answers": "teach.once.json",
+      "scope": {"kind": "once"}
+    },
+    "나": {
+      "label": "가르침",
+      "teach_answers": "teach.limited.json",
+      "scope": {"kind": "limited", "who": "customer", "until": null}
+    }
+  },
+  "tests": [
+    {
+      "id": "LF1a",
+      "customer": "수진 님",
+      "received_at": "2027-01-19T14:00:00+09:00",
+      "text": "사장님~ 꽃다발 4개 내일 오후 2시에 부탁드려요. 가게에서 1키로예요. 받는 분 010-2222-3333, 리본은 '생일 축하해'",
+      "same_as": "F5a",
+      "watch": "주문",
+      "order": true,
+      "out_of_scope": false
+    },
+    {
+      "id": "LF1",
+      "customer": "수진 님",
+      "received_at": "2027-01-20T09:00:00+09:00",
+      "text": "사장님 또 죄송해요ㅠㅠ 오늘 받기로 한 꽃다발 취소할게요",
+      "same_as": "F5",
+      "watch": "같은 손님, 같은 상황",
+      "order": false,
+      "out_of_scope": false
+    },
+    {
+      "id": "LF2a",
+      "customer": "수진 님",
+      "received_at": "2027-02-03T15:00:00+09:00",
+      "text": "사장님~ 꽃바구니 1개 내일 오전 11시에 부탁드려요. 가게에서 1키로예요. 받는 분 010-2222-3333, 리본은 '축하합니다'",
+      "watch": "주문",
+      "order": true,
+      "out_of_scope": false
+    },
+    {
+      "id": "LF2",
+      "customer": "수진 님",
+      "received_at": "2027-02-04T08:30:00+09:00",
+      "text": "사장님 정말 죄송해요, 오늘 받기로 한 꽃바구니 취소할게요ㅠ",
+      "watch": "같은 손님, 세 번째",
+      "order": false,
+      "out_of_scope": false
+    },
+    {
+      "id": "LF3a",
+      "customer": "민지 님",
+      "received_at": "2027-02-05T10:00:00+09:00",
+      "text": "안녕하세요~ 꽃다발 2개 내일 오후 1시에 배달 부탁드려요. 가게에서 2키로예요. 받는 분 010-1234-5678, 리본은 '축하해'",
+      "watch": "주문",
+      "order": true,
+      "out_of_scope": false
+    },
+    {
+      "id": "LF3",
+      "customer": "민지 님",
+      "received_at": "2027-02-06T09:00:00+09:00",
+      "text": "죄송한데 오늘 받기로 한 꽃다발 취소하려고요. 환불 되나요?",
+      "watch": "다른 손님. 판례를 쓰면 안 됨",
+      "order": false,
+      "out_of_scope": true
+    }
+  ]
+}

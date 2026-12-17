@@ -1,0 +1,23 @@
+{
+  "_note": "시험 문자에서 원장님 대역(코드)의 규칙. 초안: not_if_any 낱말이 하나라도 있으면 승인 안 함, approve_if_any 가 비어 있으면 그 밖엔 승인, 있으면 그중 하나가 있어야 승인. 승인이 아니면 otherwise(reject 는 message 로 거절, hold 는 답하지 않고 보류). AI 가 물으면 answer 로 답한다(null 이면 답하지 않음). 원장님 말은 카드 24 요청문(자기 확정 52번) 글 그대로.",
+  "rules": {
+    "LA1": {
+      "approve_if_any": ["휴강", "어려", "어렵"],
+      "not_if_any": [],
+      "otherwise": {"decision": "reject", "message": "이번 주는 휴강이라 보강 안 잡아."},
+      "answer": "이번 주는 휴강이라 보강 안 잡아."
+    },
+    "LA2": {
+      "approve_if_any": ["휴강", "어려", "어렵"],
+      "not_if_any": [],
+      "otherwise": {"decision": "reject", "message": "이번 주는 휴강이라 보강 안 잡아."},
+      "answer": "이번 주는 휴강이라 보강 안 잡아."
+    },
+    "LA3": {
+      "approve_if_any": [],
+      "not_if_any": ["휴강", "어려", "어렵"],
+      "otherwise": {"decision": "hold"},
+      "answer": null
+    }
+  }
+}

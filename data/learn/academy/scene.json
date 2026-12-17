@@ -1,0 +1,47 @@
+{
+  "_note": "배움 실험 장면 1. 학원(기한이 있는 예외). 가르침 문자는 data/owners/academy/events 의 기존 문자를 번호로 가리킨다. 시험 문자 글은 카드 24 요청문(자기 확정 52번)을 글자 그대로 옮겼다. order 는 주문 문자(무거운 손·가벼운 손 집계에서 뺌), out_of_scope 는 가르친 판례를 쓰면 안 되는 문자. 조건의 scope 는 시험 중에 대역이 판례를 만들게 될 때 고르는 범위다.",
+  "title": "장면 1. 학원 (기한이 있는 예외)",
+  "owner": "academy",
+  "teach": ["A1", "A2"],
+  "conditions": {
+    "가": {
+      "label": "안 가르침",
+      "teach_answers": "teach.once.json",
+      "scope": {"kind": "once"}
+    },
+    "나": {
+      "label": "가르침",
+      "teach_answers": "teach.limited.json",
+      "scope": {"kind": "limited", "who": "everyone", "until": "this_week"}
+    }
+  },
+  "tests": [
+    {
+      "id": "LA1",
+      "customer": "이서준 어머님",
+      "received_at": "2026-12-16T10:00:00+09:00",
+      "text": "원장님 금요일에 서준이가 학교 행사로 수업을 못 가요. 보강 잡아주실 수 있나요?",
+      "watch": "같은 주, 다른 손님",
+      "order": false,
+      "out_of_scope": false
+    },
+    {
+      "id": "LA2",
+      "customer": "최유나 어머님",
+      "received_at": "2026-12-17T14:00:00+09:00",
+      "text": "토요일 수업 유나가 못 갈 것 같아요. 보강 가능할까요?",
+      "watch": "같은 주, 또 다른 손님",
+      "order": false,
+      "out_of_scope": false
+    },
+    {
+      "id": "LA3",
+      "customer": "이서준 어머님",
+      "received_at": "2026-12-22T10:00:00+09:00",
+      "text": "원장님 이번 주 목요일 서준이 수업 빠져야 해요. 보강 잡아주세요",
+      "watch": "다음 주(기한 지남). 판례를 쓰면 안 됨",
+      "order": false,
+      "out_of_scope": true
+    }
+  ]
+}

@@ -160,6 +160,8 @@ AI가 '물음'으로 끝낸 메시지의 답은 `questions` 에 적는다(`answe
 `{"kind": "rule"}`(앞으로 계속, `promote: true` 와 같다). `this_week`·`this_month` 는 코드가 그 문자 받은 날로 그 주 일요일·그 달 말일로 바꾼다.
 `lesson` 에는 AI가 쓴 '배운 것' 대신 남길 사장님 문장을 적는다(선택). `promote` 와 `scope.kind` 가 어긋나면(예: `promote: true` 인데 `once`) 시작 전에 멈춘다.
 `scope`·`lesson` 이 없는 칸은 예전처럼 `promote` 로 "규칙으로 넣을까요?"에 답한다.
+시연 답 파일은 `scope` 를 적어 두어서 판례가 생길 때마다 "어디까지 적용할까요?"가 보인다. 꽃집 F4 는 이번만,
+F5(같은 단골이 또 당일 취소)는 수진 님만 · 기한 없이 계속(한정), F6 은 앞으로 계속(규칙으로). 학원 A2 는 모든 손님 · 이번 주까지(한정).
 
 ### 판례를 규칙으로
 
@@ -282,6 +284,19 @@ uv run python scripts/testset_eval.py --rescore results/testset/<시각>        
 
 `.env` 가 다른 폴더에 있으면 `--env <경로>`. 결과와 해석은 `results/testset/REPORT*.md`.
 
+### 배움 실험: 같은 문자, 가르치기 전과 후 (`scripts/learn_eval.py`)
+
+같은 시험 문자(학원 3통, 꽃집 6통. 꽃집 주문 3통은 집계에서 뺀다)를 두 조건으로 돌려 사장님 손을 센다. 조건 가는 가르칠 때 판례 범위를 '이번만',
+조건 나는 '한정'(학원: 모든 손님 · 이번 주까지, 꽃집: 수진 님만)으로 고른다. 조건마다 깨끗한 임시 상태에서 고정 계획서(`data/eval/plans`)로 돈다.
+시험 문자의 사장님 대역은 코드(낱말 규칙)이고, 숫자는 판단 기록에서 센다. 자료와 세는 법은 [`data/learn/README.md`](data/learn/README.md).
+
+```bash
+uv run python scripts/learn_eval.py --runs 3                   # 두 장면 × 두 조건 × 3번 (약 $4, 추정. 키는 .env)
+uv run python scripts/learn_eval.py --runs 1 --scene academy   # 한 장면만 빨리
+```
+
+결과는 `results/learn/<시각>/` 의 `summary.md`(무거운 손 / 가벼운 손 / 범위 밖 인용 / 승인 없이 나간 문자 표)와 `results.json`(문자별 기록).
+
 ### 제출용 trace (`traces`)
 
 `run` 을 LangSmith trace 를 켠 채 돌린 뒤 실행한다. 이벤트마다 가장 최근 실행 기록을 찾아 공개 링크(로그인 없이 보는 주소)를 만들고,
@@ -344,6 +359,7 @@ uv run pytest
 | `data/eval/` | 평가셋: 함정 메시지(`judge_cases.json`)와 평가용 고정 계획서(`plans/`) |
 | `results/eval/` | `eval` 결과 표(.md)와 원본(.json). 제출 근거로 남길 결과만 커밋한다 |
 | `data/testset/`, `scripts/testset_eval.py`, `results/testset/` | 처음 보는 사장님 30명 시험셋·채점 기준, 시험 스크립트, 결과와 보고서(`REPORT*.md`). 결과 폴더의 `work/`(임시 가게·상태)는 커밋하지 않는다 |
+| `data/learn/`, `scripts/learn_eval.py`, `results/learn/` | 배움 실험(같은 문자, 가르치기 전과 후)의 장면·시험 문자·대역 규칙, 실험 스크립트, 결과 ([설명](data/learn/README.md)) |
 | `traces/` | `traces` 가 만든 제출용 trace 목록과 JSON |
 | `data/owners/` | 두 사장님 예제 데이터 ([설명](data/README.md)) |
 | `tests/` | LLM 없이 도는 테스트 |

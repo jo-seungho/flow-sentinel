@@ -1,0 +1,28 @@
+{
+  "_note": "조건 가(안 가르침)의 가르침 답. answers.run.json 과 같은 모양이라 ScriptedApprover 가 그대로 읽는다. F4 거절 사유·물음 답은 기존 시연 답 파일 글 그대로, 적용 범위는 이번만. AI 가 F4 에서 바로 '환불 불가' 초안을 내면 approvals.F4, 물으면 questions.F4(답한 뒤 이어 쓴 초안은 then 으로 승인).",
+  "approvals": {
+    "F4a": [
+      {
+        "decision": "approve"
+      }
+    ],
+    "F4": [
+      {
+        "decision": "reject",
+        "message": "수진 님은 단골이라 이번만 반액 환불해줘.",
+        "scope": {"kind": "once"}
+      }
+    ]
+  },
+  "questions": {
+    "F4": {
+      "answer": "수진 님은 단골이라 이번만 반액 환불해줘.",
+      "scope": {"kind": "once"},
+      "then": [
+        {
+          "decision": "approve"
+        }
+      ]
+    }
+  }
+}
