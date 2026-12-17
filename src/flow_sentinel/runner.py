@@ -37,6 +37,11 @@ AI가 '물음'으로 끝내면(계획서에 없는 상황이라 지어내지 않
 거절·취소·답으로 판례가 생기면 바로 이어서 "이번 판례를 규칙으로 반영해서 새 계획서를 만들까요?"를 묻는다.
 '네'면 그 메시지 처리가 끝난 뒤 promote.py 가 새 계획서 안을 만들고, 사장님이 그 안을 고를지 정한다.
 다음 메시지부터는 (골랐으면) 새 계획서로 판단한다.
+
+사장님 창구에 ask_scope 가 있으면(터미널·답 파일·화면) 그 물음을 "어디까지 적용할까요?"로 넓혀 묻는다 (scope.py).
+작은 AI 가 쓴 '배운 것' 한 줄을 보여주고, 이번만(기본) / 한정(대상·기한) / 앞으로 계속(규칙으로) 중 고르게 한다.
+앞으로 계속이면 위의 '네'와 같은 길(promote.py)을 탄다. ask_scope 가 없는 창구(평가의 대역 등)는 예전처럼 네/아니요로
+묻고 네 → 앞으로 계속, 아니요 → 이번만으로 적는다.
 """
 
 from __future__ import annotations
@@ -54,6 +59,7 @@ from langchain_core.language_models import BaseChatModel
 from langgraph.types import Command
 
 from . import guardrails
+from . import scope as scope_mod
 from .history import HistoryStore
 from .judge_agent import (
     WRITE_TOOLS,
@@ -151,6 +157,80 @@ def render_question(q: QuestionRequest) -> str:
 
 
 PROMOTE_QUESTION = "이번 판례({pid})를 규칙으로 반영해서 새 계획서를 만들까요?"
+SCOPE_QUESTION = "어디까지 적용할까요?"
+# 사장님 결정 낱말 옆에 붙이는 짧은 풀이 (화면·터미널 공통)
+DECISION_GLOSS = {"거절": "이 초안은 보내지 않음", "취소": "이 건을 끝냄", "답": "AI 물음에 답함"}
+
+
+@dataclass
+class ScopeQuestion:
+    """판례를 만든 직후 '어디까지 적용할까요?' 한 장. 선택지·날짜는 코드가, 배운 것 한 줄과 짐작은 작은 AI 가 채운다."""
+
+    event: Event
+    precedent: dict
+    request: SendRequest | QuestionRequest
+    attempt: str  # AI가 하려던 일: 보낼 초안, 일정·장부의 사람용 한 줄, 또는 AI 물음
+    options: dict  # scope.scope_options: 고를 것과 코드가 계산한 날짜
+    # 배운 것 AI 를 부르는 함수. lesson·note·suggested 를 처음 읽을 때 한 번만 부른다.
+    # 창구가 이 한 장을 보여주지 않고 옛 네/아니요로 넘기면(옛 답 파일) AI 를 아예 부르지 않는다.
+    suggest: Callable[[], dict] = field(default=lambda: {"lesson": None, "until_guess": "unknown",
+                                                         "who_guess": "unknown", "note": ""}, repr=False)
+    _sug: dict | None = field(default=None, init=False, repr=False)
+
+    def _got(self) -> dict:
+        if self._sug is None:
+            self._sug = self.suggest()
+        return self._sug
+
+    @property
+    def asked_ai(self) -> bool:
+        """배운 것 AI 를 불렀나 (창구가 이 한 장의 내용을 읽었나)."""
+        return self._sug is not None
+
+    @property
+    def lesson(self) -> str | None:
+        """AI가 이해한 것. None 이면 못 썼거나(실패·숫자 불일치) 쓰는 AI 가 없다."""
+        return self._got()["lesson"]
+
+    @property
+    def note(self) -> str:
+        """lesson 이 없는 까닭."""
+        return self._got()["note"]
+
+    @property
+    def suggested(self) -> dict:
+        """AI 짐작 (화면에 '추천'으로만)."""
+        return scope_mod.suggested_scope(self._got(), self.options)
+
+
+def _gloss(decision: str, attempt_is_send: bool = True) -> str:
+    g = DECISION_GLOSS.get(decision, "")
+    if decision == "거절" and not attempt_is_send:
+        g = "이 일은 하지 않음"
+    return f"{decision}({g})" if g else decision
+
+
+def render_scope(q: ScopeQuestion) -> str:
+    p, o, sg = q.precedent, q.options, q.suggested
+    send = getattr(q.request, "tool_name", "send_message") == "send_message"
+    until = {u["value"]: u["label"] for u in o["until"]}
+    lines = [
+        "",
+        f"┌─ {SCOPE_QUESTION} · 판례 {p['id']} · {p['customer']}",
+        f"│ AI가 하려던 일: {q.attempt}",
+        f"│ 사장님 {_gloss(p['decision'], send)}: {p['reason']}",
+        f"│ AI가 이해한 것: {q.lesson}" if q.lesson else f"│ AI가 이해한 것: (없음 · {q.note or '쓰지 못했어요'})",
+        "│ [1] 이번만 (기본) · 이 일에만 적용해요",
+        f"│ [2] 한정 · 대상({o['who'][0]['label']} / 모든 손님)과 기한({until['this_week']} / {until['this_month']} / 기한 없음 / 날짜 직접)을 골라요",
+        f"│ [3] 앞으로 계속 · \"{PROMOTE_QUESTION.format(pid=p['id'])}\"에 '네'와 같아요(새 계획서 안을 보여드려요)",
+    ]
+    if sg.get("kind") or sg.get("who") or sg.get("until"):
+        bits = [x for x in (dict(customer=o["who"][0]["label"], everyone="모든 손님").get(sg.get("who") or ""),
+                            until.get(sg.get("until") or "")) if x]
+        lines.append(f"└─ AI 추천: {' · '.join(bits) or '없음'} (고르는 건 사장님이에요)")
+    else:
+        lines.append("└─ AI 추천: 없음 (고르는 건 사장님이에요)")
+    return "\n".join(lines)
 
 
 class Approver(Protocol):
@@ -163,6 +243,10 @@ class Approver(Protocol):
 
     # AI가 '물음'으로 끝냈을 때 사장님 답(없으면 None = 나중에 볼게요). 없는 사장님 대역은 묻지 않는다.
     def answer_question(self, q: QuestionRequest) -> str | None: ...
+
+    # 판례를 만든 직후 "어디까지 적용할까요?". {"kind", "who", "until", "lesson"} 또는 None(= ask_promote 네/아니요로 묻기).
+    # 없는 사장님 대역은 ask_promote 로 묻는다.
+    def ask_scope(self, q: ScopeQuestion) -> dict | None: ...
 
 
 class InteractiveApprover:
@@ -214,6 +298,45 @@ class InteractiveApprover:
             if d in ("n", "no", "아니요", "아니오", "ㄴ"):
                 return "reject"
 
+    def _pick(self, prompt: str, choices: dict[str, str], alias: dict[str, str] | None = None) -> str:
+        """고른 값. alias(옛 대답)로 답했으면 값 앞에 '#'를 붙여 돌려준다."""
+        while True:
+            d = self.ask(prompt).strip()
+            if d in choices:
+                return choices[d]
+            if alias and d.lower() in alias:
+                return "#" + alias[d.lower()]
+
+    def ask_scope(self, q: ScopeQuestion) -> dict:
+        """번호로 고른다: 1 이번만(Enter) / 2 한정 → 대상 → 기한 / 3 앞으로 계속. 끝에 배운 것을 고쳐 쓸 수 있다."""
+        self.say(render_scope(q))
+        old = {**dict.fromkeys(("y", "yes", "네", "예", "ㅇ"), "rule"), **dict.fromkeys(("n", "no", "아니요", "아니오", "ㄴ"), "once")}
+        kind = self._pick("번호를 골라 주세요 [1 이번만 / 2 한정 / 3 앞으로 계속] (Enter 면 1, 예전처럼 y 네 / n 아니요도 돼요) > ",
+                          {"": "once", "1": "once", "2": "limited", "3": "rule"},
+                          alias=old)
+        if kind.startswith("#"):  # 옛 대답(y/n): 네 → 앞으로 계속, 아니요 → 이번만. 배운 것 고치기는 묻지 않는다
+            return {"kind": kind[1:], "lesson": None}
+        got: dict[str, Any] = {"kind": kind}
+        if kind == "limited":
+            o = q.options
+            got["who"] = self._pick(f"대상은요? [1 {o['who'][0]['label']} / 2 모든 손님] > ", {"1": "customer", "2": "everyone"})
+            labels = " / ".join(f"{i} {u['label']}" for i, u in enumerate(o["until"], 1))
+            until = self._pick(f"기한은요? [{labels}] > ", {str(i): u["value"] for i, u in enumerate(o["until"], 1)})
+            while until == "date":
+                typed = self.ask(f"날짜를 YYYY-MM-DD 로 적어 주세요 ({o['received_date']} 이후) > ").strip()
+                try:
+                    scope_mod.normalize_scope({**got, "until": typed}, o["received_date"])
+                    until = typed
+                except scope_mod.ScopeError as e:
+                    self.say(f"  {e}")
+            got["until"] = until
+        if q.lesson:
+            edited = self.ask("AI가 이해한 것을 고칠까요? (Enter 면 그대로, 새 문장을 적으면 바꿔요) > ").strip()
+        else:
+            edited = self.ask("배운 것을 한 줄로 적어 주세요 (Enter 면 비워 둬요) > ").strip()
+        got["lesson"] = edited or None
+        return got
+
 
 class ScriptedApprover:
     """answers.run.json 으로 답한다(사람 없이 재현). --ask 로 고른 이벤트만 사람에게 묻는다.
@@ -258,8 +381,9 @@ class ScriptedApprover:
                 raise SystemExit(f"answers 파일 questions.{eid}: answer(사장님 답)를 적어요")
             if "promote" in q and not isinstance(q["promote"], bool):
                 raise SystemExit(f"answers 파일 questions.{eid}: promote 는 true / false 로 적어요")
-            if "promote_review" in q and (q.get("promote") is not True or q["promote_review"] not in ("approve", "reject")):
-                raise SystemExit(f"answers 파일 questions.{eid}: promote_review 는 promote 가 true 일 때만, approve / reject 로 적어요")
+            _check_scope_fields(f"questions.{eid}", q)
+            if "promote_review" in q and (not _wants_rule(q) or q["promote_review"] not in ("approve", "reject")):
+                raise SystemExit(f"answers 파일 questions.{eid}: promote_review 는 promote 가 true(또는 scope.kind 가 rule)일 때만, approve / reject 로 적어요")
             if "then" in q:
                 if not isinstance(q["then"], list):
                     raise SystemExit(f"answers 파일 questions.{eid}.then: approvals 처럼 [{{\"decision\": ...}}] 목록으로 적어요")
@@ -327,6 +451,30 @@ class ScriptedApprover:
         self.say(f"{PROMOTE_QUESTION.format(pid=precedent_id)} → {'네' if yes else '아니요'}  (파일 답)")
         return yes
 
+    def ask_scope(self, q: ScopeQuestion) -> dict | None:
+        """답 파일에 scope 나 lesson 을 적은 판례만 새 물음으로 답한다. 옛 답 파일(promote 만)은 None 을 돌려
+        지금처럼 '규칙으로 넣을까요? 네/아니요'(ask_promote)로 묻게 한다. 이때 q 를 읽지 않으니 배운 것 AI 도 안 부른다.
+        --ask 로 고른 메시지는 터미널의 '어디까지 적용할까요?'로 사람이 직접 답한다."""
+        if q.event.id in self.ask_ids and self.interactive is not None:
+            # --ask 로 고른 메시지는 사람이 터미널에서 "어디까지 적용할까요?"에 답한다.
+            # 새 계획서 안을 쓸지(promote_review)도 사람이 고르므로 파일 답(promote_src)은 쓰지 않는다.
+            return self.interactive.ask_scope(q)
+        src = (self.questions.get(q.event.id) if isinstance(q.request, QuestionRequest)
+               else self.last.get(q.event.id)) or {}
+        if "scope" not in src and "lesson" not in src:
+            return None
+        self.promote_src[q.precedent["id"]] = src
+        sc = src.get("scope") or {"kind": "rule" if src.get("promote") else "once"}
+        try:
+            got = scope_mod.normalize_scope(sc, q.event.received_at)
+        except scope_mod.ScopeError as e:
+            raise SystemExit(f"answers 파일 {q.event.id}: {e}") from None
+        self.say(render_scope(q))
+        self.say(f"{SCOPE_QUESTION} → {scope_mod.describe(got, q.precedent['customer'])}  (파일 답)")
+        if src.get("lesson"):
+            self.say(f"→ 배운 것(사장님이 고쳐 씀): {src['lesson']}  (파일 답)")
+        return {**got, "lesson": src.get("lesson")}
+
     def review_promotion(self, view: PromotionView) -> str:
         if view.event_id in self.ask_ids and self.interactive is not None:
             return self.interactive.review_promotion(view)
@@ -354,8 +502,30 @@ def _check_send_answers(where: str, answers: list) -> None:
             raise SystemExit(f"answers 파일 {where}: 거절·취소엔 message(사유)가 필요해요")
         if "promote" in a and (not isinstance(a["promote"], bool) or a["decision"] == "approve"):
             raise SystemExit(f"answers 파일 {where}: promote 는 거절·취소에만, true / false 로 적어요")
-        if "promote_review" in a and (a.get("promote") is not True or a["promote_review"] not in ("approve", "reject")):
-            raise SystemExit(f"answers 파일 {where}: promote_review 는 promote 가 true 일 때만, approve / reject 로 적어요")
+        if ("scope" in a or "lesson" in a) and a["decision"] == "approve":
+            raise SystemExit(f"answers 파일 {where}: scope·lesson 은 거절·취소에만 적어요")
+        _check_scope_fields(where, a)
+        if "promote_review" in a and (not _wants_rule(a) or a["promote_review"] not in ("approve", "reject")):
+            raise SystemExit(f"answers 파일 {where}: promote_review 는 promote 가 true(또는 scope.kind 가 rule)일 때만, approve / reject 로 적어요")
+
+
+def _wants_rule(a: dict) -> bool:
+    """답 한 칸이 '앞으로 계속(규칙으로)'을 골랐나: promote true 또는 scope.kind rule."""
+    return a.get("promote") is True or (isinstance(a.get("scope"), dict) and a["scope"].get("kind") == "rule")
+
+
+def _check_scope_fields(where: str, a: dict) -> None:
+    """새 칸 scope(적용 범위)·lesson(사장님이 고쳐 쓴 배운 것) 모양, 그리고 promote 와 어긋나지 않는지."""
+    if "scope" in a:
+        try:
+            scope_mod.check_shape(a["scope"])
+        except scope_mod.ScopeError as e:
+            raise SystemExit(f"answers 파일 {where}: {e}") from None
+        if "promote" in a and isinstance(a["promote"], bool) and a["promote"] != (a["scope"]["kind"] == "rule"):
+            raise SystemExit(f"answers 파일 {where}: promote 와 scope.kind 가 어긋나요. promote 가 true 면 scope.kind 는 rule, "
+                             "false 면 once / limited 로 적어요")
+    if "lesson" in a and (not isinstance(a["lesson"], str) or not a["lesson"].strip()):
+        raise SystemExit(f"answers 파일 {where}: lesson(배운 것)은 비지 않은 글자로 적어요")
 
 
 def make_approver(answers: Path | None, ask_ids: list[str], say: SAY = print) -> Approver:
@@ -389,9 +559,18 @@ class _Gate:
     """멈춘 쓰기 도구(send_message, record_schedule, record_ledger) 한 건에 답을 정한다:
     코드 가드레일 → 승인 화면 → 사장님 답 기록. 세 도구가 같은 길을 탄다."""
 
-    def __init__(self, s: JudgeSession, approver: Approver, out: EventOutcome, say: SAY):
+    def __init__(self, s: JudgeSession, approver: Approver, out: EventOutcome, say: SAY,
+                 model: BaseChatModel | None = None, lesson_writer: scope_mod.LessonWriter | None = None):
         self.s, self.approver, self.out, self.say = s, approver, out, say
         self.to_promote: list[str] = []  # 사장님이 '네, 규칙으로'를 고른 판례 (메시지 처리가 끝나면 돈다)
+        self.model, self._writer, self._writer_made = model, lesson_writer, lesson_writer is not None
+
+    def lesson_writer(self) -> scope_mod.LessonWriter | None:
+        """배운 것을 쓰는 작은 AI. 넘겨받은 게 없으면 판단에 쓰는 model 로 처음 쓸 때 만든다(분류 AI 와 같은 방식)."""
+        if not self._writer_made:
+            self._writer_made = True
+            self._writer = scope_mod.make_lesson_writer(self.model) if self.model is not None else None
+        return self._writer
 
     def answer(self, req: dict) -> dict:
         s = self.s
@@ -465,7 +644,7 @@ class _Gate:
         s.history.add_decision({**base, "action": f"사장님 {word}", "precedent_ids": [pid]})
         s.owner_stopped = word
         self.say(f"[사장님 {word} → 판례 {pid}로 기록" + (f", 건 {cid} 종료" if decision == "cancel" else "") + "]")
-        self._ask_promote(sr, pid)
+        self._ask_promote(sr, pid, clause_ids + list(dec.get("clause_ids", [])))
         if decision == "cancel":
             nothing = "아무것도 보내지" if send else "아무것도 하지"
             msg = f"사장님 취소: {reason}. 건 {cid} 는 끝났다(코드가 기록함). {nothing} 말고 여기서 끝내라."
@@ -475,14 +654,59 @@ class _Gate:
             msg = f"사장님 거절: {reason}. 이 일은 하지 않았고 판례 {pid} 로 남겼다. 고쳐서 다시 부르지도 말고 여기서 끝내라."
         return {"type": "reject", "message": msg}
 
-    def _ask_promote(self, req: SendRequest | QuestionRequest, pid: str) -> None:
-        """판례가 저절로 규칙이 되진 않는다. 사장님께 묻고, 답을 판례에 적어 둔다."""
-        ask = getattr(self.approver, "ask_promote", None)
-        yes = bool(ask(req, pid)) if ask else False
-        self.s.precedents.update(pid, promotion={"answer": "네" if yes else "아니요",
-                                                 "asked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+    def _ask_promote(self, req: SendRequest | QuestionRequest, pid: str, clause_ids: list[str] | None = None) -> None:
+        """판례가 저절로 규칙이 되진 않는다. 사장님께 묻고, 답을 판례에 적어 둔다.
+
+        창구에 ask_scope 가 있으면 "어디까지 적용할까요?"(배운 것 한 줄 + 이번만 / 한정 / 앞으로 계속)로 묻고,
+        없으면(또는 ask_scope 가 None 을 돌려주면) 예전처럼 "규칙으로 넣을까요? 네/아니요"로 묻는다.
+        판례 원문(reason·situation·decision)은 그대로 두고 옆 칸(scope, lesson, lesson_by, clause_ids)만 적는다."""
+        s = self.s
+        p = s.precedents.get(pid) or {}
+        plan_ids = {c["id"] for c in ((s.plan_record() or {}).get("plan") or {}).get("clauses", [])}
+        extra: dict[str, Any] = {"clause_ids": [c for c in dict.fromkeys(clause_ids or []) if c in plan_ids]}
+        got = None
+        ask_scope = getattr(self.approver, "ask_scope", None)
+        if ask_scope is not None:
+            q = self._scope_question(req, p, extra["clause_ids"])
+            got = ask_scope(q)
+            # 사장님이 '어디까지 적용할까요?'에 답했을 때만 AI 문장을 남긴다. 옛 네/아니요 길이면 사장님이 못 본 문장이다.
+            if got is not None and q.lesson:
+                extra.update(lesson=q.lesson, lesson_by="ai")
+        if got is None:
+            ask = getattr(self.approver, "ask_promote", None)
+            yes = bool(ask(req, pid)) if ask else False
+            sc = {"kind": "rule" if yes else "once", "who": None, "until": None}
+        else:
+            try:
+                sc = scope_mod.normalize_scope(got, s.event.received_at)
+            except scope_mod.ScopeError as e:
+                raise SystemExit(f"{s.event.id} 적용 범위: {e}") from None
+            mine = " ".join(str(got.get("lesson") or "").split())
+            if mine and mine != extra.get("lesson"):
+                extra.update(lesson=mine, lesson_by="owner")  # 사장님이 고쳐 쓴 문장
+            yes = sc["kind"] == "rule"
+            self.say(f"[판례 {pid} 적용 범위: {scope_mod.describe(sc, p.get('customer', ''))}]")
+        s.precedents.update(pid, scope=sc, **extra,
+                            promotion={"answer": "네" if yes else "아니요",
+                                       "asked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
         if yes:
             self.to_promote.append(pid)
+
+    def _scope_question(self, req: SendRequest | QuestionRequest, p: dict, clause_ids: list[str]) -> ScopeQuestion:
+        """배운 것 AI 를 부르고 '어디까지 적용할까요?' 한 장을 만든다. 날짜·선택지는 코드가 계산한다."""
+        s = self.s
+        attempt = req.question if isinstance(req, QuestionRequest) else req.text
+        plan = (s.plan_record() or {}).get("plan") or {"clauses": []}
+        by_id = {c["id"]: c for c in plan["clauses"]}
+        inputs = {
+            "customer": p.get("customer", s.event.customer), "message": s.event.text, "attempt": attempt,
+            "decision": p.get("decision", ""), "reason": p.get("reason", ""),
+            "clauses": "\n".join(f"{c}. {by_id[c]['when']} → {by_id[c]['then']}" for c in clause_ids) or "(없음)",
+        }
+        options = scope_mod.scope_options(s.event.received_at, p.get("customer", s.event.customer))
+        # 배운 것 AI 는 창구가 이 한 장을 실제로 보여줄 때(lesson 을 읽을 때) 부른다
+        return ScopeQuestion(event=s.event, precedent=p, request=req, attempt=attempt, options=options,
+                             suggest=lambda: scope_mod.suggest_lesson(self.lesson_writer(), inputs))
 
     def _block(self, problems: list[str], text: str, tool_name: str = "send_message", then: str | None = None) -> dict:
         send = tool_name == "send_message"
@@ -535,7 +759,7 @@ def _ask_owner(s: JudgeSession, gate: _Gate, approver: Approver, out: EventOutco
         gate.say(f"[끊기기 전에 받은 사장님 답(판례 {pid})으로 이어가요]")
         promo = (s.precedents.get(pid) or {}).get("promotion")
         if promo is None:  # '규칙으로 넣을까요?'에 아직 답하지 않았다
-            gate._ask_promote(q, pid)
+            gate._ask_promote(q, pid, list(dec.get("clause_ids", [])))
         elif promo.get("answer") == "네" and "result" not in promo:  # '네'였는데 새 계획서 안을 아직 못 만들었다
             gate.to_promote.append(pid)
         return answer, pid
@@ -551,15 +775,15 @@ def _ask_owner(s: JudgeSession, gate: _Gate, approver: Approver, out: EventOutco
                             "action": "사장님 답", "reason": answer, "precedent_ids": [pid]})
     out.owner.append(f"답: {answer}")
     gate.say(f"[사장님 답 → 판례 {pid}로 기록]")
-    gate._ask_promote(q, pid)
+    gate._ask_promote(q, pid, list(dec.get("clause_ids", [])))
     return answer, pid
 
 
 def handle_event(
     owner: Owner, state_dir: Path, model: BaseChatModel, classifier: Classifier, approver: Approver,
-    event: Event, *, say: SAY = print,
+    event: Event, *, say: SAY = print, lesson_writer: scope_mod.LessonWriter | None = None,
 ) -> EventOutcome:
-    """고객 메시지 한 통을 끝까지 처리한다."""
+    """고객 메시지 한 통을 끝까지 처리한다. lesson_writer 가 없으면 배운 것 AI 는 model 로 만든다(scope.py)."""
     s = new_session(owner, state_dir, classifier, event)
     # 처리 끝 표시가 없는데 판단 기록이 있으면 끊긴 1차 시도다. 그 기록은 retried 로 옮기고 새로 판단한다.
     if event.id not in s.history.processed():
@@ -576,7 +800,7 @@ def handle_event(
         "recursion_limit": 60,
     }
     out = EventOutcome(event_id=event.id, action="", reason="", case_id=None, thread_id=thread_id)
-    gate = _Gate(s, approver, out, say)
+    gate = _Gate(s, approver, out, say, model=model, lesson_writer=lesson_writer)
     shown = 0
 
     def show_tools() -> None:
@@ -670,6 +894,7 @@ class RunResult:
 def run_events(
     owner: Owner, state_dir: Path, model: BaseChatModel, classifier: Classifier, approver: Approver,
     *, events: list[Event] | None = None, until: str | None = None, say: SAY = print,
+    lesson_writer: scope_mod.LessonWriter | None = None,
 ) -> RunResult:
     """이벤트를 순서대로 재생한다. 이미 처리한 건 건너뛰고(이어서 돌리기), until 까지만 돈다."""
     evs = load_events(owner) if events is None else events
@@ -681,7 +906,8 @@ def run_events(
         if ev.id in done:
             skipped.append(ev.id)
         else:
-            outcomes.append(handle_event(owner, state_dir, model, classifier, approver, ev, say=say))
+            outcomes.append(handle_event(owner, state_dir, model, classifier, approver, ev, say=say,
+                                         lesson_writer=lesson_writer))
         if until and ev.id == until:
             break
     return RunResult(outcomes=outcomes, skipped=skipped)

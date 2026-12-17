@@ -2648,7 +2648,7 @@ function renderPrecTab(s, body) {
     const pr = x.promotion || {};
     let up = "규칙으로 올릴지 아직 안 물었어요";
     let isPromoted = false;
-    if (pr.answer === "아니요") up = "이번 한 번만 적용 (판례로만 유지)";
+    if (pr.answer === "아니요") up = x.scope && x.scope.kind === "limited" ? "한정해서 적용 (판례로만 유지)" : "이번 한 번만 적용 (판례로만 유지)";
     else if (pr.result === "승인") { up = `규칙으로 승격 완료 → 계획서 ${pr.plan_version}안`; isPromoted = true; }
     else if (pr.result) up = `규칙 승격 시도 후 ${pr.result} (기존 계획서 유지)`;
     else if (pr.answer === "네") up = "규칙으로 올리는 중이에요";
@@ -2683,10 +2683,13 @@ function renderPrecTab(s, body) {
           el("strong", {}, x.customer),
           origEid ? el("span", { class: "small muted" }, `${lab(origEid)}에서 생김`)
             : x.case_id ? el("span", { class: "small muted" }, caseText(x.case_id)) : null),
-        el("span", { class: "tag" + (x.decision === "답" ? " direct-tag" : " approval") }, `사장님 ${x.decision}`)),
+        el("span", { class: "tag" + (x.decision === "답" ? " direct-tag" : " approval") },
+          `사장님 ${withGloss(x.decision, !String(x.situation || "").includes("하려던 일:"))}`)),
       el("div", { class: "prec-reason" }, x.reason),
+      x.lesson ? el("div", { class: "small" }, `배운 것: ${x.lesson}` + (x.lesson_by === "owner" ? " (사장님이 고쳐 씀)" : " (AI가 이해한 것)")) : null,
       sitShort ? el("div", { class: "prec-sit" }, sitShort) : null,
       el("div", { class: "prec-foot" },
+        el("span", { class: "tag" + (x.expired ? " blocked" : "") }, `적용 범위: ${scopeLabel(x)}`),
         isPromoted ? el("span", { class: "tag from-p" }, icon("spark", 12), up) : el("span", { class: "small muted" }, up),
         links.length ? el("div", { class: "prec-links" }, links) : null)));
   }
@@ -2943,7 +2946,69 @@ function questionCard(c, modal) {
       el("button", { type: "button", class: "ghost", onclick: () => answer({ skip: true }, modal) }, "나중에 볼게요"))));
 }
 
+// 사장님 결정 낱말 옆의 짧은 풀이 (runner.DECISION_GLOSS 와 같은 말)
+const DECISION_GLOSS = { "거절": "이 초안은 보내지 않음", "취소": "이 건을 끝냄", "답": "AI 물음에 답함" };
+const glossOf = (decision, isSend) => decision === "거절" && !isSend ? "이 일은 하지 않음" : (DECISION_GLOSS[decision] || "");
+const withGloss = (decision, isSend) => glossOf(decision, isSend) ? `${decision}(${glossOf(decision, isSend)})` : decision;
+
+// 판례 적용 범위 딱지: "이번만" / "수진 님만 · 12/20 까지" / "기한 지남" / "규칙이 됨"
+function scopeLabel(x) {
+  const sc = x.scope || { kind: "once" };
+  const pr = x.promotion || {};
+  if (sc.kind === "rule") {
+    if (pr.result === "승인") return "규칙이 됨";
+    return pr.result ? "이번만 (규칙으로 안 올라감)" : "규칙으로 올리는 중";
+  }
+  if (sc.kind !== "limited") return "이번만";
+  if (x.expired) return "기한 지남";
+  const who = sc.who === "customer" ? `${x.customer}만` : "모든 손님";
+  const until = sc.until ? `${Number(sc.until.slice(5, 7))}/${Number(sc.until.slice(8, 10))} 까지` : "기한 없음";
+  return `${who} · ${until}`;
+}
+
+// "어디까지 적용할까요?" (판례를 만든 직후). 고를 것과 날짜는 코드가 계산해 보낸 scope_options 그대로 쓴다.
+function scopeCard(c, modal) {
+  const o = c.scope_options, sg = c.suggested || {};
+  const od = c.owner_decision || {};
+  const isSend = !c.tool_name || c.tool_name === "send_message";
+  const rec = (yes) => yes ? " · AI 추천" : "";
+  const lesson = el("textarea", { id: "lesson", "aria-label": "AI가 이해한 것",
+    placeholder: "AI가 한 줄로 정리하지 못했어요. 배운 것을 적어 주세요 (비워 둬도 돼요)" });
+  lesson.value = c.lesson || "";
+  const kind = el("select", { "aria-label": "적용 범위" },
+    o.kinds.map(k => el("option", { value: k.value, selected: k.value === o.default },
+      (k.value === "once" ? "이번만 (기본) · 이 일에만" : k.value === "limited" ? "한정 · 대상과 기한을 골라요"
+        : "앞으로 계속 · 규칙으로 올려 새 계획서 안을 만들어요") + rec(sg.kind === k.value))));
+  const who = el("select", { "aria-label": "대상" },
+    o.who.map(w => el("option", { value: w.value, selected: w.value === (sg.who || "customer") }, w.label + rec(sg.who === w.value))));
+  const until = el("select", { "aria-label": "기한" },
+    o.until.map(u => el("option", { value: u.value, selected: u.value === (sg.until || "this_week") }, u.label + rec(sg.until === u.value))));
+  const day = el("input", { type: "text", "aria-label": "기한 날짜", placeholder: `YYYY-MM-DD (${o.received_date} 이후)`, hidden: true });
+  const limitedBox = el("div", { hidden: true }, row("대상", who), row("기한", until, day));
+  const sync = () => { limitedBox.hidden = kind.value !== "limited"; day.hidden = until.value !== "date"; };
+  kind.addEventListener("change", sync);
+  until.addEventListener("change", sync);
+  put(modal,
+    el("span", { class: "modal-top-pill t-question" }, icon("spark", 14), "판례 적용 범위"),
+    el("h3", {}, c.scope_question),
+    el("div", { class: "sub" }, `${lab(c.event.id)} · ${c.event.customer}에서 생긴 ${lab(c.precedent_id)}예요`),
+    row("AI가 하려던 일", el("div", { class: "small" }, c.attempt)),
+    row(`사장님 ${withGloss(od.decision, isSend)}`, el("div", { class: "small" }, od.reason)),
+    row("AI가 이해한 것", lesson, c.lesson ? el("div", { class: "small muted" }, "고쳐 쓰면 사장님 문장으로 남아요.")
+      : el("div", { class: "small muted" }, c.lesson_note || "")),
+    row("어디까지", kind),
+    limitedBox,
+    el("p", { class: "small muted" }, "기본은 가장 좁은 '이번만'이에요. AI 추천은 참고만 하세요. 고르는 건 사장님이에요."),
+    el("div", { class: "actions" },
+      el("button", { type: "button", class: "primary", onclick: () => answer(kind.value === "limited"
+        ? { decision: "limited", who: who.value, until: until.value === "date" ? (day.value.trim() || "date") : until.value,
+            lesson: lesson.value }
+        : { decision: kind.value, lesson: lesson.value }, modal) }, "이렇게 적용해요")));
+  sync();
+}
+
 function promoteCard(c, modal) {
+  if (c.scope_options) return scopeCard(c, modal);
   put(modal,
     el("span", { class: "modal-top-pill t-question" }, icon("spark", 14), "판례 → 규칙 승격"),
     el("h3", {}, c.question),

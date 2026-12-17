@@ -180,8 +180,8 @@ class PrecedentStore:
         return next((p for p in self.all() if p["id"] == pid), None)
 
     def update(self, pid: str, **fields: Any) -> None:
-        """판례에 기록을 덧붙인다. 지금은 '규칙으로 올릴까요?' 답(promotion)만 여기로 들어온다.
-        판정 자체(decision·reason)는 사람이 내린 것이라 고치지 않는다."""
+        """판례에 기록을 덧붙인다. '규칙으로 올릴까요?' 답(promotion)과 적용 범위 칸(scope, lesson, lesson_by,
+        clause_ids. scope.py)이 여기로 들어온다. 판정 자체(decision·reason)는 사람이 내린 것이라 고치지 않는다."""
         if {"decision", "reason", "customer", "situation"} & set(fields):
             raise ValueError("판례의 판정 내용은 고치지 않는다")
         items = self.all()

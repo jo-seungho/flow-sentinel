@@ -35,6 +35,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel, Field
 
 from . import calc, guardrails, linking, numbers
+from . import scope as scope_mod  # read_precedents 안의 scope(글) 변수와 이름이 겹쳐서 별칭
 from .history import HistoryStore, PrecedentStore
 from .schemas import Action, MessageFacts
 from .shop_store import ShopStore, ledger_key, schedule_key
@@ -97,6 +98,17 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시
 # ---- 직원 능력별로 SYSTEM_PROMPT 뒤에 덧붙이는 글 ----
 # 위 SYSTEM_PROMPT 는 문자만 보내는 기존 직원들이 30명 시험과 평가를 거친 글이라 글자 하나 안 바꾼다.
 # 능력이 늘어난 직원만 아래 블록이 더 붙는다. 업종 낱말은 넣지 않는다(엔진은 어느 가게든 같다).
+# 판례 적용 범위(PRECEDENT_SCOPE_PROMPT)는 모든 직원에게 붙는다. 위 5번의 판례 문단에 대한 예외라서
+# 그 문단을 고치는 대신(글자를 고정한 테스트가 있다) 바로 뒤에 덧붙인다.
+
+PRECEDENT_SCOPE_PROMPT = """판례의 배운 것과 적용 범위
+- read_precedents 의 판례에는 lesson(배운 것 한 줄)과 scope(코드가 붙인 '어디까지 해당하나')가 있다.
+- 사장님이 적용 범위를 '한정'(대상·기한)으로 정한 판례에는 applies_now(지금 이 메시지에 해당하나)가 붙는다. 코드가 계산한 값이다.
+  · applies_now=true 이고 상황이 같으면(같은 종류의 요청) 사장님이 이미 정한 것이다. 그 lesson 을 근거로 precedent_ids 에 대고
+    같은 걸 다시 묻지 않는다. 계획서 조항과 달라도 '계획서와 판례가 부딪히면 묻는다'를 적용하지 않는다(precedent_conflict=false).
+    decision 이 '취소'여도 같다. 판단표(check_requests)와 승인 화면은 그대로 거친다.
+  · applies_now=false 면(다른 손님이거나 기한이 지남) 근거로 대지 않는다. 대면 코드가 거부한다.
+- 한정이 아닌 판례(이번만, 규칙이 된 판례)는 위 5번의 판례 문단대로 쓴다."""
 
 SHOP_RECORDS_PROMPT = """가게 공유 기록
 - 같은 가게의 다른 AI 직원이 사장님 승인을 받아 한 일(인계 기록), 확정된 일정, 장부는 read_shop_records 로 읽는다(읽기 전용).
@@ -135,7 +147,7 @@ WRITE_TOOLS = ("send_message", "record_schedule", "record_ledger")
 def system_prompt_for(owner: Owner) -> str:
     """이 직원의 판단 프롬프트. 늘 SYSTEM_PROMPT 그대로로 시작하고, 능력별 블록만 뒤에 덧붙인다."""
     caps = owner.capabilities
-    parts = [SYSTEM_PROMPT, SHOP_RECORDS_PROMPT]
+    parts = [SYSTEM_PROMPT, PRECEDENT_SCOPE_PROMPT, SHOP_RECORDS_PROMPT]
     if "record_schedule" in caps:
         parts.append(SCHEDULE_PROMPT)
     if "record_ledger" in caps:
@@ -645,7 +657,22 @@ def make_tools(s: JudgeSession) -> list:
             if promo.get("result") == "승인":
                 # 사장님이 이 판례를 계획서 조항으로 올렸다(promote.py). 이제는 그 조항이 근거다.
                 scope = f"사장님이 이 판례를 계획서 {promo['plan_version']}안 조항(출처 '판례')으로 올렸다. 계획서 조항을 근거로 댄다"
-            out.append({**p, "scope": scope})
+            item = {**p, "scope": scope}  # 저장된 범위 칸(dict)은 아래 range 로 옮겨 보여준다
+            item.pop("range", None)
+            sc = scope_mod.scope_of(p)
+            now = scope_mod.applies_now(p, s.event.customer, s.event.received_at)
+            if now is not None:
+                # 사장님이 '한정'으로 고른 판례: 해당 여부는 코드가 이 메시지의 손님·받은 날로 계산한다 (scope.py)
+                rng = scope_mod.describe(sc, p.get("customer", ""))
+                item["range"] = rng
+                item["applies_now"] = now
+                item["scope"] = (f"사장님이 '{rng}'(으)로 정한 판례. 지금 이 메시지에 해당한다. 상황이 같으면 lesson 을 근거로 대고 다시 묻지 않는다"
+                                 if now else
+                                 f"사장님이 '{rng}'(으)로 정한 판례. 이 메시지엔 해당하지 않는다"
+                                 f"({scope_mod.not_applies_reason(p, s.event.customer, s.event.received_at)}). 근거로 대지 않는다")
+            elif "scope" in p:
+                item["range"] = scope_mod.describe(sc)
+            out.append(item)
         return json.dumps(out, ensure_ascii=False)
 
     @tool
@@ -983,10 +1010,15 @@ def make_tools(s: JudgeSession) -> list:
         by_id = {c["id"]: c for c in r["plan"]["clauses"]}
         problems = []
         known_p = {p["id"] for p in s.precedents.all()}
+        # 사장님이 '한정'으로 고른 판례가 이 메시지에 해당하나 (코드 계산, scope.py). 한정이 아니면 None.
+        now = {p["id"]: scope_mod.applies_now(p, s.event.customer, s.event.received_at) for p in s.precedents.all()}
         for n in requests:
             bad_p = [p for p in n.precedent_ids if p not in known_p]
             if bad_p:
                 problems.append(f"'{n.ask}': 판례 {', '.join(bad_p)} 은(는) 없어요")
+            off = [p for p in n.precedent_ids if now.get(p) is False]
+            if off:
+                problems.append(f"'{n.ask}': 판례 {', '.join(off)} 은(는) 사장님이 한정한 범위(대상·기한)라 이 메시지엔 해당하지 않아요. 근거로 대지 마라")
             unknown = [c for c in n.clause_ids if c not in by_id]
             if unknown:
                 problems.append(f"'{n.ask}': 조항 {', '.join(unknown)} 은 계획서에 없다")
@@ -997,7 +1029,10 @@ def make_tools(s: JudgeSession) -> list:
         # 사장님이 이번 메시지의 물음에 방금 답했으면, 그 답(판례)을 근거로 댄 요청은 사장님이 정한 것이다.
         # 조항이 없거나 계획서와 부딪혀도 다시 묻지 않는다. 초안은 승인 요청으로 올라가 사장님이 한 번 더 본다.
         answer_pid = (s.owner_answer or {}).get("precedent_id")
-        by_answer = [n for n in requests if answer_pid and answer_pid in n.precedent_ids]
+        # 지금 해당하는 한정 판례를 근거로 댄 요청도 사장님이 이미 정한 것이다(같은 걸 다시 묻지 않는다). 초안은 승인 화면을 거친다.
+        limited = sorted({p for n in requests for p in n.precedent_ids if now.get(p) is True})
+        by_answer = [n for n in requests
+                     if (answer_pid and answer_pid in n.precedent_ids) or any(now.get(p) is True for p in n.precedent_ids)]
         open_ = [n for n in requests if (not n.clause_ids and n not in by_answer) or n.missing.strip()]
         cited = sorted({c for n in requests for c in n.clause_ids})
         if s.plan_stale():
@@ -1007,8 +1042,10 @@ def make_tools(s: JudgeSession) -> list:
             why = "; ".join(f"'{n.ask}' " + (f"사장님이 정할 것: {n.missing}" if n.clause_ids or n in by_answer else "근거 조항 없음") for n in open_)
         elif precedent_conflict and not by_answer:
             action, why = "물음", "계획서와 판례가 부딪혀요"
-        elif by_answer:
+        elif by_answer and answer_pid and any(answer_pid in n.precedent_ids for n in by_answer):
             action, why = "승인 요청", f"사장님 답(판례 {answer_pid})을 근거로 해요"
+        elif by_answer:
+            action, why = "승인 요청", f"사장님이 한정해 정한 판례 {', '.join(limited)}를 근거로 해요"
         elif guardrails.approval_clauses(r["plan"], cited):
             action, why = "승인 요청", f"근거 조항 {', '.join(cited)} 중 사장님 승인 조항이 있어요"
         else:
@@ -1069,7 +1106,8 @@ def make_tools(s: JudgeSession) -> list:
             if problems:
                 return _refuse(problems)
         target_case = (s.link or {}).get("case_id") or duplicate_of
-        problems = guardrails.check_precedent_ids(s.precedents.all(), precedent_ids or [], target_case)
+        problems = guardrails.check_precedent_ids(s.precedents.all(), precedent_ids or [], target_case,
+                                                  s.event.customer, s.event.received_at)
         if problems:
             return _refuse(problems)
         if action in ("처리", "승인 요청"):
