@@ -596,6 +596,35 @@ class WebApp:
 
         self._start(shop, "계획서를 만들고 있어요", "plan", job)
 
+    def restore_plan(self, owner_id: str | None, body: dict) -> dict:
+        """이전 계획서 안을 새 승인본으로 복사 적용한다. 기존 이력은 덮어쓰지 않고 절차 지문도 그대로 둔다."""
+        shop = self.shop(owner_id)
+        ver = body.get("version")
+        if isinstance(ver, bool) or not isinstance(ver, int) or ver < 1:
+            raise UserError("되돌릴 계획서 번호를 골라 주세요.")
+        with self.lock:
+            if any(s.busy for s in self.shops.values()):
+                raise UserError("지금 하던 일이 끝나면 다시 눌러 주세요.")
+            store = PlanStore(self.state_dir, shop.owner.id)
+            target = next((v for v in store.versions() if v.get("version") == ver), None)
+            if target is None:
+                raise UserError(f"계획서 {ver}안을 찾지 못했어요.")
+            latest = store.latest_approved()
+            if latest is not None and latest.get("version") == ver:
+                raise UserError(f"지금 이미 {ver}안으로 일하고 있어요.")
+            new_ver = store.save(
+                target["plan"],
+                status="approved",
+                procedure_hash=target["procedure_hash"],
+                case_answers=target.get("case_answers"),
+                reason=f"{ver}안에서 되돌림",
+                restored_from=ver,
+            )
+        with shop._lock:
+            shop.plan_log.append(f"[{ver}안을 {new_ver}안으로 다시 적용했어요]")
+        shop._save_web_log()
+        return {"version": new_ver, "restored_from": ver}
+
     # --- 화면에 그릴 것 전부 ---
     def state(self, owner_id: str | None) -> dict:
         shop = self.shop(owner_id)
@@ -671,12 +700,25 @@ class WebApp:
             "procedure": owner.read_procedure(),
             "plan": latest and {
                 "version": latest["version"], "promoted_from": latest.get("promoted_from"),
+                "restored_from": latest.get("restored_from"),
                 "summary": latest["plan"].get("summary", ""),
                 "clauses": [_clause(c) for c in latest["plan"]["clauses"]],
                 "stale": bool(st["stale"]),
             },
             "plan_versions": [{"version": v["version"], "status": v["status"], "promoted_from": v.get("promoted_from"),
                                "reason": v.get("reason")} for v in store.versions()],
+            "plan_history": [
+                {
+                    "version": v["version"], "status": v["status"],
+                    "promoted_from": v.get("promoted_from"), "restored_from": v.get("restored_from"),
+                    "reason": v.get("reason"), "saved_at": v.get("saved_at"),
+                    "stale": v.get("procedure_hash") != owner.current_hash(),
+                    "summary": (v.get("plan") or {}).get("summary", ""),
+                    "clauses": [_clause(c) for c in (v.get("plan") or {}).get("clauses", [])],
+                    "open_questions": list((v.get("plan") or {}).get("open_questions", [])),
+                }
+                for v in store.versions()
+            ],
             "plan_log": [korean_line(x) for x in plan_log],
             "plan_running": running == "plan",
             "events": received,
@@ -685,7 +727,9 @@ class WebApp:
             "has_prepared": bool(prepared),  # 준비된 문자가 있는 가게인가 (새 가게는 없다)
             "labels": labels,
             "precedents": [{k: p.get(k) for k in ("id", "customer", "case_id", "decision", "reason")}
-                           | {"promotion": p.get("promotion")} for p in precedents],
+                           | {"situation": relabel(p.get("situation", ""), labels),
+                              "event_id": _precedent_event_id(p, hist, events),
+                              "promotion": p.get("promotion")} for p in precedents],
             "pending": pending, "busy": busy, "error": error,
             # 여기부터 설계서 7.1 의 새 키 (가게 → AI 직원, 가게 공유 기록, 숫자판). 숫자는 전부 코드가 기록을 세어 낸다
             "shops_grouped": self._shops_grouped(),
@@ -763,6 +807,29 @@ def _executed_actions(hist: dict, outbox: list[dict]) -> dict[str, list[dict]]:
             "payload": d.get("payload") or {},
         })
     return out
+
+
+def _precedent_event_id(p: dict, hist: dict, events: dict[str, Event]) -> str | None:
+    """판례가 만들어진 원본 이벤트 번호를 찾는다 (진행 예정 → 원문 문구 일치 → 건 번호 순)."""
+    pid = p.get("id")
+    for eid, item in hist.get("pending", {}).items():
+        earlier = item.get("earlier") or []
+        if item.get("precedent_id") == pid or any(x.get("precedent_id") == pid for x in earlier):
+            if eid in events:
+                return eid
+            for candidate in item.get("events") or []:
+                if candidate in events:
+                    return candidate
+    sit = p.get("situation") or ""
+    cust = p.get("customer") or ""
+    if sit:
+        for eid, ev in events.items():
+            if ev.customer == cust and ev.text and ev.text in sit:
+                return eid
+    cid = p.get("case_id") or ""
+    if cid in events:
+        return cid
+    return None
 
 
 # ---------------------------------------------------------------- HTTP
@@ -850,6 +917,8 @@ def make_handler(app: WebApp, port: int):
                 elif url.path == "/api/plan":
                     app.make_plan(owner)
                     self._json(HTTPStatus.OK, {"started": "plan"})
+                elif url.path == "/api/plan/restore":  # 지난 계획서 다시 적용: {version}
+                    self._json(HTTPStatus.OK, app.restore_plan(owner, body))
                 elif url.path == "/api/shops":  # 새 가게: {name, procedure, store}
                     self._json(HTTPStatus.OK, {"owner": app.create_shop(body), "started": "plan"})
                 elif url.path == "/api/procedure":  # 문장 고치기: {procedure}
