@@ -1581,6 +1581,7 @@ let shownPending = "";
 let state = null;
 let clientError = "";
 let procDraft = null;
+let setDraft = null; // 직원 설정 고치는 중이면 {tone_note, thanks_reply}, 아니면 null
 let selectedEventId = null;
 let knownEventIds = new Set();
 let actionFilter = "전체";
@@ -1700,6 +1701,7 @@ function switchShop(id) {
   last = {};
   shownPending = "";
   procDraft = null;
+  setDraft = null;
   clientError = "";
   selectedEventId = null;
   knownEventIds = new Set();
@@ -2465,6 +2467,7 @@ function renderPlanTab(s, body) {
   }
 
   body.append(procedureBox(s, !plan && !versions.length));
+  body.append(settingsBox(s));
 
   // 1) 현재 적용 계획서 요약 카드 (또는 미승인 안내)
   if (!plan) {
@@ -2633,6 +2636,50 @@ function procedureBox(s, open) {
       err));
 }
 
+// 직원 설정 (말투 메모 · 감사·후기 답장) 과 가게 매뉴얼 내려받기. 모양은 사장님 문장 칸과 같다
+function settingsBox(s) {
+  const cur = s.settings || { tone_note: "", thanks_reply: false };
+  const manualBtn = el("button", {
+    type: "button", class: "sm",
+    onclick: (ev) => { ev.preventDefault(); location.href = "/api/manual?shop=" + encodeURIComponent(s.owner.shop_id); },
+  }, "매뉴얼 내려받기");
+  if (setDraft === null) {
+    return el("div", { class: "proc-card" },
+      el("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:8px" },
+        el("span", { class: "proc-head" }, "직원 설정"),
+        el("span", { style: "display:flex;gap:6px" },
+          el("button", {
+            type: "button", class: "sm", disabled: !!s.busy,
+            onclick: (ev) => { ev.preventDefault(); setDraft = { ...cur }; last.right = ""; renderRight(state); },
+          }, icon("edit", 13), "설정 고치기"),
+          manualBtn)),
+      el("div", { class: "small", style: "margin-top:8px" }, "말투 메모: " + (cur.tone_note || "(비어 있음)")),
+      el("div", { class: "small" }, "감사·후기 답장: " + (cur.thanks_reply ? "켬 · 짧은 답장 초안을 승인받아 보내요" : "끔 · 답하지 않아요")));
+  }
+  const area = el("textarea", { "aria-label": "말투 메모", maxlength: "300", oninput: () => { setDraft.tone_note = area.value; } });
+  area.value = setDraft.tone_note || "";
+  const chk = el("input", { type: "checkbox", checked: !!setDraft.thanks_reply, "aria-label": "감사·후기 답장",
+    onchange: () => { setDraft.thanks_reply = chk.checked; } });
+  const err = el("div", { class: "formerr" });
+  const save = () => {
+    api("/api/settings", { tone_note: area.value, thanks_reply: chk.checked })
+      .then(() => { setDraft = null; last.right = ""; tick(); })
+      .catch(e => { err.textContent = e.message; });
+  };
+  return el("div", { class: "proc-card" },
+    el("div", { class: "field", style: "margin:0" },
+      el("label", {}, "말투 메모"),
+      area,
+      el("div", { class: "help" }, "손님 문자의 말투·호칭·길이·이모티콘에만 써요(300자까지). 메모 속 숫자·할인·약속은 문자에 넣지 않아요. 예: 존댓말, 이모티콘은 ^^ 하나만, 짧게"),
+      el("label", { class: "cap-opt" + (setDraft.thanks_reply ? " checked" : ""), style: "margin-top:10px" },
+        chk, el("span", {}, el("span", { class: "cap-opt-title" }, "감사·후기 문자에 짧은 답장"),
+          el("span", { class: "cap-opt-desc" }, "답장 초안은 늘 사장님 승인을 받아요. 숫자가 들어가면 보내지 않고, 같은 문자가 또 오면 답하지 않아요."))),
+      el("div", { class: "actions", style: "margin-top:10px" },
+        el("button", { type: "button", class: "primary", disabled: !!s.busy, onclick: save }, "설정 저장"),
+        el("button", { type: "button", onclick: () => { setDraft = null; last.right = ""; renderRight(state); } }, TEXT.cancelEdit)),
+      err));
+}
+
 // --- 탭 3: 판례 (원문 문자 보기 + 승격 조항 보기 링크)
 function renderPrecTab(s, body) {
   body.replaceChildren();
@@ -2756,7 +2803,7 @@ function renderSharedTab(s, body) {
           el("span", {}, x.title)),
         el("div", { class: "shared-item-sub" },
           `${when(x.scheduled_at) || x.scheduled_at} · ${x.customer}` + (x.detail ? ` · ${x.detail}` : ""))),
-      x.source_employee ? el("span", { class: "tag" }, x.source_employee) : null))));
+      x.source_employee ? el("span", { class: "tag" }, x.source_role || x.source_employee) : null))));
   }
   body.append(schedSec);
 
@@ -2892,6 +2939,8 @@ function sendCard(c, modal) {
     row("계획서상 사장님 승인 조항", el("div", { class: "small muted" },
       c.approval_clauses.length ? c.approval_clauses.join(", ") : T.noApproval)),
     row(T.body, el("div", { class: "draft t-" + tool }, c.draft)),
+    (c.checks || []).length ? row("코드가 확인한 것", ...c.checks.map(x =>
+      el("div", { class: "small" }, el("strong", {}, x.label), " · ", x.detail))) : null,
     pEntries.length ? row("반영될 세부 내용", el("div", { class: "payload-grid" },
       pEntries.map(([k, v]) => el("div", { class: "payload-cell" },
         el("div", { class: "payload-k" }, PAYLOAD_KO[k] || k),
@@ -3141,6 +3190,7 @@ async function tick() {
         rightTab, selectedEventId, inboxView, viewingPlanVer, clauseFilter,
         state.events, state.plan, state.plan_versions, state.plan_history, state.plan_log,
         state.procedure, state.plan_running, !!state.busy, procDraft === null,
+        state.settings, setDraft === null,
         state.precedents, state.labels, state.shared, state.owner,
       ], renderRight);
       draw("direct", state.owner.id, renderDirect);

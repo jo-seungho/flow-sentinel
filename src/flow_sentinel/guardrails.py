@@ -13,6 +13,7 @@
 | + | 판례 인용 범위 (한정 판례는 손님·기한) | check_precedent_ids |
 | + | 끝난 건엔 안 보냄 | check_case_open |
 | + | 일정 반영·장부 기록 (승인 화면 전) | check_schedule_action, check_ledger_action |
+| + | 감사·후기 답장엔 숫자 없음 (사장님이 켰을 때) | check_no_numbers |
 
 함수는 전부 '문제 목록'(빈 목록이면 통과)을 돌려준다. 도구는 문제가 있으면 실행하지 않고
 "거부: ..." 를 AI에게 돌려준다. 그 문장이 그대로 LangSmith trace 에 남는다.
@@ -149,6 +150,48 @@ def _has_pair(text: str, end: int, news: set) -> bool:
 def _paired_old_amounts(text: str, before: dict[int, set]) -> set[int]:
     text = numbers.mask_non_money(text)
     return {v for v, _, end in numbers.money_spans(text) if v in before and _has_pair(text, end, before[v])}
+
+
+# ---------- 1. 승인 카드에 보일 '초안 숫자의 출처' (카드 23. 판정은 check_draft_numbers 가 한다) ----------
+
+KIND_KO = {"won": "금액", "ratio": "비율", "count": "수량", "date": "날짜", "time": "시각", "days": "기간"}
+_KIND_ORDER = {k: i for i, k in enumerate(CHECKED_KINDS)}
+
+
+def _show(kind: str, v: object) -> str:
+    if kind == "date" and not str(v).startswith("??-"):
+        m, d = str(v).split("-")
+        return f"{int(m)}월 {int(d)}일"
+    return _fmt(kind, v)
+
+
+def explain_numbers(draft: str, sources: list[tuple[str, dict[str, set]]],
+                    before: dict[int, set] | None = None) -> list[dict]:
+    """초안 숫자마다 어느 출처에 있던 값인지. sources 는 (출처 이름, 그 출처의 숫자 장부) 목록이다.
+    한 출처로 가릴 수 없으면 sources 가 빈 목록이다(부르는 쪽이 '허용 목록에 있음'으로 묶어 적는다).
+    보여 주기만 한다. 허용 여부 판정은 check_draft_numbers 가 이미 했다."""
+    before = before or {}
+    paired = _paired_old_amounts(draft, before)
+    found = {b for n in numbers.extract(draft) if (b := _bucket(n)) is not None}
+    out = []
+    for kind, v in sorted(found, key=lambda b: (_KIND_ORDER[b[0]], str(b[1]))):
+        if v in ALWAYS_ALLOWED.get(kind, set()):
+            names = ["늘 쓸 수 있는 값"]
+        else:
+            names = [name for name, led in sources
+                     if is_allowed(kind, v, led.get(kind, set()), dates=led.get("date", set()))]
+        if not names and kind == "won" and v in before and v in paired:
+            names = ["정정 전 금액(코드 계산, 새 금액과 짝)"]
+        out.append({"kind": kind, "label": KIND_KO[kind], "text": _show(kind, v), "sources": names})
+    return out
+
+
+def check_no_numbers(draft: str) -> list[str]:
+    """감사·후기 답장(사장님이 켬)엔 숫자를 하나도 쓰지 않는다. 아라비아 숫자, 코드가 읽는 금액·날짜·비율,
+    한글 수량("두 송이")까지 본다. 한계: '오만 원'처럼 한글로만 쓴 금액은 못 본다."""
+    if re.search(r"[0-9０-９]", draft) or numbers.extract(draft) or numbers.native_counts(draft):
+        return ["감사 답장에는 숫자를 쓰지 않아요(금액·날짜·시각·수량·할인 모두)"]
+    return []
 
 
 # ---------- 1. 초안 번호 대조 (계좌·전화번호) ----------

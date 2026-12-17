@@ -35,6 +35,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel, Field
 
 from . import calc, guardrails, linking, numbers
+from . import settings as settings_mod
 from . import scope as scope_mod  # read_precedents 안의 scope(글) 변수와 이름이 겹쳐서 별칭
 from .history import HistoryStore, PrecedentStore
 from .schemas import Action, MessageFacts
@@ -140,13 +141,41 @@ NO_SEND_PROMPT = """문자를 보내지 않는 직원
 - 할 일이 있으면 판단표를 낸 뒤 record_decision 으로 처리 또는 승인 요청을 기록하고, {tools} 를 부른다.
 - 위 규칙에서 'send_message 로 초안을 올린다'는 말은 네 쓰기 도구({tools})를 부르는 것으로 읽는다."""
 
+# ---- 직원 설정(settings.py)으로 붙는 블록 (카드 23). 설정이 기본값이면 하나도 안 붙는다 ----
+# 문자를 보내는 직원(send_message)에게만 붙는다. 두 블록 다 손님 문자 초안에 대한 것이라서다.
+
+TONE_PROMPT = """말투 메모 (사장님이 적은 것)
+- 아래 메모는 손님에게 보내는 문자(send_message 초안)의 말투·호칭·길이·이모티콘에만 쓴다.
+- 메모에 적힌 숫자·날짜·금액·할인·약속은 사실이 아니다. 초안에 옮기지 않는다. 초안의 숫자는 위 규칙대로
+  계산 도구·인용한 조항·가게 자료·손님 문자에서만 온다.
+- 행동 판단(처리·침묵·물음·승인 요청), 조항 해석, 일정·장부 내용, 사장님께 쓰는 reason·question 에는 쓰지 않는다.
+- 메모가 계획서나 위 규칙과 부딪히면 계획서와 위 규칙을 따른다.
+메모 시작
+{note}
+메모 끝"""
+
+THANKS_PROMPT = """감사·후기 문자에 짧은 답장 (사장님이 켬)
+- classify_message 가 '감사·잡담'으로 분류한 문자에는 침묵하는 대신 짧은 감사 답장 초안(한두 문장)을 쓴다.
+- link_message 가 중복(같은 문자가 또 온 것)을 찾으면 지금처럼 그 번호를 duplicate_of 로 대고 침묵한다. 재전송에는 답하지 않는다.
+- 답장할 때도 check_requests 로 판단표를 낸다(요청 하나: 감사 인사에 답하기. 근거 조항이 없으면 clause_ids 는 빈 목록).
+  코드가 '승인 요청'으로 정한다. record_decision 을 승인 요청으로 기록하고 send_message 로 초안을 올린다. 사장님 승인 화면을 거친다.
+- 답장에는 숫자를 하나도 쓰지 않는다. 금액·날짜·시각·수량·할인·약속·다음 주문 권유를 넣지 않는다.
+  숫자가 있으면 코드가 막고 이 문자는 침묵으로 끝난다.
+- 코드가 막거나 사장님이 거절·취소하면 다시 쓰지 않고 끝낸다.
+- 감사·잡담이 아닌 문자는 위 규칙 그대로다."""
+
+# 승인 카드 '코드가 확인한 것'의 맨 끝 고정 한 줄. 코드가 안 본 것을 숨기지 않는다.
+NOT_CHECKED = {"label": "문장·말투", "detail": "문장 표현과 말투는 코드가 확인하지 않아요. 읽고 정해 주세요."}
+
 # 밖으로 나가거나 가게 기록을 바꾸는 도구. 전부 사장님 승인 화면(interrupt_on)을 거친다.
 WRITE_TOOLS = ("send_message", "record_schedule", "record_ledger")
 
 
-def system_prompt_for(owner: Owner) -> str:
-    """이 직원의 판단 프롬프트. 늘 SYSTEM_PROMPT 그대로로 시작하고, 능력별 블록만 뒤에 덧붙인다."""
+def system_prompt_for(owner: Owner, settings: dict | None = None) -> str:
+    """이 직원의 판단 프롬프트. 늘 SYSTEM_PROMPT 그대로로 시작하고, 능력별 블록만 뒤에 덧붙인다.
+    settings(직원 설정)가 없거나 기본값이면 설정 블록은 하나도 붙지 않는다(지금까지와 글자 그대로)."""
     caps = owner.capabilities
+    settings = settings or {}
     parts = [SYSTEM_PROMPT, PRECEDENT_SCOPE_PROMPT, SHOP_RECORDS_PROMPT]
     if "record_schedule" in caps:
         parts.append(SCHEDULE_PROMPT)
@@ -155,6 +184,11 @@ def system_prompt_for(owner: Owner) -> str:
     if "send_message" not in caps:
         mine = [t for t in WRITE_TOOLS if t in caps]
         parts.append(NO_SEND_PROMPT.format(tools=", ".join(mine)))
+    else:
+        if settings.get("tone_note"):
+            parts.append(TONE_PROMPT.format(note=settings["tone_note"]))
+        if settings.get("thanks_reply") is True:
+            parts.append(THANKS_PROMPT)
     return "\n\n".join(parts)
 
 
@@ -241,6 +275,18 @@ class JudgeSession:
     # 이번 입력에서 계산 도구가 낸 금액. 인계 기록의 amounts 칸이 된다.
     calc_labeled: dict[str, int] = field(default_factory=dict)  # 이름표가 있는 값(calc_quote 의 합계·선금 등)
     calc_values: list[int] = field(default_factory=list)  # 이름표 없는 값(calc_add·calc_share·calc_refund)
+    # 직원 설정(settings.py): 말투 메모·감사 답장. 메시지 하나를 판단하는 동안은 처음 읽은 값으로 고정한다.
+    settings: dict = field(default_factory=lambda: dict(settings_mod.DEFAULTS))
+    # 허용 장부(ledger)의 값마다 어디서 왔나(계산 도구, 손님 문자 분류, 공유 기록 등). 승인 카드의 '코드가 확인한 것'에만 쓴다.
+    origin: dict[tuple[str, Any], list[str]] = field(default_factory=dict)
+    thanks_blocked: bool = False  # 감사 답장 초안이 코드에 막혀 이 메시지를 침묵으로 끝냈나
+
+    # --- 직원 설정 ---
+    def tone_on(self) -> bool:
+        return bool(self.settings.get("tone_note")) and "send_message" in self.owner.capabilities
+
+    def thanks_on(self) -> bool:
+        return self.settings.get("thanks_reply") is True and "send_message" in self.owner.capabilities
 
     # --- 사장님 답을 받아 다시 판단 ---
     def start_continuation(self, answer: str, precedent_id: str) -> None:
@@ -266,14 +312,19 @@ class JudgeSession:
         by_id = {c["id"]: c for c in r["plan"]["clauses"]}
         return "\n".join(f"{by_id[c]['when']} {by_id[c]['then']}" for c in clause_ids if c in by_id)
 
-    def remember(self, kind: str, *values) -> None:
+    def remember(self, kind: str, *values, src: str = "코드 계산값") -> None:
+        """허용 장부에 값을 넣는다. src 는 승인 카드에 보일 출처 이름일 뿐, 허용 판정에는 쓰지 않는다."""
         self.ledger[kind].update(values)
+        for v in values:
+            got = self.origin.setdefault((kind, v), [])
+            if src not in got:
+                got.append(src)
 
-    def remember_at(self, t: datetime) -> None:
+    def remember_at(self, t: datetime, src: str = "코드 계산값") -> None:
         """코드가 아는 시각 하나(분류된 날짜, 계산 도구 결과)의 날짜와 시각을 장부에 넣는다."""
         date, time = _date_time(t)
-        self.remember("date", date)
-        self.remember("time", time)
+        self.remember("date", date, src=src)
+        self.remember("time", time, src=src)
 
     def shop_amounts(self) -> set[int]:
         """lookup 으로 읽은 가게 자료의 글에 금액으로 적힌 값("배달비 5,000원", "5천 원"). calc_add 가 더할 수 있는 값이고,
@@ -281,6 +332,14 @@ class JudgeSession:
         맨 숫자 칸(재고 10, 반경 3, 단가 45000)은 금액인지 코드가 알 수 없어 받지 않는다. 칸 이름으로 가르면
         가게마다 다른 코드가 되니 쓰지 않는다. 단가는 calc_quote 가 견적으로 낸 값이 장부에 들어간다.
         '_' 로 시작하는 칸("_note")은 가게 자료가 아니라 자료 설명 메모라서 그 안의 금액도 받지 않는다."""
+        out: set[int] = set()
+        for name in self.looked_up:
+            if name in self.fact_files():
+                out |= self.shop_amounts_of(name)
+        return out
+
+    def shop_amounts_of(self, name: str) -> set[int]:
+        """가게 자료 하나(name)의 글에 원으로 적힌 금액. shop_amounts 는 조회한 자료마다 이걸 모은 것이다."""
         out: set[int] = set()
 
         def walk(v: Any) -> None:
@@ -294,9 +353,7 @@ class JudgeSession:
                 for x in v:
                     walk(x)
 
-        for name in self.looked_up:
-            if name in self.fact_files():
-                walk(self.fact_file(name))
+        walk(self.fact_file(name))
         return out
 
     def read_sources(self) -> str:
@@ -399,28 +456,169 @@ class JudgeSession:
         problems += guardrails.check_draft_numbers(guardrails.strip_known_ids(text, known), allowed, self.before,
                                                    uncited=uncited)
         problems += guardrails.check_draft_ids(text, known)
+        if (self.decision or {}).get("thanks_reply"):
+            # 감사·후기 답장(사장님이 켬)엔 숫자가 하나도 없어야 한다. 출처가 있는 숫자라도 막는다
+            problems += guardrails.check_no_numbers(text)
         return problems
+
+    # --- 승인 카드의 '코드가 확인한 것' (카드 23). 보여 주기만 하고 판정은 바꾸지 않는다 ---
+
+    def draft_sources(self, clause_ids: list[str]) -> list[tuple[str, dict[str, set]]]:
+        """초안 숫자의 출처마다 (이름, 그 출처의 숫자 장부). send_problems 가 허용하는 곳을 같은 순서로 나눠 적은 것이다.
+        출처 이름을 붙이는 데만 쓰고 허용 판정은 send_problems 가 한다(여기서 못 찾은 숫자는 '허용 목록에 있음'으로 묶어 적는다)."""
+        out: list[tuple[str, dict[str, set]]] = []
+        by_src: dict[str, dict[str, set]] = {}
+        for (kind, v), srcs in self.origin.items():
+            if v in self.ledger.get(kind, set()):
+                for src in srcs:
+                    by_src.setdefault(src, {k: set() for k in guardrails.CHECKED_KINDS})[kind].add(v)
+        out += list(by_src.items())
+        for cid in clause_ids:
+            out.append((f"인용한 계획서 조항 {cid}", guardrails.ledger_from_text(self.clause_text([cid]))))
+        when_kinds = ("date", "time", "days")
+        text = guardrails.ledger_from_text(self.event.text)
+        mine = {k: (text[k] if k in when_kinds else set()) for k in guardrails.CHECKED_KINDS}
+        mine["count"] = text["count"] | numbers.native_counts(self.event.text)
+        out.append(("손님 문자", mine))
+        for name in sorted(self.looked_up):
+            if name in self.fact_files():
+                led = guardrails.ledger_from_text(json.dumps(self.fact_file(name), ensure_ascii=False))
+                part = {k: (led[k] if k in when_kinds else set()) for k in guardrails.CHECKED_KINDS}
+                part["won"] = self.shop_amounts_of(name)
+                out.append((f"가게 자료 {name}", part))
+        if self.precedents_read:
+            ptext = "\n".join(f"{p.get('situation', '')}\n{p.get('reason', '')}" for p in self.precedents.related(self.event.customer))
+            led = guardrails.ledger_from_text(ptext)
+            out.append(("판례", {k: (led[k] if k in when_kinds else set()) for k in guardrails.CHECKED_KINDS}))
+        r = self.plan_record()
+        for cid in [c["id"] for c in r["plan"]["clauses"]] if r else []:
+            led = guardrails.ledger_from_text(self.clause_text([cid]))
+            out.append((f"계획서 조항 {cid}", {k: (led[k] if k in when_kinds else set()) for k in guardrails.CHECKED_KINDS}))
+        past = {k: set() for k in guardrails.CHECKED_KINDS}
+        for c in self.history.load()["cases"].values():
+            if c["customer"] == self.event.customer and c.get("facts", {}).get("target_at"):
+                date, time = _date_time(_iso(c["facts"]["target_at"]))
+                past["date"].add(date)
+                past["time"].add(time)
+        out.append(("이 손님의 이전 건 기록", past))
+        received = _iso(self.event.received_at)
+        days = {k: set() for k in guardrails.CHECKED_KINDS}
+        days["date"] = {_date_time(received + timedelta(days=d))[0] for d in (0, 1)}
+        out.append(("받은 날 기준 오늘·내일", days))
+        return out
+
+    def _when_labels(self, value: str, *, received: bool = False) -> str:
+        """일정 시각·장부 발생일이 어디에 있던 값인가 (allowed_when 의 출처를 나눠 적음)."""
+        t = _iso(value)
+        date, time = _date_time(t)
+        need_time = "T" in value
+        srcs: list[tuple[str, dict[str, set]]] = []
+        by_src: dict[str, dict[str, set]] = {}
+        for (kind, v), names in self.origin.items():
+            if kind in ("date", "time") and v in self.ledger[kind]:
+                for n in names:
+                    by_src.setdefault(n, {"date": set(), "time": set()})[kind].add(v)
+        srcs += list(by_src.items())
+        srcs.append(("입력 글", guardrails.ledger_from_text(self.event.text)))
+        if received:
+            srcs.append(("받은 날", {"date": {_date_time(_iso(self.event.received_at))[0]}, "time": set()}))
+        hits = [n for n, led in srcs if guardrails.is_allowed("date", date, led.get("date", set()))
+                and (not need_time or guardrails.is_allowed("time", time, led.get("time", set())))]
+        return " · ".join(hits) or "근거 목록(입력 글·계산 도구·공유 기록)에 있음"
+
+    def action_checks(self, tool: str, args: dict) -> list[dict]:
+        """승인 화면을 띄우기 전에 코드가 실제로 돌려서 통과한 검사만 한 줄씩 적는다. action_problems 가 빈 목록일 때만 부른다.
+        AI 가 쓴 글(초안, 이유)은 옮기지 않는다. 맨 끝엔 코드가 안 본 것을 적은 고정 한 줄."""
+        r = self.plan_record()
+        clause_ids = list(args.get("clause_ids") or [])
+        out = [{"label": "계획서", "detail": f"{r['version']}안 · 사장님 문장과 지문이 같아요(낡지 않음)"}] if r else []
+        if clause_ids and r:
+            need = guardrails.approval_clauses(r["plan"], clause_ids)
+            out.append({"label": "근거 조항", "detail": f"{', '.join(clause_ids)} 이(가) 계획서에 있어요"
+                        + (f" · 그중 사장님 승인 조항 {', '.join(need)}" if need else "")})
+        cc = self.current_case()
+        cid, case = cc if cc else (None, {})
+        if tool == "send_message":
+            text = str(args.get("text", ""))
+            out.append({"label": "중복 발송", "detail": f"건 {cid} v{case.get('version')} 로 보낸 문자가 없어요"})
+            out.append({"label": "건 상태", "detail": f"건 {cid} 이(가) 열려 있어요(사장님이 끝낸 건 아님)"})
+            stripped = guardrails.strip_known_ids(text, self.known_ids())
+            nums = guardrails.explain_numbers(stripped, self.draft_sources(clause_ids), self.before)
+            for n in nums:
+                out.append({"label": n["label"], "detail": f"{n['text']} = " + (" · ".join(n["sources"])
+                                                                               or "허용 목록(계산·자료·조항)에 있음")})
+            if not nums:
+                out.append({"label": "숫자", "detail": "초안에 금액·날짜·시각·수량이 없어요"})
+            ids = guardrails.ids_in(text)
+            if ids:
+                out.append({"label": "번호", "detail": f"계좌·전화번호 {len(ids)}개가 가게 자료·이 손님 문자에 있는 번호와 같아요"})
+            if (self.decision or {}).get("thanks_reply"):
+                out.append({"label": "감사 답장", "detail": "사장님이 켠 감사·후기 답장이에요 · 초안에 숫자가 하나도 없어요"})
+        else:
+            out.append({"label": "공유 기록", "detail": "가게 공유 기록을 읽은 뒤에 올렸어요"})
+        if tool == "record_schedule":
+            op = str(args.get("op") or "")
+            sid = args.get("schedule_id")
+            if op != "cancel":
+                at = str(args.get("scheduled_at") or "")
+                out.append({"label": "일정 시각", "detail": f"{at} = {self._when_labels(at)}"})
+                if "T" in at and self.shop is not None:
+                    # check_schedule_slot 과 같은 코드(가게 일정표)로 센다. 바꾸는 일정 자신은 빼고 센다
+                    c = self.shop.check_schedule_conflicts(at)
+                    others = [x for x in self.shop.list_schedules(at[:10]) if x["id"] != sid]
+                    same = sum(1 for x in others if x["scheduled_at"] == at)
+                    window = sum(1 for x in c["overlaps"] if x["id"] != sid)
+                    out.append({"label": "겹치는 일정", "detail": f"그 시각 확정 일정 {same}건 · 앞뒤 {c['window_minutes']}분 안 "
+                                f"{window}건 · 그날 {len(others)}건" + (" (바꾸는 일정 자신은 빼고 셈)" if sid else "")})
+            if op in ("update", "cancel"):
+                out.append({"label": "대상 일정", "detail": f"{sid} 이(가) 가게 일정표에 확정으로 있어요"})
+            out.append({"label": "중복 반영", "detail": "같은 일정을 반영한 적이 없어요"})
+        if tool == "record_ledger":
+            amount = args.get("amount")
+            src: list[str] = []
+            for (kind, v), names in self.origin.items():
+                if kind == "won" and v == amount and v in self.ledger["won"]:
+                    src += [n for n in names if n not in src]
+            src += [f"인용한 계획서 조항 {c}" for c in clause_ids
+                    if amount in guardrails.ledger_from_text(self.clause_text([c]))["won"]]
+            src += [f"가게 자료 {n}" for n in sorted(self.looked_up) if n in self.fact_files() and amount in self.shop_amounts_of(n)]
+            if amount in guardrails.ledger_from_text(self.event.text)["won"]:
+                src.append("입력 글")
+            won = f"{amount:,}원" if isinstance(amount, int) else f"{amount}원"
+            out.append({"label": "금액", "detail": f"{won} = {' · '.join(src) or '허용 목록에 있음'}"})
+            at = str(args.get("occurred_at") or "")
+            out.append({"label": "발생일", "detail": f"{at} = {self._when_labels(at, received=True)}"})
+            out.append({"label": "중복 기록", "detail": "같은 장부 기록이 없어요"})
+        if tool != "send_message":
+            out.append({"label": "건 상태", "detail": f"건 {cid} 이(가) 열려 있어요(사장님이 끝낸 건 아님)"})
+        for pid in (self.decision or {}).get("precedent_ids", []):
+            p = self.precedents.get(pid)
+            if p and scope_mod.applies_now(p, self.event.customer, self.event.received_at):
+                out.append({"label": "한정 판례", "detail": f"{pid}: 사장님이 정한 '{scope_mod.describe(scope_mod.scope_of(p), p.get('customer', ''))}' "
+                            "범위 안이에요(이 메시지의 손님·받은 날로 계산)"})
+        out.append(dict(NOT_CHECKED))
+        return out
 
     # --- 쓰기 도구(일정·장부) 공용: 승인 화면(runner.py)과 도구 본문이 같은 함수로 본다 ---
 
-    def remember_when(self, value: object) -> None:
+    def remember_when(self, value: object, src: str = "가게 공유 기록") -> None:
         """공유 기록에 적힌 날짜·시각("2026-12-15", "2026-12-15T15:00")을 허용 장부에 넣는다. 모양이 이상하면 넘어간다."""
         try:
             t = _iso(str(value))
         except ValueError:
             return
         if "T" in str(value):
-            self.remember_at(t)
+            self.remember_at(t, src=src)
         else:
-            self.remember("date", _date_time(t)[0])
+            self.remember("date", _date_time(t)[0], src=src)
 
-    def remember_amounts(self, value: object) -> None:
+    def remember_amounts(self, value: object, src: str = "가게 공유 기록") -> None:
         """공유 기록의 금액(정수 하나, 또는 계산값 목록)을 허용 장부에 넣는다."""
         if isinstance(value, list):
             for v in value:
-                self.remember_amounts(v)
+                self.remember_amounts(v, src)
         elif isinstance(value, int) and not isinstance(value, bool) and value > 0:
-            self.remember("won", value)
+            self.remember("won", value, src=src)
 
     def remember_calc(self, labeled: dict[str, int] | None = None, *values: int) -> None:
         """계산 도구가 낸 금액을 인계용으로 적어 둔다(초안 허용 장부와는 따로)."""
@@ -701,8 +899,8 @@ def make_tools(s: JudgeSession) -> list:
             s.events.append(f"classify:{facts['kind']}")
             if facts.get("target_at"):
                 d = _iso(facts["target_at"])
-                s.remember_at(d)
-            s.remember("count", *[i["qty"] for i in facts["items"]])
+                s.remember_at(d, src="손님 문자 분류")
+            s.remember("count", *[i["qty"] for i in facts["items"]], src="손님 문자 분류")
 
     @tool
     def classify_message() -> str:
@@ -752,16 +950,16 @@ def make_tools(s: JudgeSession) -> list:
                 case = h["cases"][target]
                 old = case["facts"] if old_index is None else case["facts_history"][old_index]
                 new = linking.merge_facts(old, s.facts) if s.facts["kind"] == "정정" else old
-                s.remember("count", *[i["qty"] for i in old.get("items", [])])  # "4개 → 2개" 처럼 옛 수량도 말할 수 있다
+                s.remember("count", *[i["qty"] for i in old.get("items", [])], src="이어진 건 기록")  # "4개 → 2개" 처럼 옛 수량도 말할 수 있다
                 # 정정 메시지엔 날짜가 없어도 그 건의 배달일·수업일은 초안에 다시 쓸 수 있다 ("내일(12/15) 그대로")
                 for f in (old, new):
                     if f.get("target_at"):
                         d = _iso(f["target_at"])
-                        s.remember_at(d)
+                        s.remember_at(d, src="이어진 건 기록")
                 s.link = {"relation": s.facts["kind"], "case_id": target, "old_facts": old, "new_facts": new,
                           "changes": linking.diff_facts(old, new)}
                 if s.facts["kind"] == "정정":
-                    s.remember("count", *[i["qty"] for i in new.get("items", [])])
+                    s.remember("count", *[i["qty"] for i in new.get("items", [])], src="이어진 건 기록")
         else:
             s.link = {"relation": "새 건", "case_id": None}
         s.events.append(f"link:{s.link['relation']}")
@@ -771,6 +969,14 @@ def make_tools(s: JudgeSession) -> list:
         """지금 메시지가 이전 건과 어떤 관계인지 코드가 확인한다: 같은 내용 재전송(중복), 정정(바뀐 점), 새 건."""
         ensure_link()
         return json.dumps(s.link, ensure_ascii=False)
+
+    def thanks_case() -> bool:
+        """감사·후기 답장 길인가: 사장님이 켰고, 분류가 감사·잡담이고, 같은 문자 재전송이 아니다.
+        켜져 있을 때만 분류·연결을 코드가 먼저 확인한다. 꺼져 있으면 아무것도 부르지 않는다(지금과 같은 길)."""
+        if not s.thanks_on():
+            return False
+        ensure_link()
+        return (s.facts or {}).get("kind") == "감사·잡담" and not str((s.link or {}).get("relation", "")).startswith("중복")
 
     @tool
     def calc_quote(
@@ -821,11 +1027,11 @@ def make_tools(s: JudgeSession) -> list:
             new_sig = _sig(nf.get("items", []), nf.get("distance_km"))
             old_quote_only = old_sig != new_sig and _sig(items, distance_km) == old_sig
         if not old_quote_only:
-            s.remember("won", *q.numbers().values())
+            s.remember("won", *q.numbers().values(), src="계산 도구(견적)")
             s.remember_calc(q.numbers())
-            s.remember("count", *[ln["qty"] for ln in q.lines])
+            s.remember("count", *[ln["qty"] for ln in q.lines], src="계산 도구(견적)")
             if rate is not None:
-                s.remember("ratio", rate)
+                s.remember("ratio", rate, src="계산 도구(견적)")
         out: dict[str, Any] = {"lines": q.lines, "subtotal": q.subtotal, "delivery": q.delivery,
                                "deposit": q.deposit, "deposit_rule": q.deposit_rule, "problems": q.problems}
         # 정정이면 정정 전 견적도 같은 기준으로 다시 계산해서 바뀐 숫자를 보여준다
@@ -870,14 +1076,14 @@ def make_tools(s: JudgeSession) -> list:
         s.events.append("calc_refund")
         # 전체 회차·들은 회차는 코드가 가게 자료에서 찾아 계산에 쓴 값이라 초안에 "8회 중 3회"로 쓸 수 있다.
         # 결과 글에도 넣어 AI가 이 값을 그대로 옮기게 한다. (학원 A4: '8회 중 3회'가 장부에 없어 막혔다)
-        s.remember("count", r["sessions_total"], r["sessions_attended"])
+        s.remember("count", r["sessions_total"], r["sessions_attended"], src="계산 도구(환불)")
         sessions = {"sessions_attended": r["sessions_attended"], "sessions_total": r["sessions_total"]}
         if res.amount is None:
             return json.dumps({"amount": None, **sessions, "rule": res.rule, "note": "계획서에 없는 구간이다. 물음으로 기록하라."},
                               ensure_ascii=False)
-        s.remember("won", res.amount, r["paid"])
+        s.remember("won", res.amount, r["paid"], src="계산 도구(환불)")
         s.remember_calc(None, res.amount)
-        s.remember("ratio", *[b.rate for b in bs])
+        s.remember("ratio", *[b.rate for b in bs], src="계산 도구(환불)")
         return json.dumps({"amount": res.amount, "paid": r["paid"], **sessions, "rule": res.rule}, ensure_ascii=False)
 
     @tool
@@ -909,9 +1115,9 @@ def make_tools(s: JudgeSession) -> list:
             sh = calc.share(base_won, rate)
         except ValueError as e:
             return _refuse([str(e)])
-        s.remember("won", sh.amount)
+        s.remember("won", sh.amount, src="계산 도구(비율)")
         s.remember_calc(None, sh.amount)
-        s.remember("ratio", rate)
+        s.remember("ratio", rate, src="계산 도구(비율)")
         s.events.append("calc_share")
         return json.dumps({"amount": sh.amount, "rule": sh.rule}, ensure_ascii=False)
 
@@ -940,7 +1146,7 @@ def make_tools(s: JudgeSession) -> list:
         if problems:
             return _refuse(problems)
         res = calc.add(amounts)
-        s.remember("won", res.total)
+        s.remember("won", res.total, src="계산 도구(더하기)")
         s.remember_calc(None, res.total)
         s.events.append("calc_add")
         return json.dumps({"total": res.total, "rule": res.rule}, ensure_ascii=False)
@@ -952,7 +1158,7 @@ def make_tools(s: JudgeSession) -> list:
             t = calc.next_weekday_time(_iso(after), weekday, hhmm)
         except ValueError:
             return _refuse(["after 는 ISO 시각, weekday 는 '월'~'일' 한 글자, hhmm 은 'HH:MM'"])
-        s.remember_at(t)
+        s.remember_at(t, src="계산 도구(다음 시각)")
         return t.isoformat()
 
     @tool
@@ -972,7 +1178,7 @@ def make_tools(s: JudgeSession) -> list:
             t = calc.shift_date(_iso(base), days, hhmm)
         except (ValueError, OverflowError):  # OverflowError: days 가 너무 커서 날짜를 넘을 때
             return _refuse(["base 는 ISO 날짜·시각, hhmm 은 'HH:MM', days 는 앞뒤 며칠"])
-        s.remember_at(t)
+        s.remember_at(t, src="계산 도구(날짜)")
         s.events.append("shift_date")
         return t.isoformat()
 
@@ -1007,6 +1213,7 @@ def make_tools(s: JudgeSession) -> list:
             return _refuse([f"판단표는 메시지당 한 번이다. 이미 '{s.table['action']}'으로 정해졌다"])
         if not requests:
             return _refuse(["손님 요청을 하나 이상 적어라"])
+        thanks = thanks_case()
         by_id = {c["id"]: c for c in r["plan"]["clauses"]}
         problems = []
         known_p = {p["id"] for p in s.precedents.all()}
@@ -1035,7 +1242,12 @@ def make_tools(s: JudgeSession) -> list:
                      if (answer_pid and answer_pid in n.precedent_ids) or any(now.get(p) is True for p in n.precedent_ids)]
         open_ = [n for n in requests if (not n.clause_ids and n not in by_answer) or n.missing.strip()]
         cited = sorted({c for n in requests for c in n.clause_ids})
-        if s.plan_stale():
+        if thanks:
+            # 감사·후기 답장(사장님이 켬): 근거 조항이 없어도 물음으로 보내지 않는다. 늘 사장님 승인 화면을 거친다.
+            # 계획서가 낡았으면 감사 문자 하나로 사장님을 부르지 않고 침묵한다.
+            action, why = (("침묵", "계획서가 낡아 감사 답장을 쓰지 않아요") if s.plan_stale()
+                           else ("승인 요청", "사장님이 켠 감사·후기 답장이라 사장님 승인을 받아요"))
+        elif s.plan_stale():
             action, why = "물음", "계획서가 낡았어요"
         elif open_:
             action = "물음"
@@ -1052,10 +1264,15 @@ def make_tools(s: JudgeSession) -> list:
             action, why = "처리", f"근거 조항 {', '.join(cited)} 대로 할 수 있어요"
         s.table = {"requests": [n.model_dump() for n in requests], "action": action, "why": why, "clause_ids": cited,
                    "plan_version": r["version"]}
+        if thanks:
+            s.table["thanks_reply"] = True
         s.events.append(f"table:{action}")
         hint = {"물음": "물음으로 기록하고 question 에 한 줄로 물어라.",
                 "승인 요청": "승인 요청으로 기록하고 손님에게 실제로 답하는 초안을 send_message 로 올려라.",
-                "처리": "처리로 기록하고 보낼 게 있으면 send_message 로 올려라."}[action]
+                "처리": "처리로 기록하고 보낼 게 있으면 send_message 로 올려라.",
+                "침묵": "침묵으로 기록하고 답장을 쓰지 마라."}[action]
+        if thanks and action == "승인 요청":
+            hint = "승인 요청으로 기록하고 숫자 없는 짧은 감사 답장 초안을 send_message 로 올려라."
         if "send_message" not in s.owner.capabilities and action != "물음":
             mine = ", ".join(t for t in WRITE_TOOLS if t in s.owner.capabilities)
             hint = f"{action}(으)로 기록하고 할 일을 {mine} 로 올려라."
@@ -1080,6 +1297,22 @@ def make_tools(s: JudgeSession) -> list:
         자세한 사정은 reason 에 둔다."""
         if s.decision is not None:
             return _refuse(["이 메시지는 이미 판단을 기록했다"])
+        # 감사·후기 답장(사장님이 켬): 행동은 코드가 정한다. 답장이면 늘 승인 요청(AI가 처리로 내도),
+        # 같은 문자 재전송이거나 계획서가 낡았으면 침묵. 꺼져 있으면 이 블록은 아무것도 안 한다.
+        ai_action, thanks_reply = action, False
+        if s.thanks_on() and action in ("처리", "승인 요청"):
+            ensure_link()
+            if (s.facts or {}).get("kind") == "감사·잡담":
+                link0 = s.link or {}
+                if str(link0.get("relation", "")).startswith("중복"):
+                    action = "침묵"
+                    duplicate_of = link0.get("case_id") or link0.get("pending_id")
+                    reason = f"[코드] 같은 문자가 다시 와서 답하지 않았어요. 원래 판단: {reason}"
+                elif s.plan_stale():
+                    action = "침묵"
+                    reason = f"[코드] 계획서가 낡아 감사 답장을 쓰지 않았어요. 원래 판단: {reason}"
+                else:
+                    action, thanks_reply = "승인 요청", True
         if action == "물음" or question is not None:
             problems = guardrails.check_question(question or "")
             if problems:
@@ -1131,6 +1364,12 @@ def make_tools(s: JudgeSession) -> list:
         }
         if action == "물음" and question:
             record["question"] = question.strip()
+        if thanks_reply:
+            record["thanks_reply"] = True  # 근거 조항 없이 승인 요청인 까닭: 사장님이 켠 감사·후기 답장
+        if ai_action != action:
+            record["ai_action"] = ai_action  # AI 가 낸 행동을 코드가 바꿨다
+        if s.tone_on():
+            record["tone_used"] = True  # 이 판단 때 프롬프트에 사장님 말투 메모가 있었다
         if s.table is not None and action != "침묵":
             record["requests"] = s.table["requests"]
             record["decided_by"] = "판단표(코드)"
@@ -1180,6 +1419,10 @@ def make_tools(s: JudgeSession) -> list:
         s.decision = record
         s.events.append(f"decision:{record['action']}")
         msg = f"기록함: {record['action']}"
+        if record.get("ai_action"):
+            msg += f" (코드가 {record['ai_action']} → {record['action']}(으)로 바꿈)"
+        if record.get("thanks_reply"):
+            msg += ". 사장님이 켠 감사·후기 답장: 숫자 없는 짧은 초안을 send_message 로 올려라(승인 화면을 거친다)"
         if record.get("escalated_from"):
             msg += f" (코드가 {record['escalated_from']} → 물음으로 바꿈: {record['reason']})"
         if record["case_id"]:
@@ -1253,7 +1496,7 @@ def make_tools(s: JudgeSession) -> list:
             return _refuse([str(e)])
         # 센 건수와 일정표에 있던 시각은 코드 값이라 근거가 된다. 물어본 시각 자체는 넣지 않는다
         # (넣으면 아무 시각이나 물어서 근거를 만들 수 있다).
-        s.remember("count", r["same_time_count"], r["window_count"], r["day_count"])
+        s.remember("count", r["same_time_count"], r["window_count"], r["day_count"], src="일정 충돌 확인")
         for x in r["overlaps"]:
             s.remember_when(x["scheduled_at"])
         s.events.append(f"check_schedule_slot:{r['same_time_count']}")
@@ -1344,7 +1587,7 @@ def build_judge_agent(model: BaseChatModel, session: JudgeSession):
     return create_deep_agent(
         model=model,
         tools=make_tools(session),
-        system_prompt=system_prompt_for(session.owner),
+        system_prompt=system_prompt_for(session.owner, session.settings),
         interrupt_on=interrupt_map(session.owner),
         checkpointer=InMemorySaver(),
         name="flow-sentinel-judge",
@@ -1371,7 +1614,7 @@ def new_session(owner: Owner, state_dir: Path, classifier: Classifier, event: Ev
     return JudgeSession(
         owner=owner, plans=PlanStore(state_dir, owner.id), history=HistoryStore(state_dir, owner.id),
         precedents=PrecedentStore(state_dir, owner.id), classifier=classifier, event=event,
-        shop=ShopStore(state_dir, owner.shop_id),
+        shop=ShopStore(state_dir, owner.shop_id), settings=settings_mod.load_settings(state_dir, owner.id),
     )
 
 

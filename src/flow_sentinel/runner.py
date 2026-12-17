@@ -106,6 +106,9 @@ class SendRequest:
     # 어떤 쓰기 도구의 승인 화면인가. 문자가 아니면 text 는 보낼 초안 대신 코드가 만든 사람용 한 줄이다.
     tool_name: str = "send_message"  # send_message | record_schedule | record_ledger
     payload: dict[str, Any] = field(default_factory=dict)  # 도구 인자 원본 (화면에서 칸별로 보여줄 때)
+    # 코드가 확인한 것: 이 화면을 띄우기 전에 코드가 실제로 돌려서 통과한 검사만 [{"label", "detail"}] (카드 23).
+    # AI 가 쓴 글은 여기 없다. 맨 끝은 '문장 표현과 말투는 코드가 확인하지 않아요' 고정 한 줄.
+    checks: list[dict] = field(default_factory=list)
 
 
 def render_request(req: SendRequest) -> str:
@@ -125,6 +128,9 @@ def render_request(req: SendRequest) -> str:
     lines.append(f"│ 계획서상 사장님 승인 조항: {need}")
     lines.append("│ " + {"record_schedule": "스케줄 반영 내용:", "record_ledger": "장부 기록 내용:"}.get(req.tool_name, "보낼 초안:"))
     lines += [f"│   {t}" for t in req.text.splitlines() or [""]]
+    if req.checks:
+        lines.append("│ 코드가 확인한 것:")
+        lines += [f"│   · {c['label']}: {c['detail']}" for c in req.checks]
     if send:
         lines.append("└─ [y] 승인(보낸다)  [n] 거절(안 보내고 사유를 판례로)  [c] 취소(이 건을 끝낸다)")
     else:
@@ -596,6 +602,8 @@ class _Gate:
         # 3) 코드 가드레일: 걸리는 초안·일정·장부는 사장님께 보여주지도 않는다
         problems = s.action_problems(name, args, check_approval=False)
         if problems:
+            if send and (s.decision or {}).get("thanks_reply") and not s.thanks_blocked:
+                return self._end_thanks(problems, text)
             return self._block(problems, text, name)
 
         cid, case = s.current_case()  # type: ignore[misc]  # 가드레일이 건이 있는지 확인했다
@@ -610,7 +618,7 @@ class _Gate:
             action=dec.get("action", ""), reason=dec.get("reason", ""),
             precedents=[cited_p[p] for p in dec.get("precedent_ids", []) if p in cited_p],
             owner_answer=dict(s.owner_answer) if s.owner_answer else None,
-            tool_name=name, payload=args,
+            tool_name=name, payload=args, checks=s.action_checks(name, args),
         )
         decision, reason = self.approver.decide(sr)
         self.out.owner.append(LABEL[decision] + (f": {reason}" if reason else ""))
@@ -707,6 +715,21 @@ class _Gate:
         # 배운 것 AI 는 창구가 이 한 장을 실제로 보여줄 때(lesson 을 읽을 때) 부른다
         return ScopeQuestion(event=s.event, precedent=p, request=req, attempt=attempt, options=options,
                              suggest=lambda: scope_mod.suggest_lesson(self.lesson_writer(), inputs))
+
+    def _end_thanks(self, problems: list[str], text: str) -> dict:
+        """감사·후기 답장 초안이 코드에 막혔다. 다시 쓰게 하거나 사장님께 묻지 않고, 이 메시지를 침묵으로 끝낸다.
+        (감사 문자 하나로 사장님을 부르지 않는다. 판단 기록은 침묵 한 줄을 더 남겨 화면·결과가 침묵으로 보이게 한다)"""
+        s = self.s
+        out = self._block(problems, text, "send_message",
+                          then="이 감사 문자는 답장하지 않고 침묵으로 끝났다(코드가 기록함). 다시 보내지 말고 여기서 끝내라.")
+        s.thanks_blocked = True
+        rec = {"event_id": s.event.id, "customer": s.event.customer, "action": "침묵",
+               "reason": "[코드] 감사 답장 초안이 코드 검사에 막혀 답하지 않고 침묵으로 끝냈어요",
+               "clause_ids": [], "precedent_ids": [], "case_id": (s.decision or {}).get("case_id"),
+               "thanks_reply": True, "ended_by": "코드"}
+        s.history.add_decision(rec)
+        s.decision = rec
+        return out
 
     def _block(self, problems: list[str], text: str, tool_name: str = "send_message", then: str | None = None) -> dict:
         send = tool_name == "send_message"
