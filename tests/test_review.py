@@ -54,7 +54,7 @@ def test_fake_owner_prompt_has_memo_questions_and_no_invention_rule():
 def test_example_answer_files_are_valid():
     root = Path(__file__).resolve().parents[1]
     files = list((root / "data" / "owners").glob("*/answers.plan.json"))
-    assert len(files) == 2
+    assert len(files) == 4
     for f in files:
         data = json.loads(f.read_text(encoding="utf-8"))
         assert data["owner_memo"]

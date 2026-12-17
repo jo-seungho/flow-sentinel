@@ -13,6 +13,11 @@
 | `stock.json` / `timetable.json`, `students.json` | 읽기 도구가 조회할 사실 데이터 (2단계부터 사용). 숫자는 시연용 고정값. 꽃집 `stock.json` 의 `payment` 는 선금 입금 계좌(시연용 가짜 계좌). 초안의 계좌·전화번호는 이 자료나 고객 메시지에 있는 번호여야 보낼 수 있다 |
 | `events/NN_<번호>.json` | 고객 메시지 한 통 = 이벤트 하나. `run` 이 파일 이름 순서대로 재생한다. `scene` 은 사람용 장면 설명이라 에이전트에게 안 보여준다. 번호는 `plan/PLAN.md` 5절 장면 표와 같다 |
 
+| 폴더 | 내용 |
+|---|---|
+| `owners/flower_schedule/` | 꽃집(`shop_id` flower)의 예약 스케줄 직원. 배달 일정을 가게 공유 일정표에 올린다(`record_schedule`). 문자 FS1~FS6, `hidden_gaps.json` 없음. `procedure.md` 는 12/17 초안(자기 확인 전) |
+| `owners/flower_ledger/` | 꽃집의 매입·매출 정산 직원. 매출·매입·환불을 가게 공유 장부에 적는다(`record_ledger`). 문자 FL1~FL5, `hidden_gaps.json` 없음. `procedure.md` 는 12/17 초안(자기 확인 전) |
+
 `procedure.md` 두 개는 자기가 직접 쓴 사장님 메모 원문이다(맞춤법 틀린 것도 의도). 바꾸면 절차 해시가 달라져 기존 계획서가 stale 로 표시된다.
 `answers.plan.json` 의 메모는 Claude 초안을 자기가 확인·수정한 것이다(12/11).
 
