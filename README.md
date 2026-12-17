@@ -151,6 +151,12 @@ AI가 '물음'으로 끝낸 메시지의 답은 `questions` 에 적는다(`answe
 }
 ```
 
+판례의 적용 범위("어디까지 적용할까요?")는 거절·취소 칸이나 `questions` 칸에 `scope` 로 적을 수 있다(선택).
+`{"kind": "once"}`(이번만) / `{"kind": "limited", "who": "customer" 또는 "everyone", "until": "YYYY-MM-DD", "this_week", "this_month" 또는 null}`(한정) /
+`{"kind": "rule"}`(앞으로 계속, `promote: true` 와 같다). `this_week`·`this_month` 는 코드가 그 문자 받은 날로 그 주 일요일·그 달 말일로 바꾼다.
+`lesson` 에는 AI가 쓴 '배운 것' 대신 남길 사장님 문장을 적는다(선택). `promote` 와 `scope.kind` 가 어긋나면(예: `promote: true` 인데 `once`) 시작 전에 멈춘다.
+`scope`·`lesson` 이 없는 칸은 예전처럼 `promote` 로 "규칙으로 넣을까요?"에 답한다.
+
 ### 판례를 규칙으로
 
 판례는 저절로 규칙이 되지 않는다. 사장님이 두 번 고른 것만 계획서가 된다.

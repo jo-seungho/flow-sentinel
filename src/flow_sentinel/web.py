@@ -52,8 +52,9 @@ from .guardrails import LEDGER_KEY_PREFIX, SCHEDULE_KEY_PREFIX
 from .history import HistoryStore, PrecedentStore
 from .judge_agent import Classifier, Event, load_events
 from .plan_agent import PlanCancelled, run_plan
+from . import scope as scope_mod
 from .promote import PromotionView
-from .runner import PROMOTE_QUESTION, QuestionRequest, SendRequest, run_events
+from .runner import PROMOTE_QUESTION, SCOPE_QUESTION, QuestionRequest, ScopeQuestion, SendRequest, run_events
 from .shop_store import ShopStore
 from .storage import (
     CAPABILITIES, NEW_SHOPS, SHOP_INFO, Owner, PlanStore, create_shop, list_new_shops, list_owners, load_owner,
@@ -65,9 +66,9 @@ KST = timezone(timedelta(hours=9))
 
 # 화면에서 넣는 글의 최대 글자 수. 넘으면 한 줄 안내로 거절한다. (나중에 바꾸기 쉽게 한곳에 모음)
 LIMITS = {"name": 30, "procedure": 4000, "store": 4000, "customer": 30, "text": 1000,
-          "shop_id": 30, "shop_name": 30, "role": 30}
+          "shop_id": 30, "shop_name": 30, "role": 30, "lesson": 300}
 LIMIT_KO = {"name": "가게 이름", "procedure": "사장님 문장", "store": "가게 자료", "customer": "손님 이름", "text": "문자 내용",
-            "shop_id": "가게 번호", "shop_name": "소속 가게 이름", "role": "역할"}
+            "shop_id": "가게 번호", "shop_name": "소속 가게 이름", "role": "역할", "lesson": "배운 것"}
 DIRECT_PREFIX = "M"  # 화면에서 직접 넣은 문자의 엔진 번호: M1, M2 ... (준비된 문자 번호와 겹치면 건너뛴다)
 
 
@@ -332,6 +333,22 @@ class WebOwner:
             "event": {"id": req.event.id, "customer": req.event.customer}})
         return bool(a["yes"])
 
+    def ask_scope(self, q: ScopeQuestion) -> dict:
+        """'규칙으로 넣을까요?' 카드(kind promote)를 '어디까지 적용할까요?'로 넓힌다. 예전 칸은 그대로 두고 새 칸을 더한다.
+        답은 새 모양({decision: once|limited|rule, who, until, lesson})과 예전 모양({yes: true/false})을 둘 다 받는다."""
+        p = q.precedent
+        a = self.app.ask(self.shop, "promote", {
+            "question": PROMOTE_QUESTION.format(pid=p["id"]), "precedent_id": p["id"],
+            "event": {"id": q.event.id, "customer": q.event.customer},
+            "scope_question": SCOPE_QUESTION,
+            "attempt": q.attempt, "tool_name": getattr(q.request, "tool_name", None),
+            "owner_decision": {"decision": p.get("decision"), "reason": p.get("reason")},
+            "lesson": q.lesson, "lesson_note": q.note,
+            "scope_options": q.options, "suggested": q.suggested})
+        if "yes" in a:
+            return {"kind": "rule" if a["yes"] else "once", "lesson": None}
+        return a
+
     def review_promotion(self, view: PromotionView) -> str:
         return self.app.ask(self.shop, "promotion", promotion_card(view))["decision"]
 
@@ -371,9 +388,21 @@ def _check_answer(kind: str, pending: dict, body: dict) -> dict:
             raise UserError("어떻게 할지 적어 주세요. 지금 정하기 어려우면 [나중에 볼게요]를 눌러 주세요.")
         return {"answer": answer}
     if kind == "promote":
-        if not isinstance(body.get("yes"), bool):
-            raise UserError("네 또는 아니요를 골라 주세요.")
-        return {"yes": body["yes"]}
+        if isinstance(body.get("yes"), bool):  # 예전 모양: 네(규칙으로) / 아니요(이번만)
+            return {"yes": body["yes"]}
+        received = (pending.get("scope_options") or {}).get("received_date")
+        if body.get("decision") not in scope_mod.KINDS or not received:
+            raise UserError("네 또는 아니요를 골라 주세요." if not received else "이번만·한정·앞으로 계속 중 하나를 골라 주세요.")
+        until = body.get("until")
+        if until == "date":
+            raise UserError("기한 날짜를 YYYY-MM-DD 로 적어 주세요.")
+        try:  # 날짜와 '받은 날 이후'는 코드가 확인한다
+            sc = scope_mod.normalize_scope({"kind": body["decision"], "who": body.get("who"), "until": until}, received)
+        except scope_mod.ScopeError as e:
+            raise UserError(f"{e}.") from None
+        if body.get("lesson") is not None and not isinstance(body["lesson"], str):
+            raise UserError("배운 것은 글자로 적어 주세요.")
+        return {**sc, "lesson": _limit(body, "lesson", required=False) or None}
     if kind == "promotion":
         if body.get("decision") not in ("approve", "reject"):
             raise UserError("새 계획서로 쓸지, 지금 계획서 그대로 둘지 골라 주세요.")
@@ -658,6 +687,8 @@ class WebApp:
         events_log, plan_log = shop.snapshot()
 
         order = [eid for eid in done + ([running] if running in events and running not in done else []) if eid in events]
+        # 한정 판례의 '기한 지남' 기준: 이 직원이 마지막으로 받은 문자의 받은 때, 없으면 지금 (시연 문자는 날짜가 고정이라)
+        as_of = events[order[-1]].received_at if order else datetime.now(KST).isoformat(timespec="seconds")
         labels = number_labels(order, [p["id"] for p in precedents])
         executed = _executed_actions(hist, shop.outbox())
         received = []
@@ -729,7 +760,11 @@ class WebApp:
             "precedents": [{k: p.get(k) for k in ("id", "customer", "case_id", "decision", "reason")}
                            | {"situation": relabel(p.get("situation", ""), labels),
                               "event_id": _precedent_event_id(p, hist, events),
-                              "promotion": p.get("promotion")} for p in precedents],
+                              "promotion": p.get("promotion"),
+                              # 카드 21: 배운 것과 적용 범위. 옛 판례(새 칸 없음)는 규칙이 됐으면 rule, 아니면 이번만으로 본다
+                              "lesson": p.get("lesson"), "lesson_by": p.get("lesson_by"),
+                              "scope": scope_mod.scope_of(p), "clause_ids": p.get("clause_ids", []),
+                              "expired": scope_mod.expired(p, as_of)} for p in precedents],
             "pending": pending, "busy": busy, "error": error,
             # 여기부터 설계서 7.1 의 새 키 (가게 → AI 직원, 가게 공유 기록, 숫자판). 숫자는 전부 코드가 기록을 세어 낸다
             "shops_grouped": self._shops_grouped(),

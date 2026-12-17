@@ -10,7 +10,7 @@
 | 2 | 멱등키 | send_key, check_not_sent |
 | 2 | 침묵 검증 | check_silence |
 | 3 | 읽고 나서만 판단 | check_read_first, check_precedents_read |
-| + | 판례 인용 범위 | check_precedent_ids |
+| + | 판례 인용 범위 (한정 판례는 손님·기한) | check_precedent_ids |
 | + | 끝난 건엔 안 보냄 | check_case_open |
 | + | 일정 반영·장부 기록 (승인 화면 전) | check_schedule_action, check_ledger_action |
 
@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 from fractions import Fraction
 
-from . import numbers
+from . import numbers, scope
 from .shop_store import _parse_when  # 날짜·시각 모양은 가게 저장소와 똑같은 규칙으로 본다
 
 # 초안에서 대조하는 숫자 종류. 퍼센트와 분수는 같은 '비율'로 본다.
@@ -382,12 +382,16 @@ def check_case_open(status: str, case_id: str) -> list[str]:
 # ---------- 판례 인용 범위 ----------
 
 
-def check_precedent_ids(precedents: list[dict], cited: list[str], target_case: str | None) -> list[str]:
+def check_precedent_ids(precedents: list[dict], cited: list[str], target_case: str | None,
+                        customer: str | None = None, received_at: str | None = None) -> list[str]:
     """근거로 댄 판례가 실제로 있고, '취소' 판례면 같은 건일 때만 댈 수 있다.
 
     취소는 사장님이 그 건 하나를 끝낸 판정이다(예: "그 주는 휴강이라 보강 안 잡아").
     다른 날·다른 건의 메시지에 끌어오면 사장님이 하지 않은 판정을 만들어내는 셈이다.
     거절 판례("단골이라 이번만 반액")는 비슷한 상황의 참고라 다른 건에도 댈 수 있다. 맞는 상황인지는 AI가 고르고 기록에 남는다.
+
+    사장님이 적용 범위를 '한정'으로 고른 판례(scope.py)는 이 메시지의 손님·받은 날로 코드가 해당 여부를 계산한다.
+    해당하면 취소 판례라도 댈 수 있고, 해당하지 않으면(다른 손님, 기한 지남) 댈 수 없다.
     """
     by_id = {p["id"]: p for p in precedents}
     problems = []
@@ -395,6 +399,16 @@ def check_precedent_ids(precedents: list[dict], cited: list[str], target_case: s
         p = by_id.get(pid)
         if p is None:
             problems.append(f"판례 {pid} 는 없어요")
+            continue
+        now = scope.applies_now(p, customer, received_at) if customer is not None and received_at else None
+        if now is True:
+            continue
+        if now is False:
+            problems.append(
+                f"판례 {pid} 는 사장님이 '{scope.describe(scope.scope_of(p), p.get('customer', ''))}'(으)로 정한 판례인데 "
+                f"이 메시지엔 해당하지 않아요({scope.not_applies_reason(p, customer, received_at)}). "  # type: ignore[arg-type]
+                "근거로 대지 말고 계획서로 판단하고, 애매하면 물음으로 남겨 주세요"
+            )
         elif p["decision"] == "취소" and p["case_id"] != target_case:
             problems.append(
                 f"판례 {pid} 는 건 {p['case_id']} 하나를 끝낸 취소 판정이라 이 메시지의 근거가 아니에요. "
