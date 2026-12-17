@@ -1,0 +1,44 @@
+{
+  "_note": "run --answers 재현용(카드 15 초안, 12/17. 자기 확인 전). 모양은 flower/answers.run.json 과 같다(approvals: AI가 묻지 않고 바로 반영하려 한 일, questions: AI가 물음으로 끝낸 일의 사장님 답과 이어 쓴 일의 답 then). AI에게는 안 보여준다. 일정 추가 한 번에 승인 하나만 적었다. AI가 일정과 함께 손님 문자까지 보내려 하면 그 문자는 답이 없어 보류된다. FS3 은 같은 시각 2건이 찬 뒤의 세 번째 일정이라 거절하고, 앞으로도 지킬 규칙이라 규칙으로 올린다(promote true, 새 계획서 승인). AI가 반영하지 않고 물음으로 끝내면 questions.FS3 의 같은 답이 판례가 되고 같은 규칙으로 올린다. FS5 는 일요일 예외라 AI가 물을 때의 답이고, 이번만이라 규칙으로는 아니요다.",
+  "approvals": {
+    "FS1": [
+      {
+        "decision": "approve"
+      }
+    ],
+    "FS2": [
+      {
+        "decision": "approve"
+      }
+    ],
+    "FS3": [
+      {
+        "decision": "reject",
+        "message": "그 시간은 꽉 찼어. 16시 이후만 되고, 다음부터도 1시간 뒤로 안내해.",
+        "promote": true,
+        "promote_review": "approve"
+      }
+    ],
+    "FS6": [
+      {
+        "decision": "approve"
+      }
+    ]
+  },
+  "questions": {
+    "FS3": {
+      "answer": "그 시간은 꽉 찼어. 16시 이후만 되고, 다음부터도 1시간 뒤로 안내해.",
+      "promote": true,
+      "promote_review": "approve"
+    },
+    "FS5": {
+      "answer": "결혼식이면 이번엔 내가 직접 갈게. 일정표에 올려 줘.",
+      "promote": false,
+      "then": [
+        {
+          "decision": "approve"
+        }
+      ]
+    }
+  }
+}

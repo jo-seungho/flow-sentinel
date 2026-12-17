@@ -18,6 +18,11 @@ uv run pytest                 # 키 없이 도는 테스트. 전부 통과해야
 cp .env.example .env          # ANTHROPIC_API_KEY 를 채운다 (LangSmith 키는 선택)
 uv run flow-sentinel plan --owner flower  --answers data/owners/flower/answers.plan.json
 uv run flow-sentinel run  --owner flower  --answers data/owners/flower/answers.run.json
+# 꽃집 새 직원 둘은 주문 직원 다음에 이 순서로 (앞 직원이 남긴 인계 기록을 뒤 직원이 읽는다)
+uv run flow-sentinel plan --owner flower_schedule --answers data/owners/flower_schedule/answers.plan.json
+uv run flow-sentinel run  --owner flower_schedule --answers data/owners/flower_schedule/answers.run.json
+uv run flow-sentinel plan --owner flower_ledger   --answers data/owners/flower_ledger/answers.plan.json
+uv run flow-sentinel run  --owner flower_ledger   --answers data/owners/flower_ledger/answers.run.json
 uv run flow-sentinel plan --owner academy --answers data/owners/academy/answers.plan.json
 uv run flow-sentinel run  --owner academy --answers data/owners/academy/answers.run.json
 uv run flow-sentinel eval     # 함정 메시지 19개 × 3회 판단 정확도

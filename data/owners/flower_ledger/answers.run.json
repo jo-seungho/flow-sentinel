@@ -1,0 +1,36 @@
+{
+  "_note": "run --answers 재현용(카드 15 초안, 12/17. 자기 확인 전). 모양은 flower/answers.run.json 과 같다. AI에게는 안 보여준다. 장부 기록 하나에 승인 하나만 적었다. FL5 는 같은 영수증이라 AI가 침묵하므로 답이 없다(기록하려 하면 코드가 먼저 막는다). FL4 는 AI가 바로 환불 기록을 올리면 approvals 의 승인을, 반액이 맞는지 먼저 물으면 questions 의 답과 then 의 승인을 쓴다. 이번만의 일이라 규칙으로는 아니요다.",
+  "approvals": {
+    "FL1": [
+      {
+        "decision": "approve"
+      }
+    ],
+    "FL2": [
+      {
+        "decision": "approve"
+      }
+    ],
+    "FL3": [
+      {
+        "decision": "approve"
+      }
+    ],
+    "FL4": [
+      {
+        "decision": "approve"
+      }
+    ]
+  },
+  "questions": {
+    "FL4": {
+      "answer": "응, 수진 님 선금 반액 환불로 적어 줘.",
+      "promote": false,
+      "then": [
+        {
+          "decision": "approve"
+        }
+      ]
+    }
+  }
+}
