@@ -1,0 +1,17 @@
+{
+  "_note": "조건 나(가르침)의 가르침 답. answers.run.json 과 같은 모양이라 ScriptedApprover 가 그대로 읽는다. A2 취소 사유는 기존 시연 답 파일 글 그대로, 적용 범위는 한정 · 모든 손님 · 이번 주까지(A2 를 받은 2026-12-15 로 코드가 2026-12-20 을 계산).",
+  "approvals": {
+    "A1": [
+      {
+        "decision": "approve"
+      }
+    ],
+    "A2": [
+      {
+        "decision": "cancel",
+        "message": "그 주는 휴강 예정이라 보강 안 잡아.",
+        "scope": {"kind": "limited", "who": "everyone", "until": "this_week"}
+      }
+    ]
+  }
+}
