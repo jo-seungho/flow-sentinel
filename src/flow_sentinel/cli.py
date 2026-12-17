@@ -1,4 +1,4 @@
-"""명령줄 입구: `flow-sentinel plan | run | eval | traces | web | status | manual | reset`.
+"""명령줄 입구: `flow-sentinel plan | run | eval | traces | web | status | manual | settings | reset`.
 
 예)
     uv run flow-sentinel plan --owner flower
@@ -12,6 +12,7 @@
     uv run flow-sentinel web                  # 시연용 웹 화면 (브라우저에서 버튼으로 답한다)
     uv run flow-sentinel status
     uv run flow-sentinel manual --shop flower --out 꽃집-매뉴얼.md   # 가게 매뉴얼 한 장
+    uv run flow-sentinel settings --owner flower --tone "존댓말, 짧게" --thanks-reply on   # 직원 설정
     uv run flow-sentinel reset --owner flower
 """
 
@@ -226,6 +227,28 @@ def cmd_manual(args, root: Path) -> int:
     return 0
 
 
+def cmd_settings(args, root: Path) -> int:
+    """직원 설정 두 칸(말투 메모, 감사·후기 답장)을 바꾸거나, 옵션 없이 부르면 지금 값을 보여 준다."""
+    from . import settings as settings_mod
+
+    data_dir, state_dir = root / "data", root / "state"
+    owner = load_owner(data_dir, args.owner, state_dir)  # 없는 직원이면 여기서 안내하고 멈춘다
+    if args.tone is not None or args.thanks_reply is not None:
+        thanks = None if args.thanks_reply is None else args.thanks_reply == "on"
+        try:
+            now = settings_mod.save_settings(state_dir, owner.id, tone_note=args.tone, thanks_reply=thanks)
+        except settings_mod.SettingsError as e:
+            raise SystemExit(str(e)) from None
+        print(f"{owner.name}({owner.id}) 설정을 저장했어요.")
+    else:
+        now = settings_mod.load_settings(state_dir, owner.id)
+    print(f"  말투 메모: {now['tone_note'] or '(비어 있음)'}")
+    print(f"  감사·후기 답장: {'켬 (짧은 답장 초안 → 사장님 승인)' if now['thanks_reply'] else '끔 (침묵)'}")
+    if "send_message" not in owner.capabilities:
+        print("  참고: 이 직원은 손님 문자를 보내지 않아서 두 칸 다 판단에 쓰이지 않아요.")
+    return 0
+
+
 def cmd_reset(args, root: Path) -> int:
     """reset: data/owners 직원 전부 + 그 가게들의 공유 기록
     reset --owner X: 그 직원 기록만 (가게 공유 기록은 남긴다)
@@ -304,6 +327,11 @@ def main(argv: list[str] | None = None) -> int:
     who.add_argument("--shop", help="이 가게 직원 전부를 한 문서로")
     pm.add_argument("--out", type=Path, help="이 파일에 쓴다 (없으면 화면에 낸다)")
 
+    pg = sub.add_parser("settings", help="직원 설정(말투 메모, 감사·후기 답장)을 보거나 바꾼다. 옵션 없이 부르면 지금 값")
+    pg.add_argument("--owner", required=True, help="직원 폴더 이름 (flower, academy, 화면에서 만든 new1 ...)")
+    pg.add_argument("--tone", help='말투 메모 (300자 이내). 지우려면 --tone ""')
+    pg.add_argument("--thanks-reply", choices=["on", "off"], help="감사·후기 문자에 짧은 답장 초안을 쓸지 (기본 off)")
+
     pr = sub.add_parser("reset", help="실행 기록(state/)을 지운다")
     which = pr.add_mutually_exclusive_group()
     which.add_argument("--owner", help="이 직원 기록만 지운다 (가게 공유 기록은 남긴다)")
@@ -311,7 +339,7 @@ def main(argv: list[str] | None = None) -> int:
 
     args = p.parse_args(argv)
     cmds = {"plan": cmd_plan, "run": cmd_run, "eval": cmd_eval, "traces": cmd_traces, "web": cmd_web,
-            "status": cmd_status, "manual": cmd_manual, "reset": cmd_reset}
+            "status": cmd_status, "manual": cmd_manual, "settings": cmd_settings, "reset": cmd_reset}
     return cmds[args.cmd](args, root)
 
 

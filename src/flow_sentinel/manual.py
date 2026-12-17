@@ -14,8 +14,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from . import scope as scope_mod
 from .history import HistoryStore, PrecedentStore
-from .storage import Owner, PlanStore, load_owner, owners_in_shop, plan_status
+from .storage import Owner, PlanStore, list_new_shops, load_owner, owners_in_shop, plan_status
 
 KST = timezone(timedelta(hours=9))
 
@@ -92,8 +93,16 @@ def _split_situation(situation: str) -> tuple[str, str | None, str | None]:
     return text, None, None
 
 
-def _scope_line(p: dict) -> str:
-    """판례의 적용 범위. scope 칸이 있으면 그대로 풀어 쓰고, 없으면 규칙으로 올렸는지로 정한다."""
+def _scope_line(p: dict, now: datetime | None = None) -> str:
+    """판례의 적용 범위. scope 칸이 있으면 그대로 풀어 쓰고, 없으면 규칙으로 올렸는지로 정한다.
+    now(매뉴얼을 만드는 때)를 주면 한정 판례의 기한이 그날 기준으로 지났을 때 '(기한 지남)'을 붙인다(scope.expired)."""
+    line = _scope_words(p)
+    if now is not None and scope_mod.expired(p, now.isoformat()):
+        line += " (기한 지남)"
+    return line
+
+
+def _scope_words(p: dict) -> str:
     promo = p.get("promotion") or {}
     promoted = promo.get("result") == "승인" and promo.get("plan_version")
     rule = f"규칙이 됨 → 계획서 {promo['plan_version']}안" if promoted else None
@@ -110,7 +119,7 @@ def _scope_line(p: dict) -> str:
     return rule or "이번만"
 
 
-def _precedent_block(p: dict, h: str) -> list[str]:
+def _precedent_block(p: dict, h: str, now: datetime | None = None) -> list[str]:
     customer, ai_label, ai_text = _split_situation(p.get("situation", ""))
     decision = p.get("decision", "")
     if decision == "거절":
@@ -124,7 +133,7 @@ def _precedent_block(p: dict, h: str) -> list[str]:
     lines += [f"- 사장님 결정: {said}", f"- 사장님 말: {p.get('reason', '')}"]
     if p.get("lesson"):
         lines.append(f"- 배운 것: {p['lesson']}")
-    lines.append(f"- 적용 범위: {_scope_line(p)}")
+    lines.append(f"- 적용 범위: {_scope_line(p, now)}")
     if p.get("clause_ids"):
         lines.append(f"- 이 규칙의 예외: {', '.join(p['clause_ids'])}")
     return lines + [""]
@@ -190,7 +199,7 @@ def render_owner(owner: Owner, state_dir: Path, *, level: int = 1, now: datetime
     out += [f"{h2} 3. 예외와 판례 ({len(precedents)}건)", ""]
     if precedents:
         for p in precedents:
-            out += _precedent_block(p, h3)
+            out += _precedent_block(p, h3, now or _now())
     else:
         out += ["아직 판례가 없어요.", ""]
 
@@ -209,8 +218,10 @@ def render_owner_manual(data_dir: Path, state_dir: Path, owner_id: str, *, now: 
 
 
 def render_shop_manual(data_dir: Path, state_dir: Path, shop_id: str, *, now: datetime | None = None) -> str:
-    """가게 직원 전부를 한 문서로. 맨 위에 가게 이름과 직원 목록, 그 뒤에 직원별 매뉴얼."""
+    """가게 직원 전부를 한 문서로. 맨 위에 가게 이름과 직원 목록, 그 뒤에 직원별 매뉴얼.
+    준비된 직원(data/owners) 다음에 화면에서 만든 직원(state/new_shops)도 같은 가게면 모은다."""
     ids = owners_in_shop(data_dir, shop_id)
+    ids += [oid for oid in list_new_shops(state_dir) if load_owner(data_dir, oid, state_dir).shop_id == shop_id]
     if not ids:
         raise SystemExit(f"'{shop_id}' 가게에 속한 직원이 없어요.")
     owners = [load_owner(data_dir, oid, state_dir) for oid in ids]

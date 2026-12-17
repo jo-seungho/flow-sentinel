@@ -53,6 +53,8 @@ from .history import HistoryStore, PrecedentStore
 from .judge_agent import Classifier, Event, load_events
 from .plan_agent import PlanCancelled, run_plan
 from . import scope as scope_mod
+from . import settings as settings_mod
+from .manual import render_owner_manual, render_shop_manual
 from .promote import PromotionView
 from .runner import PROMOTE_QUESTION, SCOPE_QUESTION, QuestionRequest, ScopeQuestion, SendRequest, run_events
 from .shop_store import ShopStore
@@ -98,6 +100,8 @@ def send_card(req: SendRequest) -> dict:
         "draft": req.text,
         # 어떤 쓰기 도구인지와 도구 인자 원본. 일정·장부 카드는 draft(사람용 한 줄) 대신 이 칸으로 내용을 보여줄 수 있다
         "tool_name": req.tool_name, "payload": dict(req.payload),
+        # 코드가 확인한 것 (카드 23): 코드가 돌려서 통과한 검사만. AI 가 쓴 글(draft, reason)과 따로 보여준다
+        "checks": [dict(c) for c in req.checks],
     }
 
 
@@ -609,6 +613,32 @@ class WebApp:
                 raise UserError("지금 하던 일이 끝나면 다시 눌러 주세요.")
             save_edited_procedure(shop.owner, text)
 
+    def save_settings(self, owner_id: str | None, body: dict) -> dict:
+        """직원 설정 두 칸(말투 메모, 감사·후기 답장)을 바꾼다. 보낸 칸만 바꾸고, 그 직원이 일하는 중이면 거절한다."""
+        shop = self.shop(owner_id)
+        with self.lock:
+            if shop.busy:
+                raise UserError("지금 하던 일이 끝나면 다시 눌러 주세요.")
+            try:
+                return settings_mod.save_settings(self.state_dir, shop.owner.id, tone_note=body.get("tone_note"),
+                                                  thanks_reply=body.get("thanks_reply"))
+            except settings_mod.SettingsError as e:
+                raise UserError(str(e)) from None
+
+    def manual(self, owner_id: str | None, shop_id: str | None) -> tuple[str, str]:
+        """가게 매뉴얼 글(마크다운)과 내려받을 파일 이름. manual.py 를 그대로 부른다(AI 안 부름)."""
+        for v in (owner_id, shop_id):  # 폴더 이름·파일 이름으로 쓰이니 영문·숫자·_·- 만 받는다
+            if v and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", v):
+                raise UserError(f"'{v}' 같은 직원·가게 번호는 없어요.")
+        try:
+            if shop_id:
+                return render_shop_manual(self.data_dir, self.state_dir, shop_id), f"{shop_id}-shop-manual.md"
+            if owner_id:
+                return render_owner_manual(self.data_dir, self.state_dir, owner_id), f"{owner_id}-manual.md"
+        except SystemExit as e:  # 없는 직원·가게: manual.py·storage.py 의 안내 문장을 그대로
+            raise UserError(str(e)) from None
+        raise UserError("매뉴얼을 만들 직원(owner)이나 가게(shop)를 골라 주세요.")
+
     def make_plan(self, owner_id: str | None) -> None:
         """사장님 문장으로 계획서를 만든다 (사례 질문 → 답 → 승인/거절)."""
         shop = self.shop(owner_id)
@@ -715,7 +745,10 @@ class WebApp:
             for k in ("reason", "question", "detail"):
                 if k in pending:
                     pending[k] = relabel(pending[k], labels)
+            if pending.get("checks"):  # 코드가 확인한 것도 화면 번호로 ('건 F4a' → '5번 문자에서 시작한 일')
+                pending["checks"] = [{**c, "detail": relabel(c.get("detail"), labels)} for c in pending["checks"]]
         shop_store = ShopStore(self.state_dir, owner.shop_id)
+        roles = {s.owner.id: s.owner.role for s in list(self.shops.values())}
         promoted = {v["promoted_from"] for v in store.versions() if v["status"] == "approved" and v.get("promoted_from")}
         if latest is None or st["stale"]:  # 진행 단계(설계서 7.1): 1 계획서 없음·낡음 → 2 입력 없음 → 3 규칙 승격 없음 → 4
             stage = 1
@@ -729,6 +762,7 @@ class WebApp:
             "owner": {"id": owner.id, "name": owner.name, "profile": owner.profile, "shop_id": owner.shop_id,
                       "shop_name": owner.shop_name, "role": owner.role, "capabilities": list(owner.capabilities)},
             "procedure": owner.read_procedure(),
+            "settings": settings_mod.load_settings(self.state_dir, owner.id),
             "plan": latest and {
                 "version": latest["version"], "promoted_from": latest.get("promoted_from"),
                 "restored_from": latest.get("restored_from"),
@@ -770,7 +804,10 @@ class WebApp:
             "shops_grouped": self._shops_grouped(),
             "shared": {
                 "shop_id": owner.shop_id,
-                "schedules": sorted(shop_store.list_schedules(active_only=False), key=lambda x: x["scheduled_at"]),
+                # 일정을 올린 직원의 역할 이름(source_role)을 같이 싣는다. 화면이 내부 번호 대신 이 이름을 보인다
+                "schedules": sorted(({**x, "source_role": roles.get(x.get("source_employee", ""))}
+                                     for x in shop_store.list_schedules(active_only=False)),
+                                    key=lambda x: x["scheduled_at"]),
                 "ledger": {"items": shop_store.list_ledger(), "summary": shop_store.ledger_summary()},
                 "handoffs": shop_store.recent_handoffs(20),
             },
@@ -893,6 +930,16 @@ def make_handler(app: WebApp, port: int):
             self.end_headers()
             self.wfile.write(body)
 
+        def _send_file(self, body: bytes, ctype: str, filename: str) -> None:
+            """브라우저 기본 내려받기로 받게 한다. 파일 이름은 코드가 만든 영문·숫자 이름만 쓴다."""
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+            self.end_headers()
+            self.wfile.write(body)
+
         def _discard_body(self, n: int) -> None:
             """너무 긴 본문도 먼저 읽어 버린다. 안 읽고 답하면 보내던 쪽(브라우저)이 윈도우에서
             안내 문장 대신 '연결이 끊김' 오류를 받는다(WinError 10053). 조각으로 읽어 메모리에 쌓지 않고,
@@ -925,6 +972,9 @@ def make_handler(app: WebApp, port: int):
                     self._send(HTTPStatus.OK, PAGE.read_bytes(), "text/html; charset=utf-8")
                 elif url.path == "/api/state":
                     self._json(HTTPStatus.OK, app.state(owner))
+                elif url.path == "/api/manual":  # 매뉴얼 내려받기: ?owner=<직원> 또는 ?shop=<가게>
+                    text, name = app.manual(owner, parse_qs(url.query).get("shop", [None])[0])
+                    self._send_file(text.encode("utf-8"), "text/markdown; charset=utf-8", name)
                 else:
                     self._json(HTTPStatus.NOT_FOUND, {"error": "없는 주소예요."})
             except UserError as e:
@@ -961,6 +1011,8 @@ def make_handler(app: WebApp, port: int):
                     self._json(HTTPStatus.OK, {"ok": True})
                 elif url.path == "/api/message":  # 손님 문자 직접 넣기: {customer, text}
                     self._json(HTTPStatus.OK, {"started": app.receive_message(owner, body)})
+                elif url.path == "/api/settings":  # 직원 설정: {tone_note?, thanks_reply?}
+                    self._json(HTTPStatus.OK, {"settings": app.save_settings(owner, body)})
                 elif url.path == "/api/answer":
                     app.answer(owner, body)
                     self._json(HTTPStatus.OK, {"ok": True})
