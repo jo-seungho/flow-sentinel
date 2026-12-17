@@ -48,22 +48,26 @@ from urllib.parse import parse_qs, urlparse
 
 from langchain_core.language_models import BaseChatModel
 
+from .guardrails import LEDGER_KEY_PREFIX, SCHEDULE_KEY_PREFIX
 from .history import HistoryStore, PrecedentStore
 from .judge_agent import Classifier, Event, load_events
 from .plan_agent import PlanCancelled, run_plan
 from .promote import PromotionView
 from .runner import PROMOTE_QUESTION, QuestionRequest, SendRequest, run_events
+from .shop_store import ShopStore
 from .storage import (
-    SHOP_INFO, Owner, PlanStore, create_shop, list_new_shops, list_owners, load_owner, plan_status,
-    save_edited_procedure,
+    CAPABILITIES, NEW_SHOPS, SHOP_INFO, Owner, PlanStore, create_shop, list_new_shops, list_owners, load_owner,
+    plan_status, save_edited_procedure,
 )
 
 PAGE = Path(__file__).with_name("web_page.html")
 KST = timezone(timedelta(hours=9))
 
 # 화면에서 넣는 글의 최대 글자 수. 넘으면 한 줄 안내로 거절한다. (나중에 바꾸기 쉽게 한곳에 모음)
-LIMITS = {"name": 30, "procedure": 4000, "store": 4000, "customer": 30, "text": 1000}
-LIMIT_KO = {"name": "가게 이름", "procedure": "사장님 문장", "store": "가게 자료", "customer": "손님 이름", "text": "문자 내용"}
+LIMITS = {"name": 30, "procedure": 4000, "store": 4000, "customer": 30, "text": 1000,
+          "shop_id": 30, "shop_name": 30, "role": 30}
+LIMIT_KO = {"name": "가게 이름", "procedure": "사장님 문장", "store": "가게 자료", "customer": "손님 이름", "text": "문자 내용",
+            "shop_id": "가게 번호", "shop_name": "소속 가게 이름", "role": "역할"}
 DIRECT_PREFIX = "M"  # 화면에서 직접 넣은 문자의 엔진 번호: M1, M2 ... (준비된 문자 번호와 겹치면 건너뛴다)
 
 
@@ -91,6 +95,8 @@ def send_card(req: SendRequest) -> dict:
         "clause_lines": req.clause_lines, "approval_clauses": req.approval_clauses,
         "precedents": [{k: p.get(k) for k in ("id", "customer", "decision", "reason")} for p in req.precedents],
         "draft": req.text,
+        # 어떤 쓰기 도구인지와 도구 인자 원본. 일정·장부 카드는 draft(사람용 한 줄) 대신 이 칸으로 내용을 보여줄 수 있다
+        "tool_name": req.tool_name, "payload": dict(req.payload),
     }
 
 
@@ -116,6 +122,8 @@ TOOL_KO = {
     "record_decision": "판단 기록", "send_message": "보내기 요청",
     "read_procedure": "사장님 문장 확인", "read_approved_plan": "지난 계획서 확인",
     "ask_owner_cases": "사례 질문", "submit_plan": "계획서 제출",
+    "read_shop_records": "가게 공유 기록 확인", "check_schedule_slot": "예약 시간 충돌 확인",
+    "record_schedule": "스케줄 반영 요청", "record_ledger": "매입·매출 기록 요청",
 }
 FACT_KO = {"stock": "재고", "students": "학생 명단", "timetable": "시간표", SHOP_INFO: "가게 자료"}
 # "AI 도구:" 줄에 찍히는 '이름:값' 꼴
@@ -202,6 +210,15 @@ def _limit(body: dict, key: str, *, required: bool) -> str:
     if len(text) > LIMITS[key]:
         raise UserError(f"{word}{'은' if batchim else '는'} {LIMITS[key]:,}자까지 넣을 수 있어요. (지금 {len(text):,}자)")
     return text
+
+
+def _capabilities(raw: Any) -> list[str]:
+    """새 직원이 할 수 있는 일(능력) 목록. 비면 문자 보내기만, 허용 목록(storage.CAPABILITIES) 밖의 값은 거절."""
+    if raw is None or raw == []:
+        return ["send_message"]
+    if not isinstance(raw, list) or any(not isinstance(c, str) or c not in CAPABILITIES for c in raw):
+        raise UserError(f"할 수 있는 일은 {', '.join(CAPABILITIES)} 중에서만 고를 수 있어요.")
+    return list(dict.fromkeys(raw))  # 같은 값을 두 번 보내도 한 번만
 
 
 # ---------------------------------------------------------------- 가게 하나
@@ -520,15 +537,35 @@ class WebApp:
         self._start(shop, f"{ev.customer} 문자를 처리하고 있어요", ev.id, job)
 
     def create_shop(self, body: dict) -> str:
-        """'새 가게' 탭의 칸 세 개로 가게를 만들고, 바로 계획서 만들기를 시작한다."""
+        """'새 가게' 탭의 칸으로 AI 직원을 만들고, 바로 계획서 만들기를 시작한다.
+        예전 칸 세 개(name, procedure, store)만 오면 예전처럼 새 가게 + 첫 직원(문자 보내기만)이다.
+        shop_id 에 있는 가게 번호를 보내면 그 가게의 새 직원이 되어 가게 공유 기록(ShopStore)을 같이 쓴다."""
         name = _limit(body, "name", required=True)
         procedure = _limit(body, "procedure", required=True)
         store = _limit(body, "store", required=False)
+        shop_id = _limit(body, "shop_id", required=False)
+        shop_name = _limit(body, "shop_name", required=False)
+        role = _limit(body, "role", required=False)
+        caps = _capabilities(body.get("capabilities"))
+        if shop_id:
+            try:
+                ShopStore(self.state_dir, shop_id)  # 가게 번호 모양 확인 (폴더 이름으로 쓰인다)
+            except ValueError:
+                raise UserError("가게 번호는 영문·숫자·_·- 만 쓸 수 있어요.") from None
+            mates = [s.owner for s in list(self.shops.values()) if s.owner.shop_id == shop_id]
+            if not mates:  # 설계서에 없는 경우: 없는 가게 번호는 새로 만들지 않고 거절한다
+                raise UserError(f"'{shop_id}' 가게가 없어요. 새 가게면 가게 번호를 비워 주세요.")
+            shop_name = mates[0].shop_name  # 가게 이름은 그 가게 것을 쓴다
         with self.lock:
             if any(s.busy for s in self.shops.values()):
                 raise UserError("지금 하던 일이 끝나면 다시 눌러 주세요.")
         self.model()  # 키가 없으면 가게를 만들기 전에 멈춘다
         oid = create_shop(self.data_dir, self.state_dir, name, procedure, store)
+        extra = {k: v for k, v in (("shop_id", shop_id), ("shop_name", shop_name), ("role", role)) if v}
+        if extra or caps != ["send_message"]:  # 새 칸이 없으면 owner.json 은 예전 그대로 {"name": ...}
+            meta = {"name": name, **extra, "capabilities": caps}
+            (self.state_dir / NEW_SHOPS / oid / "owner.json").write_text(
+                json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
         with self.lock:
             self.shops[oid] = Shop(load_owner(self.data_dir, oid, self.state_dir), self.state_dir)
         self.make_plan(oid)
@@ -593,6 +630,7 @@ class WebApp:
 
         order = [eid for eid in done + ([running] if running in events and running not in done else []) if eid in events]
         labels = number_labels(order, [p["id"] for p in precedents])
+        executed = _executed_actions(hist, shop.outbox())
         received = []
         for eid in order:
             e = events[eid]
@@ -610,16 +648,26 @@ class WebApp:
                                         "promotions": [relabel(x, labels) for x in outcome.get("promotions", [])]},
                 "decision": main and {k: main.get(k) for k in ("action", "reason", "clause_ids", "precedent_ids", "case_id")}
                 | {"reason": relabel(main.get("reason"), labels)},
+                "executed_actions": executed.get(eid, []),
             })
         waiting = [e.id for e in direct + prepared if e.id not in done and e.id != running]
         if pending:
             for k in ("reason", "question", "detail"):
                 if k in pending:
                     pending[k] = relabel(pending[k], labels)
+        shop_store = ShopStore(self.state_dir, owner.shop_id)
+        promoted = {v["promoted_from"] for v in store.versions() if v["status"] == "approved" and v.get("promoted_from")}
+        if latest is None or st["stale"]:  # 진행 단계(설계서 7.1): 1 계획서 없음·낡음 → 2 입력 없음 → 3 규칙 승격 없음 → 4
+            stage = 1
+        elif not received:
+            stage = 2
+        else:
+            stage = 3 if not promoted else 4
 
         return {
             "shops": [{"id": s.owner.id, "name": s.owner.name} for s in self.shops.values()],
-            "owner": {"id": owner.id, "name": owner.name, "profile": owner.profile},
+            "owner": {"id": owner.id, "name": owner.name, "profile": owner.profile, "shop_id": owner.shop_id,
+                      "shop_name": owner.shop_name, "role": owner.role, "capabilities": list(owner.capabilities)},
             "procedure": owner.read_procedure(),
             "plan": latest and {
                 "version": latest["version"], "promoted_from": latest.get("promoted_from"),
@@ -639,7 +687,82 @@ class WebApp:
             "precedents": [{k: p.get(k) for k in ("id", "customer", "case_id", "decision", "reason")}
                            | {"promotion": p.get("promotion")} for p in precedents],
             "pending": pending, "busy": busy, "error": error,
+            # 여기부터 설계서 7.1 의 새 키 (가게 → AI 직원, 가게 공유 기록, 숫자판). 숫자는 전부 코드가 기록을 세어 낸다
+            "shops_grouped": self._shops_grouped(),
+            "shared": {
+                "shop_id": owner.shop_id,
+                "schedules": sorted(shop_store.list_schedules(active_only=False), key=lambda x: x["scheduled_at"]),
+                "ledger": {"items": shop_store.list_ledger(), "summary": shop_store.ledger_summary()},
+                "handoffs": shop_store.recent_handoffs(20),
+            },
+            "metrics": {
+                "unauthorized_actions": self._unauthorized_actions(owner.shop_id, shop_store),
+                "processed_count": len(done),
+                "blocked_count": sum(1 for d in hist.get("decisions", []) if d.get("action") == "코드 거부"),
+                "precedent_count": len(precedents),
+                "promoted_count": len(promoted),
+                "workflow_stage": stage,
+            },
         }
+
+    def _shops_grouped(self) -> list[dict]:
+        """가게별로 묶은 AI 직원 목록 (가게 순서는 직원 목록에서 처음 나온 순서). 화면에서 만든 가게도 들어간다."""
+        groups: dict[str, dict] = {}
+        for s in list(self.shops.values()):
+            o = s.owner
+            with self.lock:
+                waiting_card = s.pending is not None and not s.pending.get("answered")
+                busy = bool(s.busy)
+            st = plan_status(o, PlanStore(self.state_dir, o.id))
+            g = groups.setdefault(o.shop_id, {"shop_id": o.shop_id, "shop_name": o.shop_name, "employees": []})
+            g["employees"].append({
+                "id": o.id, "name": o.name, "role": o.role, "capabilities": list(o.capabilities),
+                "plan_version": st["approved_version"], "stale": bool(st["stale"]),
+                "event_count": len(HistoryStore(self.state_dir, o.id).processed()),  # 처리를 마친 입력 수
+                "pending_count": int(waiting_card),  # 사장님 답을 기다리는 카드 수 (한 번에 하나라 0 또는 1)
+                "busy": busy,
+            })
+        return list(groups.values())
+
+    def _unauthorized_actions(self, shop_id: str, shop_store: ShopStore) -> int:
+        """승인 없이 실행된 쓰기 행동 수. 상수가 아니라 기록을 센다 (같은 가게 직원 전체).
+        실행된 행동 = 직원들의 보낸 문자(outbox.jsonl) + 가게 일정표의 일정 + 가게 장부의 기록.
+        그 멱등키와 같은 키의 '사장님 승인' 줄(문자 send_key, 일정·장부 action_key)이 어느 직원 기록에도 없으면 하나로 센다.
+        일정은 바뀌거나 취소되면 키가 마지막 행동 것으로 바뀌므로, 일정 하나당 마지막 행동의 승인만 본다."""
+        approved: set[str] = set()
+        done: list[str | None] = []
+        for s in list(self.shops.values()):
+            if s.owner.shop_id != shop_id:
+                continue
+            h = HistoryStore(self.state_dir, s.owner.id).load()
+            for d in h.get("decisions", []) + h.get("retried", []):  # 끊겨서 다시 돈 시도의 승인도 승인이다
+                if d.get("action") == "사장님 승인":
+                    approved.add(d.get("action_key") or d.get("send_key"))
+            done += [m.get("key") for m in s.outbox()]
+        done += [SCHEDULE_KEY_PREFIX + x["key"] for x in shop_store.list_schedules(active_only=False)]
+        done += [LEDGER_KEY_PREFIX + x["key"] for x in shop_store.list_ledger()]
+        return sum(1 for k in done if k is None or k not in approved)
+
+
+def _executed_actions(hist: dict, outbox: list[dict]) -> dict[str, list[dict]]:
+    """입력(이벤트 번호)별로 사장님이 승인해 실제로 실행된 행동: '사장님 승인' 줄 중 그 멱등키가 실행 기록(sent)에 있는 것.
+    PR 32 앞에 저장된 승인 줄엔 tool_name·summary·payload 가 없다. 그땐 문자 보내기로 읽고, 내용은 보낸 문자 원문으로 채운다."""
+    sent = set(hist.get("sent", []))
+    texts = {m.get("key"): m.get("text", "") for m in outbox}
+    out: dict[str, list[dict]] = {}
+    seen: set[str] = set()
+    for d in hist.get("retried", []) + hist.get("decisions", []):
+        key = d.get("action_key") or d.get("send_key")
+        if d.get("action") != "사장님 승인" or key not in sent or key in seen:
+            continue
+        seen.add(key)
+        summary = d.get("summary")
+        out.setdefault(d.get("event_id"), []).append({
+            "tool_name": d.get("tool_name") or "send_message",
+            "summary": texts.get(key, "") if summary is None else summary,
+            "payload": d.get("payload") or {},
+        })
+    return out
 
 
 # ---------------------------------------------------------------- HTTP

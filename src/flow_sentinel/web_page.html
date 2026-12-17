@@ -168,7 +168,38 @@ const TEXT = {
   saveProcedure: "고친 문장 저장",
   cancelEdit: "그만두기",
   editHelp: "저장하면 지금 계획서는 낡은 것이 돼요. 계획서를 다시 만들어 승인받기 전엔 문자를 받지 않아요.",
+  // 여기부터 AI 직원 여럿·가게 공유 기록 (기능 확인용 최소 연결. 디자인은 따로 바꾼다)
+  caps: "이 직원이 할 수 있는 일",
+  needCaps: "할 수 있는 일을 하나 이상 골라 주세요.",
+  shopPick: "소속 가게",
+  shopNew: "새 가게 (이 직원이 첫 직원)",
+  sharedTitle: "가게 공유 기록",
+  schedules: "일정",
+  ledger: "장부",
+  handoffs: "인계 기록 (최근 20건)",
+  none: "아직 없어요.",
+  done: "실행",
 };
+// 능력(capabilities) 값과 화면 이름. 서버 허용 목록과 같은 세 개
+const CAPS = [["send_message", "손님 문자 보내기"], ["record_schedule", "일정 반영"], ["record_ledger", "장부 기록"]];
+const ACTION_KO = Object.fromEntries(CAPS);
+// 승인 카드: 도구(tool_name)별 제목·내용 이름·단추 글. 문자 카드는 예전 글 그대로
+const TOOL_CARD = {
+  send_message: { title: "보내기 전에 확인해 주세요", body: "보낼 초안", approve: "승인 · 보내요", reject: "거절 · 안 보내요",
+    why: "왜 안 보내나요?", noApproval: "없음 (그래도 밖으로 나가는 문자라 확인받아요)",
+    help: "고객에게 보낼 문장이 아니라, 안 보내는 이유를 적어 주세요. 다음 건의 판례가 돼요. 예: 단골이라 이번만 반액 환불" },
+  record_schedule: { title: "일정에 넣기 전에 확인해 주세요", body: "스케줄 반영 내용", approve: "승인 · 반영해요",
+    reject: "거절 · 안 해요", why: "왜 안 하나요?", noApproval: "없음 (그래도 가게 기록을 바꾸는 일이라 확인받아요)",
+    help: "안 하는 이유를 적어 주세요. 다음 건의 판례가 돼요." },
+  record_ledger: { title: "장부에 적기 전에 확인해 주세요", body: "장부 기록 내용", approve: "승인 · 기록해요",
+    reject: "거절 · 안 해요", why: "왜 안 하나요?", noApproval: "없음 (그래도 가게 기록을 바꾸는 일이라 확인받아요)",
+    help: "안 하는 이유를 적어 주세요. 다음 건의 판례가 돼요." },
+};
+// 승인 카드의 도구 인자(payload) 칸 이름
+const PAYLOAD_KO = { op: "할 일", title: "제목", scheduled_at: "시각", customer: "손님", detail: "메모", schedule_id: "일정 번호",
+  entry_type: "종류", amount: "금액", counterparty: "상대", occurred_at: "날짜", summary: "내용", ref_id: "참고 번호",
+  clause_ids: "근거 조항" };
+const won = (n) => Number(n).toLocaleString("ko-KR") + "원";
 
 let owner = new URLSearchParams(location.search).get("owner");
 let newMode = false;    // '새 가게' 탭을 보고 있나
@@ -296,6 +327,9 @@ function renderFlow(s) {
     if (lines.length) card.append(el("div", { class: "trace" }, lines.join("\n")));
     if (e.running) card.append(el("p", { class: "small muted" }, "AI가 계획서·이력·판례를 읽고 판단하고 있어요…"));
     for (const t of e.sent) card.append(el("div", { class: "bubble out" }, t));
+    // 이 입력에서 사장님 승인을 받아 실제로 실행된 행동 (문자·일정·장부) 한 줄씩
+    for (const a of e.executed_actions || []) card.append(el("div", { class: "small" },
+      `${TEXT.done}: ${ACTION_KO[a.tool_name] || a.tool_name} · ${a.summary}`));
     const d = e.decision, o = e.outcome;
     if (d && !e.running) {
       const res = el("div", { class: "result" },
@@ -352,13 +386,19 @@ function renderNewShop() {
   const name = el("input", { type: "text", placeholder: TEXT.namePh, id: "new-name" });
   const proc = el("textarea", { class: "tall", placeholder: TEXT.procedurePh, id: "new-procedure" });
   const store = el("textarea", { class: "tall", placeholder: TEXT.storePh, id: "new-store" });
+  // 할 수 있는 일(능력) 체크 상자 세 개, 소속 가게 고르기 (빈 값이면 새 가게)
+  const caps = CAPS.map(([v, label]) => el("input", { type: "checkbox", value: v, checked: v === "send_message", "aria-label": label }));
+  const shopSel = el("select", { id: "new-shop-id" }, el("option", { value: "" }, TEXT.shopNew),
+    ((state && state.shops_grouped) || []).map(g => el("option", { value: g.shop_id }, `${g.shop_name} (${g.shop_id})`)));
   const err = el("div", { class: "formerr" });
   const go = el("button", { class: "primary", onclick: () => {
     if (!name.value.trim()) { err.textContent = TEXT.needName; return; }
     if (!proc.value.trim()) { err.textContent = TEXT.needProcedure; return; }
+    const picked = caps.filter(b => b.checked).map(b => b.value);
+    if (!picked.length) { err.textContent = TEXT.needCaps; return; }
     err.textContent = "";
     go.disabled = true;
-    api("/api/shops", { name: name.value, procedure: proc.value, store: store.value })
+    api("/api/shops", { name: name.value, procedure: proc.value, store: store.value, shop_id: shopSel.value, capabilities: picked })
       .then(r => { switchShop(r.owner); })
       .catch(e => { err.textContent = e.message; go.disabled = false; });
   } }, TEXT.makePlan);
@@ -368,6 +408,9 @@ function renderNewShop() {
       el("div", { class: "help" }, TEXT.procedureHelp)),
     el("div", { class: "field" }, el("label", { for: "new-store" }, TEXT.store), store,
       el("div", { class: "help" }, TEXT.storeHelp)),
+    el("div", { class: "field" }, el("label", {}, TEXT.caps),
+      CAPS.map(([, label], i) => el("div", {}, caps[i], " ", label))),
+    el("div", { class: "field" }, el("label", { for: "new-shop-id" }, TEXT.shopPick), shopSel),
     el("div", { class: "actions" }, go), err);
 }
 
@@ -381,11 +424,31 @@ function switchShop(id) {
   tick();
 }
 
+// 가게 공유 기록 칸: 판례 칸 아래에 붙여 둔다(판례를 다시 그려도 같은 칸을 다시 붙인다)
+const sharedBox = el("div", { class: "direct", id: "shared-box" });
+
+function renderShared(s) {
+  const sh = s.shared, sum = sh.ledger.summary;
+  const list = (items, line) => items.length ? el("ul", { class: "small" }, items.map(x => el("li", {}, line(x))))
+    : el("p", { class: "empty" }, TEXT.none);
+  sharedBox.replaceChildren(el("h3", {}, `${TEXT.sharedTitle} · ${s.owner.shop_name}`),
+    el("div", { class: "small muted" }, TEXT.schedules),
+    list(sh.schedules, x => `${x.id} · ${x.status} · ${x.scheduled_at} · ${x.customer} · ${x.title}` + (x.detail ? ` (${x.detail})` : "")),
+    el("div", { class: "small muted" }, TEXT.ledger),
+    list(sh.ledger.items, x => `${x.id} · ${x.entry_type} ${won(x.amount)} · ${x.counterparty} · ${x.occurred_at} · ${x.summary}`),
+    // 합계는 서버(코드)가 낸 값 그대로. 화면에서 다시 더하지 않는다
+    el("p", { class: "small" }, `합계: 매출 ${won(sum["매출"])} · 매입 ${won(sum["매입"])} · 환불 ${won(sum["환불"])} · ` +
+      `순합계 ${won(sum["순합계"])} (${sum["건수"]}건)`),
+    el("div", { class: "small muted" }, TEXT.handoffs),
+    list(sh.handoffs, h => `${h.id} · ${h.from_role || h.from_employee} · ${ACTION_KO[h.tool] || h.tool || ""} · ${h.summary || ""}`));
+}
+
 function renderPrecedents(s) {
   const p = document.getElementById("prec-panel");
   p.replaceChildren(el("h2", {}, "판례", el("small", {}, "사장님이 거절·취소하거나 물음에 답한 기록")));
   if (!s.precedents.length) {
     p.append(el("p", { class: "empty" }, "아직 없어요. 승인 카드에서 거절·취소하거나 AI 물음에 답하면 여기 남고, 다음 메시지부터 AI가 읽어요."));
+    p.append(sharedBox);
     return;
   }
   for (const x of s.precedents) {
@@ -400,6 +463,7 @@ function renderPrecedents(s) {
       el("div", {}, x.reason),
       el("div", { class: "small muted" }, up)));
   }
+  p.append(sharedBox);
 }
 
 function renderHeader(s) {
@@ -441,8 +505,15 @@ function answer(body, modal) {
 function row(label, ...kids) { return el("div", { class: "row" }, el("div", { class: "label" }, label), ...kids); }
 
 function sendCard(c, modal) {
-  put(modal, 
-    el("h3", {}, "보내기 전에 확인해 주세요"),
+  // 같은 승인 카드가 문자·일정·장부를 다 받는다. 도구(tool_name)에 따라 제목·내용·단추 글만 바뀌고 답은 같은 길로 간다
+  const tool = c.tool_name || "send_message";
+  const T = TOOL_CARD[tool] || TOOL_CARD.send_message;
+  const fields = tool === "send_message" ? [] : Object.entries(c.payload || {})
+    .filter(([, v]) => v !== null && v !== "" && !(Array.isArray(v) && !v.length))
+    .map(([k, v]) => el("div", { class: "small" }, `${PAYLOAD_KO[k] || k}: ` +
+      (k === "amount" ? won(v) : Array.isArray(v) ? v.join(", ") : String(v))));
+  put(modal,
+    el("h3", {}, T.title),
     el("div", { class: "sub" }, `${lab(c.event.id)} · ${c.event.customer} · ${caseText(c.case_id, c.version)}`),
     row("고객 메시지", el("div", { class: "bubble" }, c.event.text)),
     row("AI 판단", el("div", {}, badge(c.action), " ", c.reason)),
@@ -450,8 +521,9 @@ function sendCard(c, modal) {
     c.precedents.length ? row("근거 판례", ...c.precedents.map(x =>
       el("div", { class: "small" }, `${lab(x.id)} ${x.customer} · 사장님 ${x.decision}: ${x.reason}`))) : null,
     row("계획서상 사장님 승인 조항", el("div", { class: "small" },
-      c.approval_clauses.length ? c.approval_clauses.join(", ") : "없음 (그래도 밖으로 나가는 문자라 확인받아요)")),
-    row("보낼 초안", el("div", { class: "draft" }, c.draft)));
+      c.approval_clauses.length ? c.approval_clauses.join(", ") : T.noApproval)),
+    row(T.body, el("div", { class: "draft" }, c.draft)),
+    fields.length ? row("칸별 내용", ...fields) : null);
   const box = el("div", { class: "reason-box", hidden: true });
   const area = el("textarea", { id: "reason" });
   let mode = null;
@@ -459,9 +531,9 @@ function sendCard(c, modal) {
     mode = m;
     box.hidden = false;
     box.replaceChildren(
-      el("h4", {}, m === "reject" ? "왜 안 보내나요?" : "왜 이 건을 끝내나요?"),
+      el("h4", {}, m === "reject" ? T.why : "왜 이 건을 끝내나요?"),
       el("p", {}, m === "reject"
-        ? "고객에게 보낼 문장이 아니라, 안 보내는 이유를 적어 주세요. 다음 건의 판례가 돼요. 예: 단골이라 이번만 반액 환불"
+        ? T.help
         : "건을 닫는 이유를 적어 주세요. 같은 요청이 다시 오면 AI는 조용히 넘겨요. 예: 그 주는 휴강이라 보강 안 잡음"),
       area,
       el("div", { class: "actions" },
@@ -471,8 +543,8 @@ function sendCard(c, modal) {
     area.focus();
   };
   put(modal, el("div", { class: "actions" },
-    el("button", { class: "primary", onclick: () => answer({ decision: "approve" }, modal) }, "승인 · 보내요"),
-    el("button", { onclick: () => open("reject") }, "거절 · 안 보내요"),
+    el("button", { class: "primary", onclick: () => answer({ decision: "approve" }, modal) }, T.approve),
+    el("button", { onclick: () => open("reject") }, T.reject),
     el("button", { onclick: () => open("cancel") }, "취소 · 이 건을 끝내요")), box);
 }
 
@@ -594,12 +666,17 @@ function draw(key, data, fn) {
 
 async function tick() {
   try {
-    state = await api("/api/state");
+    const asked = owner;  // 이 요청을 보낸 직원
+    const s = await api("/api/state");
+    // 응답을 기다리는 사이에 다른 직원 탭을 눌렀으면 옛 직원 응답은 버린다 (안 버리면 원래 탭으로 되돌아간다)
+    if (owner !== asked) return;
+    state = s;
     owner = state.owner.id;
     renderHeader(state);
     draw("plan", [state.plan, state.plan_versions, state.plan_log, state.procedure, state.plan_running, !!state.busy, procDraft === null], renderPlan);
     draw("flow", [state.events, state.waiting, !!state.plan, state.has_prepared], renderFlow);
     draw("prec", [state.precedents, state.labels], renderPrecedents);
+    draw("shared", [state.shared, state.owner.shop_name], renderShared);
     draw("direct", state.owner.id, renderDirect);
     updateDirect(state);
     renderPending(state);
