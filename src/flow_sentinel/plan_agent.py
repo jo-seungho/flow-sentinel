@@ -70,6 +70,26 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 업무 절차를 '계획서
 
 파일 쓰기, 할 일 목록, 하위 에이전트 같은 다른 도구는 쓰지 않는다. 모든 말은 한국어로 한다."""
 
+# 일정·장부를 맡는 직원은 '공통 빈칸 세 가지'(위 ㄱ)ㄴ)ㄷ) 세 줄)만 그 일에 맞는 것으로 바꾼다(설계서 4절).
+# 문자만 보내는 직원은 위 글 그대로다(30명 시험이 이 글의 결과라 글자 하나 안 바꾼다).
+SCHEDULE_GAPS = """   ㄱ) 같은 시간대 최대 수용 건수 또는 일정 간격 기준.
+   ㄴ) 휴무일·마감 시각 예외를 허용하는지.
+   ㄷ) 일정 변경·취소 때 사장님 승인이 필요한 기준."""
+LEDGER_GAPS = """   ㄱ) 사장님 승인이 꼭 필요한 매입·환불 금액 기준.
+   ㄴ) 매출 기록 시점(선금 입금 때인지, 전액 입금·배달 완료 때인지).
+   ㄷ) 영수증·항목이 불분명하거나 중복일 때 처리 기준."""
+_GAPS_START = SYSTEM_PROMPT.index("   ㄱ)")
+_GAPS_END = SYSTEM_PROMPT.index("\n", SYSTEM_PROMPT.index("   ㄷ)"))
+
+
+def system_prompt_for(owner: Owner) -> str:
+    """이 직원의 계획서 프롬프트. 일정 직원이면 일정 빈칸, 장부 직원이면 장부 빈칸. 둘 다 가졌으면 일정 빈칸을 쓴다."""
+    caps = owner.capabilities
+    gaps = SCHEDULE_GAPS if "record_schedule" in caps else LEDGER_GAPS if "record_ledger" in caps else None
+    if gaps is None:
+        return SYSTEM_PROMPT
+    return SYSTEM_PROMPT[:_GAPS_START] + gaps + SYSTEM_PROMPT[_GAPS_END:]
+
 
 @dataclass
 class PlanSession:
@@ -169,7 +189,7 @@ def build_plan_agent(model: BaseChatModel, session: PlanSession):
     return create_deep_agent(
         model=model,
         tools=make_tools(session),
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=system_prompt_for(session.owner),
         interrupt_on={"submit_plan": {"allowed_decisions": ["approve", "reject"]}},
         checkpointer=InMemorySaver(),
         name="flow-sentinel-plan",

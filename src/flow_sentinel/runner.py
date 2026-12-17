@@ -16,6 +16,9 @@ AI가 고객에게 보내려고(send_message) 하면 deepagents 가 거기서 �
 | 거절 | 사유를 판례(precedents.json)로 남긴다. 이번 메시지에선 더 못 보낸다 | 거절 + "다시 보내지 말고 끝내라" |
 | 취소 | 사유를 판례로 남기고, 건 상태를 '취소'로 바꾼다(이후 그 건엔 못 보냄). 이번 메시지에선 더 못 보낸다 | 거절 + 취소 사유 |
 
+일정 반영(record_schedule)·장부 기록(record_ledger)도 같은 길이다. 코드 검사 → 승인 화면 → 승인이면 실행, 거절·취소면 판례.
+승인 화면의 '보낼 초안' 자리에는 코드가 도구 인자로 만든 한 줄(예: "일정 추가: 2026-12-15T15:00 · 민지 님 · 상담")이 뜬다.
+
 deepagents 의 답은 승인/거절 두 가지뿐이라 '취소'는 거절에 취소 사유를 담아 넘긴다.
 건이 끝났다는 기록은 AI 말에 맡기지 않고 여기 코드가 남긴다 (spikes/hitl/NOTES.md).
 
@@ -53,6 +56,7 @@ from langgraph.types import Command
 from . import guardrails
 from .history import HistoryStore
 from .judge_agent import (
+    WRITE_TOOLS,
     Classifier,
     Event,
     JudgeSession,
@@ -93,6 +97,9 @@ class SendRequest:
     # 사장님이 AI 물음에 답한 뒤 AI가 이어 쓴 초안이면 그 답 {"precedent_id", "answer"}, 아니면 None.
     # 답 파일 대역은 이걸 보고 questions.<이벤트>.then 에서 답을 꺼낸다. 화면(web.py)과 터미널 직접 입력은 쓰지 않는다.
     owner_answer: dict | None = None
+    # 어떤 쓰기 도구의 승인 화면인가. 문자가 아니면 text 는 보낼 초안 대신 코드가 만든 사람용 한 줄이다.
+    tool_name: str = "send_message"  # send_message | record_schedule | record_ledger
+    payload: dict[str, Any] = field(default_factory=dict)  # 도구 인자 원본 (화면에서 칸별로 보여줄 때)
 
 
 def render_request(req: SendRequest) -> str:
@@ -106,11 +113,16 @@ def render_request(req: SendRequest) -> str:
         lines.append(f"│ 근거 조항: {cl}")
     for p in req.precedents:
         lines.append(f"│ 근거 판례: {p['id']} {p['customer']} · 사장님 {p['decision']}: {p['reason']}")
-    need = ", ".join(req.approval_clauses) if req.approval_clauses else "없음(그래도 밖으로 나가는 문자라 확인받음)"
+    send = req.tool_name == "send_message"
+    why = "밖으로 나가는 문자라" if send else "가게 기록을 바꾸는 일이라"
+    need = ", ".join(req.approval_clauses) if req.approval_clauses else f"없음(그래도 {why} 확인받음)"
     lines.append(f"│ 계획서상 사장님 승인 조항: {need}")
-    lines.append("│ 보낼 초안:")
+    lines.append("│ " + {"record_schedule": "스케줄 반영 내용:", "record_ledger": "장부 기록 내용:"}.get(req.tool_name, "보낼 초안:"))
     lines += [f"│   {t}" for t in req.text.splitlines() or [""]]
-    lines.append("└─ [y] 승인(보낸다)  [n] 거절(안 보내고 사유를 판례로)  [c] 취소(이 건을 끝낸다)")
+    if send:
+        lines.append("└─ [y] 승인(보낸다)  [n] 거절(안 보내고 사유를 판례로)  [c] 취소(이 건을 끝낸다)")
+    else:
+        lines.append("└─ [y] 승인(반영한다)  [n] 거절(하지 않고 사유를 판례로)  [c] 취소(이 건을 끝낸다)")
     return "\n".join(lines)
 
 
@@ -374,7 +386,8 @@ class EventOutcome:
 
 
 class _Gate:
-    """멈춘 send_message 한 건에 답을 정한다: 코드 가드레일 → 승인 화면 → 사장님 답 기록."""
+    """멈춘 쓰기 도구(send_message, record_schedule, record_ledger) 한 건에 답을 정한다:
+    코드 가드레일 → 승인 화면 → 사장님 답 기록. 세 도구가 같은 길을 탄다."""
 
     def __init__(self, s: JudgeSession, approver: Approver, out: EventOutcome, say: SAY):
         self.s, self.approver, self.out, self.say = s, approver, out, say
@@ -382,25 +395,31 @@ class _Gate:
 
     def answer(self, req: dict) -> dict:
         s = self.s
-        if req["name"] != "send_message":
+        name = req["name"]
+        if name not in WRITE_TOOLS or name not in s.owner.capabilities:
             return {"type": "reject", "message": "이 도구는 쓰지 않는다."}
-        args = req.get("args", {})
-        text, clause_ids = args.get("text", ""), list(args.get("clause_ids", []))
+        args = dict(req.get("args", {}))
+        send = name == "send_message"
+        # 사람이 읽는 한 줄: 문자는 초안 그대로, 일정·장부는 도구 인자로 코드가 만든 한 줄
+        text = str(args.get("text", "")) if send else s.action_summary(name, args)
+        clause_ids = list(args.get("clause_ids", []))
 
         # 1) 사장님이 이번 메시지에서 이미 거절·취소했으면 다시 묻지도 않는다 (거절되면 재시도 안 함)
         if s.owner_stopped:
-            return self._block([f"사장님이 이번 메시지에서 이미 {s.owner_stopped}하셨어요. 다시 보내지 않아요"], text)
+            again = "다시 보내지 않아요" if send else "다시 하지 않아요"
+            return self._block([f"사장님이 이번 메시지에서 이미 {s.owner_stopped}하셨어요. {again}"], text, name)
         # 2) 판단 기록보다 발송이 먼저 오면: 순서만 틀린 거라 기록한 뒤 다시 보내게 한다
         #    (실제 실행 F3: "다시 보내지 마" 로 돌려보냈더니 정정 문자가 끝내 안 나갔다)
         if s.decision is None:
-            return self._block(["아직 판단을 기록하지 않았어요"], text,
-                               then="record_decision 으로 먼저 기록한 다음, 같은 초안을 다시 보내도 돼요.")
-        # 3) 코드 가드레일: 걸리는 초안은 사장님께 보여주지도 않는다
-        problems = s.send_problems(text, clause_ids, check_approval=False)
+            then = ("record_decision 으로 먼저 기록한 다음, 같은 초안을 다시 보내도 돼요." if send
+                    else "record_decision 으로 먼저 기록한 다음, 같은 내용으로 다시 불러도 돼요.")
+            return self._block(["아직 판단을 기록하지 않았어요"], text, name, then=then)
+        # 3) 코드 가드레일: 걸리는 초안·일정·장부는 사장님께 보여주지도 않는다
+        problems = s.action_problems(name, args, check_approval=False)
         if problems:
-            return self._block(problems, text)
+            return self._block(problems, text, name)
 
-        cid, case = s.current_case()  # type: ignore[misc]  # send_problems 가 건이 있는지 확인했다
+        cid, case = s.current_case()  # type: ignore[misc]  # 가드레일이 건이 있는지 확인했다
         plan = s.plan_record()["plan"]  # type: ignore[index]
         by_id = {c["id"]: c for c in plan["clauses"]}
         cited_p = {p["id"]: p for p in s.precedents.all()}
@@ -412,28 +431,35 @@ class _Gate:
             action=dec.get("action", ""), reason=dec.get("reason", ""),
             precedents=[cited_p[p] for p in dec.get("precedent_ids", []) if p in cited_p],
             owner_answer=dict(s.owner_answer) if s.owner_answer else None,
+            tool_name=name, payload=args,
         )
         decision, reason = self.approver.decide(sr)
         self.out.owner.append(LABEL[decision] + (f": {reason}" if reason else ""))
-        key = s.send_key()
+        key = s.action_key(name, args)
 
         if decision == "approve":
             s.owner_approved.add(key)  # type: ignore[arg-type]
             # 사장님이 누른 승인도 판단 기록에 남긴다. 거절·취소·답만 남고 승인은 빠져 있었다.
             # 판단 기록을 읽는 쪽(평가·화면·trace)은 처리·침묵·물음·승인 요청 넷만 AI 판단으로 읽어서 이 줄은 건너뛴다.
+            # 어떤 도구를 무슨 내용으로 승인했는지(tool_name, summary, payload)도 같이 남긴다. 화면이 '이 입력에서 한 일'을 여기서 읽는다.
             s.history.add_decision({"event_id": s.event.id, "customer": s.event.customer, "action": "사장님 승인",
-                                    "case_id": cid, "version": case["version"], "send_key": key, "reason": ""})
+                                    "case_id": cid, "version": case["version"],
+                                    ("send_key" if send else "action_key"): key, "reason": "",
+                                    "tool_name": name, "summary": text, "payload": args})
             return {"type": "approve"}
 
         base = {"event_id": s.event.id, "customer": s.event.customer, "case_id": cid, "reason": reason, "draft": text}
+        if not send:
+            base.update(tool_name=name, payload=args)
         if decision == "hold":
             s.history.add_decision({**base, "action": "사장님 답 없음"})
             s.owner_stopped = "보류"
-            return {"type": "reject", "message": "사장님 답을 못 받아 보내지 않았다. 다시 보내지 말고 여기서 끝내라."}
+            done = "보내지 않았다. 다시 보내지" if send else "하지 않았다. 다시 부르지"
+            return {"type": "reject", "message": f"사장님 답을 못 받아 {done} 말고 여기서 끝내라."}
 
         word = "거절" if decision == "reject" else "취소"
-        pid = s.precedents.add(customer=case["customer"], case_id=cid,
-                               situation=f"고객: {s.event.text} / 보내려던 초안: {text}", decision=word, reason=reason)
+        situation = f"고객: {s.event.text} / " + (f"보내려던 초안: {text}" if send else f"하려던 일: {text}")
+        pid = s.precedents.add(customer=case["customer"], case_id=cid, situation=situation, decision=word, reason=reason)
         if decision == "cancel":
             s.history.set_status(cid, "취소")
         s.history.add_decision({**base, "action": f"사장님 {word}", "precedent_ids": [pid]})
@@ -441,9 +467,12 @@ class _Gate:
         self.say(f"[사장님 {word} → 판례 {pid}로 기록" + (f", 건 {cid} 종료" if decision == "cancel" else "") + "]")
         self._ask_promote(sr, pid)
         if decision == "cancel":
-            msg = f"사장님 취소: {reason}. 건 {cid} 는 끝났다(코드가 기록함). 아무것도 보내지 말고 여기서 끝내라."
-        else:
+            nothing = "아무것도 보내지" if send else "아무것도 하지"
+            msg = f"사장님 취소: {reason}. 건 {cid} 는 끝났다(코드가 기록함). {nothing} 말고 여기서 끝내라."
+        elif send:
             msg = f"사장님 거절: {reason}. 이 초안은 보내지 않았고 판례 {pid} 로 남겼다. 고쳐서 다시 보내지도 말고 여기서 끝내라."
+        else:
+            msg = f"사장님 거절: {reason}. 이 일은 하지 않았고 판례 {pid} 로 남겼다. 고쳐서 다시 부르지도 말고 여기서 끝내라."
         return {"type": "reject", "message": msg}
 
     def _ask_promote(self, req: SendRequest | QuestionRequest, pid: str) -> None:
@@ -455,14 +484,20 @@ class _Gate:
         if yes:
             self.to_promote.append(pid)
 
-    def _block(self, problems: list[str], text: str, then: str = "같은 내용을 다시 보내지 않는다.") -> dict:
+    def _block(self, problems: list[str], text: str, tool_name: str = "send_message", then: str | None = None) -> dict:
+        send = tool_name == "send_message"
+        if then is None:
+            then = "같은 내용을 다시 보내지 않는다." if send else "같은 내용으로 다시 부르지 않는다."
         msg = "코드 거부: " + "; ".join(problems) + "."
         self.out.blocked.append(msg)
-        self.say(f"[{msg}]\n  막힌 초안: {text}")
-        # 막힌 초안도 기록한다. 왜 막혔는지 나중에 원문으로 확인할 수 있게.
+        self.say(f"[{msg}]\n  막힌 {'초안' if send else '일'}: {text}")
+        # 막힌 초안(일정·장부면 사람용 한 줄)도 기록한다. 왜 막혔는지 나중에 원문으로 확인할 수 있게.
         s = self.s
-        s.history.add_decision({"event_id": s.event.id, "customer": s.event.customer, "action": "코드 거부",
-                                "case_id": (s.decision or {}).get("case_id"), "reason": msg, "draft": text})
+        rec = {"event_id": s.event.id, "customer": s.event.customer, "action": "코드 거부",
+               "case_id": (s.decision or {}).get("case_id"), "reason": msg, "draft": text}
+        if not send:
+            rec["tool_name"] = tool_name
+        s.history.add_decision(rec)
         return {"type": "reject", "message": f"{msg} {then}"}
 
 

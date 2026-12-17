@@ -12,6 +12,7 @@
 | 3 | 읽고 나서만 판단 | check_read_first, check_precedents_read |
 | + | 판례 인용 범위 | check_precedent_ids |
 | + | 끝난 건엔 안 보냄 | check_case_open |
+| + | 일정 반영·장부 기록 (승인 화면 전) | check_schedule_action, check_ledger_action |
 
 함수는 전부 '문제 목록'(빈 목록이면 통과)을 돌려준다. 도구는 문제가 있으면 실행하지 않고
 "거부: ..." 를 AI에게 돌려준다. 그 문장이 그대로 LangSmith trace 에 남는다.
@@ -23,6 +24,7 @@ import re
 from fractions import Fraction
 
 from . import numbers
+from .shop_store import _parse_when  # 날짜·시각 모양은 가게 저장소와 똑같은 규칙으로 본다
 
 # 초안에서 대조하는 숫자 종류. 퍼센트와 분수는 같은 '비율'로 본다.
 CHECKED_KINDS = ("won", "ratio", "count", "date", "time", "days")
@@ -398,4 +400,108 @@ def check_precedent_ids(precedents: list[dict], cited: list[str], target_case: s
                 f"판례 {pid} 는 건 {p['case_id']} 하나를 끝낸 취소 판정이라 이 메시지의 근거가 아니에요. "
                 "판례 없이 계획서로 판단하고, 애매하면 물음으로 남겨 주세요"
             )
+    return problems
+
+
+# ---------- 쓰기 도구: 일정 반영(record_schedule)·장부 기록(record_ledger) ----------
+# 문자 보내기와 같은 엄격도로 '사장님 승인 화면에 올리기 전에' 코드가 먼저 본다. 걸리면 사장님께 보여주지도 않는다.
+
+# 승인·실행 기록(멱등키)에 붙이는 도구별 앞글자. 문자의 멱등키(send_key)는 이미 저장된 이력과 맞아야 해서 그대로 둔다.
+SCHEDULE_KEY_PREFIX = "sched|"
+LEDGER_KEY_PREFIX = "ledger|"
+
+
+def check_write_ready(plan_read: bool, history_read: bool, shop_records_read: bool, decision_action: str | None) -> list[str]:
+    """읽고 나서, 판단을 기록하고 나서만 가게 기록을 바꾼다."""
+    problems = check_read_first(plan_read, history_read)
+    if not shop_records_read:
+        problems.append("이번 실행에서 read_shop_records 로 가게 공유 기록을 읽지 않았어요")
+    if decision_action not in ("처리", "승인 요청"):
+        problems.append("record_decision 으로 처리나 승인 요청을 먼저 기록해야 해요")
+    return problems
+
+
+def check_when(label: str, value: object, allowed: dict[str, set], *, date_only: bool) -> list[str]:
+    """날짜·시각이 맞는 모양이고, 근거(입력 글·계산 도구·공유 기록 등 allowed)가 있나. AI가 머리로 정한 날짜를 막는다."""
+    try:
+        t = _parse_when(value, date_only=date_only)  # type: ignore[arg-type]
+    except ValueError as e:
+        return [f"{label}: {e}"]
+    date = f"{t.month:02d}-{t.day:02d}"
+    ok = is_allowed("date", date, allowed.get("date", set()))
+    if "T" in str(value):
+        ok = ok and is_allowed("time", f"{t.hour:02d}:{t.minute:02d}", allowed.get("time", set()))
+    if not ok:
+        return [f"{label} {value} 은(는) 입력 글·계산 도구·공유 기록 어디에도 근거가 없어요. 날짜·시각을 머리로 정하지 않아요"]
+    return []
+
+
+def check_schedule_target(op: object, schedule_id: object, schedules: list[dict]) -> list[str]:
+    """변경·취소는 일정표에 있는 확정 일정에만. 없는 번호, 이미 취소된 일정은 막는다."""
+    if op not in ("add", "update", "cancel"):
+        return [f"op 는 add·update·cancel 중 하나예요: {op!r}"]
+    if op == "add":
+        return []
+    if not schedule_id:
+        return ["일정 변경·취소엔 공유 기록의 일정 번호 schedule_id(예: S1)가 필요해요"]
+    item = next((x for x in schedules if x.get("id") == schedule_id), None)
+    if item is None:
+        return [f"일정 {schedule_id} 은(는) 가게 일정표에 없어요"]
+    if item.get("status") != "확정":
+        return [f"일정 {schedule_id} 은(는) 이미 취소된 일정이에요"]
+    return []
+
+
+def check_amount(amount: object, allowed_won: set) -> list[str]:
+    """장부 금액은 0보다 큰 정수(원)이고, 허용 출처 다섯 곳 중 하나에 있어야 한다. 암산·지어낸 금액을 막는 핵심 검사."""
+    if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0:
+        return [f"금액 {amount!r} 은(는) 0보다 큰 정수(원)여야 해요"]
+    if amount not in allowed_won:
+        return [f"금액 {amount:,}원은 계산 도구 값·인용한 조항 금액·조회한 가게 자료 금액·공유 기록 금액·이번 입력 글 금액 "
+                "어디에도 없어요. 머리로 계산하거나 지어낸 금액은 기록하지 않아요"]
+    return []
+
+
+def check_not_stopped(owner_stopped: str | None, case_status: str | None, case_id: str | None) -> list[str]:
+    """사장님이 이 입력에서 거절·취소했거나 건이 취소됐으면 더 하지 않는다."""
+    problems = []
+    if owner_stopped:
+        problems.append(f"사장님이 이번 입력에서 이미 {owner_stopped}하셨어요. 다시 하지 않아요")
+    if case_status and case_id:
+        problems += check_case_open(case_status, case_id)
+    return problems
+
+
+def check_schedule_action(
+    *, plan_read: bool, history_read: bool, shop_records_read: bool, decision_action: str | None,
+    plan_record: dict | None, current_hash: str, clause_ids: list[str], approved_by_owner: bool,
+    op: object, scheduled_at: object, allowed_when: dict[str, set], schedule_id: object, schedules: list[dict],
+    already_done: bool, key: str, owner_stopped: str | None, case_status: str | None, case_id: str | None,
+) -> list[str]:
+    """일정 반영의 일곱 가지 검사(설계서 3.1). 빈 목록이면 통과."""
+    problems = check_write_ready(plan_read, history_read, shop_records_read, decision_action)  # 1, 3
+    problems += check_contract(plan_record, current_hash, clause_ids, approved_by_owner)  # 2 (+ 승인 기록)
+    if op != "cancel":  # 취소는 일정표에 있는 그 일정의 시각을 쓴다(인자의 시각은 안 쓴다)
+        problems += check_when("일정 시각 scheduled_at", scheduled_at, allowed_when, date_only=False)  # 4
+    problems += check_schedule_target(op, schedule_id, schedules)  # 5
+    if already_done:  # 6
+        problems.append(f"이미 반영한 일정이에요({key}). 같은 일정을 두 번 반영하지 않아요")
+    problems += check_not_stopped(owner_stopped, case_status, case_id)  # 7
+    return problems
+
+
+def check_ledger_action(
+    *, plan_read: bool, history_read: bool, shop_records_read: bool, decision_action: str | None,
+    plan_record: dict | None, current_hash: str, clause_ids: list[str], approved_by_owner: bool,
+    amount: object, allowed_won: set, occurred_at: object, allowed_when: dict[str, set],
+    already_done: bool, key: str, owner_stopped: str | None, case_status: str | None, case_id: str | None,
+) -> list[str]:
+    """장부 기록의 다섯 가지 검사(설계서 3.2). 빈 목록이면 통과."""
+    problems = check_write_ready(plan_read, history_read, shop_records_read, decision_action)  # 1
+    problems += check_contract(plan_record, current_hash, clause_ids, approved_by_owner)  # 1 (+ 승인 기록)
+    problems += check_not_stopped(owner_stopped, case_status, case_id)  # 1
+    problems += check_amount(amount, allowed_won)  # 2, 3
+    problems += check_when("발생일 occurred_at", occurred_at, allowed_when, date_only=True)  # 4
+    if already_done:  # 5
+        problems.append(f"이미 기록한 장부예요({key}). 같은 기록을 두 번 넣지 않아요")
     return problems

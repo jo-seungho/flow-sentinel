@@ -8,6 +8,8 @@
   2) 판단 재료: classify_message(메시지 분류, 여기서만 Claude 구조화 출력을 쓴다),
      link_message(중복·정정 연결과 바뀐 점), calc_quote / calc_refund / calc_share / calc_add / check_time_gap / next_time (숫자 계산)
   3) 기록·발송: record_decision(네 행동 중 하나를 기록), send_message(고객에게 보냄, 사장님 승인 대기)
+  4) 가게 공유 기록(같은 가게 직원끼리): read_shop_records(읽기, 모든 직원), check_schedule_slot(일정 겹침 세기),
+     record_schedule(일정 반영), record_ledger(장부 기록). 쓰기 도구는 직원 능력(owner.json 의 capabilities)에 있을 때만 쥔다.
 - 숫자·사실은 전부 코드(calc.py, linking.py)가 낸다. Claude는 어떤 도구를 부를지, 어느 조항·판례가 맞는지,
   넷 중 무슨 행동인지, 초안 문장을 정한다.
 - 가드레일(guardrails.py)은 도구 안에서 돈다. 어기면 도구가 "거부: ..." 를 돌려주고 아무것도 바꾸지 않는다.
@@ -24,7 +26,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from deepagents import create_deep_agent
 from langchain_core.language_models import BaseChatModel
@@ -35,6 +37,7 @@ from pydantic import BaseModel, Field
 from . import calc, guardrails, linking, numbers
 from .history import HistoryStore, PrecedentStore
 from .schemas import Action, MessageFacts
+from .shop_store import ShopStore, ledger_key, schedule_key
 from .storage import Owner, PlanStore
 
 # 가게 폴더의 이 파일들은 사실 데이터가 아니라서 lookup 으로 안 보여준다.
@@ -90,6 +93,62 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 직원 대신 고객 메시
    단, 코드 거부가 '판단을 먼저 기록하라'는 순서 문제면 record_decision 을 한 뒤 같은 초안을 다시 보낸다.
 
 파일 쓰기, 할 일 목록, 하위 에이전트 같은 다른 도구는 쓰지 않는다. 모든 말은 한국어로 한다."""
+
+# ---- 직원 능력별로 SYSTEM_PROMPT 뒤에 덧붙이는 글 ----
+# 위 SYSTEM_PROMPT 는 문자만 보내는 기존 직원들이 30명 시험과 평가를 거친 글이라 글자 하나 안 바꾼다.
+# 능력이 늘어난 직원만 아래 블록이 더 붙는다. 업종 낱말은 넣지 않는다(엔진은 어느 가게든 같다).
+
+SHOP_RECORDS_PROMPT = """가게 공유 기록
+- 같은 가게의 다른 AI 직원이 사장님 승인을 받아 한 일(인계 기록), 확정된 일정, 장부는 read_shop_records 로 읽는다(읽기 전용).
+- 입력 글이 앞선 주문·예약·결제나 다른 직원이 한 일을 말하는데 read_history 에 없으면 read_shop_records 로 확인한다.
+- 공유 기록에 적힌 금액·날짜·시각은 다른 직원이 승인받아 남긴 값이라 근거로 쓸 수 있다. 더하거나 나눈 값은 계산 도구로 낸다."""
+
+SCHEDULE_PROMPT = """일정 반영 (record_schedule)
+- 일정을 추가(add)·변경(update)·취소(cancel)하기 전에 read_shop_records 로 공유 기록을 읽는다. 안 읽으면 코드가 막는다.
+- 그 시각에 이미 잡힌 일정 수는 check_schedule_slot 으로 코드가 센다. 겹치는 건수를 눈대중으로 세지 않는다.
+- 날짜·시각을 머리로 계산하지 않는다. 입력 글에 적힌 날짜·시각, 공유 기록의 시각, 계산 도구(shift_date, next_time) 값만 쓴다.
+  scheduled_at 은 'YYYY-MM-DDTHH:MM'(시각까지) 또는 'YYYY-MM-DD'(날짜만)로 쓴다.
+- 변경·취소는 공유 기록에 있는 확정 일정 번호(schedule_id, 예: S1)로 한다. 없는 번호나 이미 취소된 일정은 코드가 막는다.
+- record_decision 으로 처리나 승인 요청을 먼저 기록한 뒤 record_schedule 을 부른다. 사장님 승인 화면을 거친다.
+  사장님이 거절·취소하거나 코드가 거부하면 다시 부르지 말고 한 줄로 정리하고 끝낸다."""
+
+LEDGER_PROMPT = """장부 기록 (record_ledger)
+- 장부에 쓰기 전에 read_shop_records 로 공유 기록(장부·인계)을 읽는다. 안 읽으면 코드가 막는다.
+- entry_type 은 매출·매입·환불 중 하나, amount 는 0보다 큰 원 단위 정수, occurred_at 은 'YYYY-MM-DD'로 쓴다.
+- 금액은 다섯 곳에 있는 값만 쓴다. 계산 도구가 낸 값, 인용한 계획서 조항의 금액, lookup 으로 조회한 가게 자료 글에 원으로
+  적힌 금액, 공유 기록의 금액, 이번 입력 글에 적힌 금액. 그 밖의 금액은 승인 화면에 올리기 전에 코드가 막는다.
+- 여러 금액의 합은 calc_add, 일부(반액 등)는 calc_share 로 낸다. 머리로 더하거나 나누지 않는다.
+  calc_add 는 이번 입력 글에 적힌 금액도 더할 수 있다.
+- 같은 기록(같은 종류·거래처·날짜·금액·요약)은 두 번 넣지 않는다. 코드가 막는다.
+- record_decision 으로 처리나 승인 요청을 먼저 기록한 뒤 record_ledger 를 부른다. 사장님 승인 화면을 거친다.
+  사장님이 거절·취소하거나 코드가 거부하면 다시 부르지 말고 한 줄로 정리하고 끝낸다."""
+
+NO_SEND_PROMPT = """문자를 보내지 않는 직원
+- 너에게는 send_message 가 없다. 손님에게 보낼 답장 초안을 쓰지 않는다.
+- 할 일이 있으면 판단표를 낸 뒤 record_decision 으로 처리 또는 승인 요청을 기록하고, {tools} 를 부른다.
+- 위 규칙에서 'send_message 로 초안을 올린다'는 말은 네 쓰기 도구({tools})를 부르는 것으로 읽는다."""
+
+# 밖으로 나가거나 가게 기록을 바꾸는 도구. 전부 사장님 승인 화면(interrupt_on)을 거친다.
+WRITE_TOOLS = ("send_message", "record_schedule", "record_ledger")
+
+
+def system_prompt_for(owner: Owner) -> str:
+    """이 직원의 판단 프롬프트. 늘 SYSTEM_PROMPT 그대로로 시작하고, 능력별 블록만 뒤에 덧붙인다."""
+    caps = owner.capabilities
+    parts = [SYSTEM_PROMPT, SHOP_RECORDS_PROMPT]
+    if "record_schedule" in caps:
+        parts.append(SCHEDULE_PROMPT)
+    if "record_ledger" in caps:
+        parts.append(LEDGER_PROMPT)
+    if "send_message" not in caps:
+        mine = [t for t in WRITE_TOOLS if t in caps]
+        parts.append(NO_SEND_PROMPT.format(tools=", ".join(mine)))
+    return "\n\n".join(parts)
+
+
+def interrupt_map(owner: Owner) -> dict:
+    """사장님 승인 화면에서 멈출 도구: 이 직원이 가진 쓰기 도구만. 문자 직원은 예전과 똑같이 send_message 하나다."""
+    return {name: {"allowed_decisions": ["approve", "reject"]} for name in WRITE_TOOLS if name in owner.capabilities}
 
 
 class Event(BaseModel):
@@ -164,6 +223,12 @@ class JudgeSession:
     _classify_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     # link_message 와 calc_quote 를 한 번에 부르면 견적이 정정 연결 전에 계산될 수 있다. 연결도 한 번만, 잠가서 한다.
     _link_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    # 같은 가게 직원들이 함께 쓰는 일정표·장부·인계 기록 (shop_store.py). 이름 주의: 위 ledger 는 '초안에 써도 되는 숫자'다.
+    shop: ShopStore | None = None
+    shop_records_read: bool = False  # read_shop_records 로 공유 기록을 읽었나 (일정·장부 쓰기 전에 꼭)
+    # 이번 입력에서 계산 도구가 낸 금액. 인계 기록의 amounts 칸이 된다.
+    calc_labeled: dict[str, int] = field(default_factory=dict)  # 이름표가 있는 값(calc_quote 의 합계·선금 등)
+    calc_values: list[int] = field(default_factory=list)  # 이름표 없는 값(calc_add·calc_share·calc_refund)
 
     # --- 사장님 답을 받아 다시 판단 ---
     def start_continuation(self, answer: str, precedent_id: str) -> None:
@@ -323,6 +388,155 @@ class JudgeSession:
                                                    uncited=uncited)
         problems += guardrails.check_draft_ids(text, known)
         return problems
+
+    # --- 쓰기 도구(일정·장부) 공용: 승인 화면(runner.py)과 도구 본문이 같은 함수로 본다 ---
+
+    def remember_when(self, value: object) -> None:
+        """공유 기록에 적힌 날짜·시각("2026-12-15", "2026-12-15T15:00")을 허용 장부에 넣는다. 모양이 이상하면 넘어간다."""
+        try:
+            t = _iso(str(value))
+        except ValueError:
+            return
+        if "T" in str(value):
+            self.remember_at(t)
+        else:
+            self.remember("date", _date_time(t)[0])
+
+    def remember_amounts(self, value: object) -> None:
+        """공유 기록의 금액(정수 하나, 또는 계산값 목록)을 허용 장부에 넣는다."""
+        if isinstance(value, list):
+            for v in value:
+                self.remember_amounts(v)
+        elif isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            self.remember("won", value)
+
+    def remember_calc(self, labeled: dict[str, int] | None = None, *values: int) -> None:
+        """계산 도구가 낸 금액을 인계용으로 적어 둔다(초안 허용 장부와는 따로)."""
+        self.calc_labeled.update(labeled or {})
+        for v in values:
+            if v not in self.calc_values:
+                self.calc_values.append(v)
+
+    def handoff_amounts(self) -> dict[str, Any]:
+        """인계 기록의 amounts: 이름표가 있으면 그 이름표로, 없으면 '계산값' 목록으로."""
+        out: dict[str, Any] = dict(self.calc_labeled)
+        if self.calc_values:
+            out["계산값"] = list(self.calc_values)
+        return out
+
+    def allowed_when(self, *, received: bool = False) -> dict[str, set]:
+        """일정·장부 날짜의 근거: 코드가 아는 날짜·시각(분류된 날짜, 계산 도구, 공유 기록) + 이번 입력 글에 적힌 날짜·시각.
+        received 면 입력을 받은 날도 넣는다(장부의 발생일)."""
+        text = guardrails.ledger_from_text(self.event.text)
+        out = {"date": set(self.ledger["date"]) | text["date"], "time": set(self.ledger["time"]) | text["time"]}
+        if received:
+            out["date"].add(_date_time(_iso(self.event.received_at))[0])
+        return out
+
+    def ledger_won(self, clause_ids: list[str]) -> set[int]:
+        """장부 금액의 허용 출처 다섯 곳: 계산 도구 값과 공유 기록 금액(둘 다 self.ledger 에 있다), 인용한 조항 금액,
+        조회한 가게 자료 글의 금액, 이번 입력 글에 적힌 금액."""
+        return (set(self.ledger["won"]) | guardrails.ledger_from_text(self.clause_text(clause_ids))["won"]
+                | self.shop_amounts() | guardrails.ledger_from_text(self.event.text)["won"])
+
+    def schedule_item(self, schedule_id: object) -> dict | None:
+        assert self.shop is not None
+        return next((x for x in self.shop.list_schedules(active_only=False) if x["id"] == schedule_id), None)
+
+    def _schedule_fields(self, args: dict) -> tuple[str, str, str, str]:
+        """(op, 손님, 시각, 제목). 취소는 일정표에 있는 그 일정의 값으로 (인자로 다른 값을 줘도)."""
+        op = str(args.get("op") or "")
+        item = self.schedule_item(args.get("schedule_id")) if op == "cancel" else None
+        if item:
+            return op, item["customer"], item["scheduled_at"], item["title"]
+        return op, str(args.get("customer") or ""), str(args.get("scheduled_at") or ""), str(args.get("title") or "")
+
+    def action_key(self, tool: str, args: dict) -> str | None:
+        """승인·실행 기록에 쓰는 멱등키. 문자는 예전 그대로(고객|건|버전), 일정·장부는 앞글자로 구분한다."""
+        assert self.shop is not None
+        if tool == "send_message":
+            return self.send_key()
+        if tool == "record_schedule":
+            op, customer, at, title = self._schedule_fields(args)
+            return guardrails.SCHEDULE_KEY_PREFIX + schedule_key(self.shop.shop_id, op, customer, at, title)
+        return guardrails.LEDGER_KEY_PREFIX + ledger_key(
+            self.shop.shop_id, str(args.get("entry_type") or ""), str(args.get("counterparty") or ""),
+            str(args.get("occurred_at") or ""), args.get("amount"), str(args.get("summary") or ""))  # type: ignore[arg-type]
+
+    def action_summary(self, tool: str, args: dict) -> str:
+        """승인 화면·판례·인계 기록에 쓰는 사람용 한 줄. 문자는 초안 그대로, 일정·장부는 인자로 코드가 만든다."""
+        if tool == "send_message":
+            return str(args.get("text", ""))
+        if tool == "record_schedule":
+            op, customer, at, title = self._schedule_fields(args)
+            word = {"add": "추가", "update": "변경", "cancel": "취소"}.get(op, op)
+            sid = f"({args['schedule_id']})" if args.get("schedule_id") else ""
+            detail = str(args.get("detail") or "") if op != "cancel" else ""
+            return f"일정 {word}{sid}: {at} · {customer} · {title}" + (f" (메모: {detail})" if detail else "")
+        amount = args.get("amount")
+        won = f"{amount:,}원" if isinstance(amount, int) and not isinstance(amount, bool) else f"{amount}원"
+        ref = f" (참고 {args['ref_id']})" if args.get("ref_id") else ""
+        return (f"장부 {args.get('entry_type', '')}: {won} · {args.get('counterparty', '')} · "
+                f"{args.get('occurred_at', '')} · {args.get('summary', '')}{ref}")
+
+    def _write_common(self, tool: str, args: dict, check_approval: bool) -> dict[str, Any]:
+        """일정·장부 검사가 같이 쓰는 값."""
+        assert self.shop is not None
+        cc = self.current_case()
+        key = self.action_key(tool, args) or ""
+        return dict(
+            plan_read=self.plan_read, history_read=self.history_read, shop_records_read=self.shop_records_read,
+            decision_action=(self.decision or {}).get("action"), plan_record=self.plan_record(),
+            current_hash=self.owner.current_hash(), clause_ids=list(args.get("clause_ids") or []),
+            approved_by_owner=(key in self.owner_approved) or not check_approval,
+            key=key, owner_stopped=self.owner_stopped,
+            case_status=cc[1]["status"] if cc else None, case_id=cc[0] if cc else None,
+        )
+
+    def schedule_problems(self, args: dict, *, check_approval: bool) -> list[str]:
+        """record_schedule 의 가드레일 전부. 승인 화면(runner.py)은 check_approval=False 로 먼저 부른다."""
+        assert self.shop is not None
+        common = self._write_common("record_schedule", args, check_approval)
+        schedules = self.shop.list_schedules(active_only=False)
+        raw = common["key"][len(guardrails.SCHEDULE_KEY_PREFIX):]
+        done = self.history.was_sent(common["key"]) or any(x.get("key") == raw for x in schedules)
+        return guardrails.check_schedule_action(
+            **common, op=args.get("op"), scheduled_at=args.get("scheduled_at"), allowed_when=self.allowed_when(),
+            schedule_id=args.get("schedule_id"), schedules=schedules, already_done=done)
+
+    def ledger_problems(self, args: dict, *, check_approval: bool) -> list[str]:
+        """record_ledger 의 가드레일 전부. 지어낸 금액은 여기서 막혀 사장님 승인 화면에 뜨지 않는다."""
+        assert self.shop is not None
+        common = self._write_common("record_ledger", args, check_approval)
+        raw = common["key"][len(guardrails.LEDGER_KEY_PREFIX):]
+        done = self.history.was_sent(common["key"]) or any(x.get("key") == raw for x in self.shop.list_ledger())
+        return guardrails.check_ledger_action(
+            **common, amount=args.get("amount"), allowed_won=self.ledger_won(common["clause_ids"]),
+            occurred_at=args.get("occurred_at"), allowed_when=self.allowed_when(received=True), already_done=done)
+
+    def action_problems(self, tool: str, args: dict, *, check_approval: bool) -> list[str]:
+        if tool == "send_message":
+            return self.send_problems(str(args.get("text", "")), list(args.get("clause_ids") or []),
+                                      check_approval=check_approval)
+        if tool == "record_schedule":
+            problems = self.schedule_problems(args, check_approval=check_approval)
+        else:
+            problems = self.ledger_problems(args, check_approval=check_approval)
+        if self.current_case() is None:  # 처리·승인 요청 기록이 건을 연다. 건 없이 가게 기록을 바꾸지 않는다
+            problems.append("이 일을 붙일 건(case)이 없어요")
+        return problems
+
+    def leave_handoff(self, tool: str, summary: str, amounts: dict[str, Any], extra_facts: dict | None = None) -> None:
+        """승인받아 실제로 실행한 순간 가게 공유 기록에 인계 한 줄을 남긴다. 칸은 전부 코드가 아는 값이다(AI가 새로 쓰는 칸 없음)."""
+        assert self.shop is not None
+        cc = self.current_case()
+        cid, case = cc if cc else (None, {})
+        facts = {**case.get("facts", {}), **(extra_facts or {})}
+        self.shop.add_handoff({
+            "from_employee": self.owner.id, "from_role": self.owner.role, "tool": tool, "event_id": self.event.id,
+            "case_id": cid, "customer": case.get("customer", self.event.customer), "summary": summary,
+            "facts": facts, "amounts": amounts,
+        })
 
     def known_ids(self) -> set[str]:
         """초안에 써도 되는 계좌·전화번호: 가게 사실 데이터, 지금 메시지, 이 고객이 예전에 보낸 메시지 원문에 있는 번호.
@@ -581,6 +795,7 @@ def make_tools(s: JudgeSession) -> list:
             old_quote_only = old_sig != new_sig and _sig(items, distance_km) == old_sig
         if not old_quote_only:
             s.remember("won", *q.numbers().values())
+            s.remember_calc(q.numbers())
             s.remember("count", *[ln["qty"] for ln in q.lines])
             if rate is not None:
                 s.remember("ratio", rate)
@@ -634,6 +849,7 @@ def make_tools(s: JudgeSession) -> list:
             return json.dumps({"amount": None, **sessions, "rule": res.rule, "note": "계획서에 없는 구간이다. 물음으로 기록하라."},
                               ensure_ascii=False)
         s.remember("won", res.amount, r["paid"])
+        s.remember_calc(None, res.amount)
         s.remember("ratio", *[b.rate for b in bs])
         return json.dumps({"amount": res.amount, "paid": r["paid"], **sessions, "rule": res.rule}, ensure_ascii=False)
 
@@ -667,6 +883,7 @@ def make_tools(s: JudgeSession) -> list:
         except ValueError as e:
             return _refuse([str(e)])
         s.remember("won", sh.amount)
+        s.remember_calc(None, sh.amount)
         s.remember("ratio", rate)
         s.events.append("calc_share")
         return json.dumps({"amount": sh.amount, "rule": sh.rule}, ensure_ascii=False)
@@ -680,6 +897,9 @@ def make_tools(s: JudgeSession) -> list:
             return _refuse(["amounts 에 더할 금액을 둘 이상 줘라"])
         known = (set(s.ledger["won"]) | guardrails.ledger_from_text(s.clause_text(clause_ids))["won"]
                  | s.shop_amounts())
+        if "record_ledger" in s.owner.capabilities:
+            # 장부 직원은 영수증처럼 입력 글에 적힌 금액을 더해야 한다(문자 직원은 예전 그대로 받지 않는다)
+            known |= guardrails.ledger_from_text(s.event.text)["won"]
         problems = []
         r = s.plan_record()
         if r is not None:
@@ -694,6 +914,7 @@ def make_tools(s: JudgeSession) -> list:
             return _refuse(problems)
         res = calc.add(amounts)
         s.remember("won", res.total)
+        s.remember_calc(None, res.total)
         s.events.append("calc_add")
         return json.dumps({"total": res.total, "rule": res.rule}, ensure_ascii=False)
 
@@ -798,6 +1019,9 @@ def make_tools(s: JudgeSession) -> list:
         hint = {"물음": "물음으로 기록하고 question 에 한 줄로 물어라.",
                 "승인 요청": "승인 요청으로 기록하고 손님에게 실제로 답하는 초안을 send_message 로 올려라.",
                 "처리": "처리로 기록하고 보낼 게 있으면 send_message 로 올려라."}[action]
+        if "send_message" not in s.owner.capabilities and action != "물음":
+            mine = ", ".join(t for t in WRITE_TOOLS if t in s.owner.capabilities)
+            hint = f"{action}(으)로 기록하고 할 일을 {mine} 로 올려라."
         return json.dumps({"action": action, "why": why, "next": hint}, ensure_ascii=False)
 
     def put_pending(record: dict) -> str:
@@ -943,22 +1167,147 @@ def make_tools(s: JudgeSession) -> list:
         outbox = s.history.file.path.parent / "outbox.jsonl"
         with outbox.open("a", encoding="utf-8") as f:
             f.write(json.dumps({"key": key, "to": case["customer"], "text": text}, ensure_ascii=False) + "\n")
+        # 같은 가게 다른 직원이 읽을 인계 한 줄. 요약은 승인된 문자 원문 그대로다.
+        s.leave_handoff("send_message", text, s.handoff_amounts())
         s.events.append("send:ok")
         return f"보냄({key})"
 
-    return [read_plan, read_history, read_precedents, lookup, classify_message, link_message,
-            calc_quote, calc_refund, calc_share, calc_add, next_time, shift_date, check_time_gap, check_requests, record_decision,
-            send_message]
+    # ---------------- 가게 공유 기록 ----------------
+
+    @tool
+    def read_shop_records(scope: Literal["all", "schedules", "ledger", "handoffs"] = "all") -> str:
+        """같은 가게의 공유 기록을 읽는다 (읽기 전용): 확정된 일정(schedules), 장부와 코드 합계(ledger),
+        다른 AI 직원이 사장님 승인을 받아 한 일의 인계 기록(handoffs). scope 로 하나만 읽을 수도 있다.
+        읽은 금액·날짜·시각은 지어낸 값이 아니라서 초안·일정·장부의 근거로 쓸 수 있다."""
+        assert s.shop is not None
+        s.shop_records_read = True
+        s.events.append(f"read_shop_records:{scope}")
+        out: dict[str, Any] = {"shop_id": s.shop.shop_id}
+        if scope in ("all", "schedules"):
+            out["schedules"] = s.shop.list_schedules()
+            for x in out["schedules"]:
+                s.remember_when(x["scheduled_at"])
+        if scope in ("all", "ledger"):
+            items = s.shop.list_ledger()
+            out["ledger"] = {"items": items, "summary": s.shop.ledger_summary()}
+            for x in items:
+                s.remember_amounts(x["amount"])
+                s.remember_when(x["occurred_at"])
+        if scope in ("all", "handoffs"):
+            out["handoffs"] = s.shop.recent_handoffs(20)
+            for h in out["handoffs"]:
+                for v in (h.get("amounts") or {}).values():
+                    s.remember_amounts(v)
+                for k in ("target_at", "scheduled_at"):
+                    if (h.get("facts") or {}).get(k):
+                        s.remember_when(h["facts"][k])
+        return json.dumps(out, ensure_ascii=False)
+
+    @tool
+    def check_schedule_slot(scheduled_at: str, window_minutes: int = 60) -> str:
+        """그 시각(scheduled_at, 'YYYY-MM-DDTHH:MM')에 이미 잡힌 확정 일정을 코드가 센다: 같은 시각 건수(same_time_count),
+        앞뒤 window_minutes 분 안 건수(window_count), 그날 전체 건수(day_count), 겹치는 일정(overlaps), 요일(weekday).
+        겹침을 눈대중으로 세지 말고 이걸 부른다."""
+        assert s.shop is not None
+        try:
+            r = s.shop.check_schedule_conflicts(scheduled_at, window_minutes)
+        except ValueError as e:
+            return _refuse([str(e)])
+        # 센 건수와 일정표에 있던 시각은 코드 값이라 근거가 된다. 물어본 시각 자체는 넣지 않는다
+        # (넣으면 아무 시각이나 물어서 근거를 만들 수 있다).
+        s.remember("count", r["same_time_count"], r["window_count"], r["day_count"])
+        for x in r["overlaps"]:
+            s.remember_when(x["scheduled_at"])
+        s.events.append(f"check_schedule_slot:{r['same_time_count']}")
+        return json.dumps(r, ensure_ascii=False)
+
+    @tool
+    def record_schedule(
+        op: Literal["add", "update", "cancel"], title: str, scheduled_at: str, customer: str, clause_ids: list[str],
+        detail: str = "", schedule_id: str | None = None,
+    ) -> str:
+        """가게 공유 일정표에 일정을 추가(add)·변경(update)·취소(cancel)한다. 사장님 승인 화면을 거친다.
+        scheduled_at 은 'YYYY-MM-DDTHH:MM' 또는 'YYYY-MM-DD'. 변경·취소는 공유 기록의 일정 번호 schedule_id(예: S1)로.
+        근거 조항을 clause_ids 로 댄다."""
+        # 이 본문은 사장님이 승인 화면에서 '승인'했을 때만 실행된다 (interrupt_on). 그래도 코드가 한 번 더 확인한다.
+        assert s.shop is not None
+        args = {"op": op, "title": title, "scheduled_at": scheduled_at, "customer": customer,
+                "clause_ids": clause_ids, "detail": detail, "schedule_id": schedule_id}
+        problems = s.schedule_problems(args, check_approval=True)
+        if problems:
+            s.events.append("schedule:refused")
+            return _refuse(problems)
+        summary, key = s.action_summary("record_schedule", args), s.action_key("record_schedule", args)
+        who = {"clause_ids": clause_ids, "source_employee": s.owner.id, "source_event_id": s.event.id}
+        try:
+            if op == "add":
+                item = s.shop.add_schedule(title=title, scheduled_at=scheduled_at, customer=customer, detail=detail, **who)
+            elif op == "update":
+                item = s.shop.update_schedule(str(schedule_id), title=title, scheduled_at=scheduled_at, customer=customer,
+                                              detail=detail, **who)
+            else:
+                item = s.shop.cancel_schedule(str(schedule_id), **who)
+        except ValueError as e:  # 가게 저장소가 모양을 거부하면 그대로 던지지 않고 거부 글로
+            s.events.append("schedule:refused")
+            return _refuse([str(e)])
+        s.history.mark_sent(key)  # type: ignore[arg-type]
+        s.leave_handoff("record_schedule", summary, s.handoff_amounts(), {"scheduled_at": item["scheduled_at"]})
+        s.events.append("schedule:ok")
+        return f"반영함({item['id']}): {summary}"
+
+    @tool
+    def record_ledger(
+        entry_type: Literal["매출", "매입", "환불"], amount: int, counterparty: str, occurred_at: str, summary: str,
+        clause_ids: list[str], ref_id: str = "",
+    ) -> str:
+        """가게 공유 장부에 1건을 기록한다. 사장님 승인 화면을 거친다. amount 는 0보다 큰 원 단위 정수,
+        occurred_at 은 'YYYY-MM-DD'. 금액은 계산 도구 값·인용 조항 금액·조회한 가게 자료 금액·공유 기록 금액·
+        이번 입력 글에 적힌 금액만 쓴다. 근거 조항을 clause_ids 로 댄다."""
+        # 이 본문은 사장님이 승인 화면에서 '승인'했을 때만 실행된다 (interrupt_on). 그래도 코드가 한 번 더 확인한다.
+        assert s.shop is not None
+        args = {"entry_type": entry_type, "amount": amount, "counterparty": counterparty, "occurred_at": occurred_at,
+                "summary": summary, "clause_ids": clause_ids, "ref_id": ref_id}
+        problems = s.ledger_problems(args, check_approval=True)
+        if problems:
+            s.events.append("ledger:refused")
+            return _refuse(problems)
+        line, key = s.action_summary("record_ledger", args), s.action_key("record_ledger", args)
+        try:
+            item = s.shop.add_ledger(entry_type=entry_type, amount=amount, counterparty=counterparty,
+                                     occurred_at=occurred_at, summary=summary, clause_ids=clause_ids, ref_id=ref_id,
+                                     source_employee=s.owner.id, source_event_id=s.event.id)
+        except ValueError as e:
+            s.events.append("ledger:refused")
+            return _refuse([str(e)])
+        s.history.mark_sent(key)  # type: ignore[arg-type]
+        s.leave_handoff("record_ledger", line, {entry_type: amount})
+        s.events.append("ledger:ok")
+        total = s.shop.ledger_summary()  # 합계는 코드 계산
+        return (f"기록함({item['id']}): {line}. 지금 장부 합계(코드 계산): 매출 {total['매출']:,}원, 매입 {total['매입']:,}원, "
+                f"환불 {total['환불']:,}원, 순합계 {total['순합계']:,}원 ({total['건수']}건)")
+
+    caps = s.owner.capabilities
+    tools = [read_plan, read_history, read_precedents, lookup, classify_message, link_message,
+             calc_quote, calc_refund, calc_share, calc_add, next_time, shift_date, check_time_gap, check_requests, record_decision,
+             read_shop_records]
+    # 쓰기 도구는 직원이 그 능력을 가졌을 때만 쥔다. 없으면 에이전트에 아예 없다.
+    if "send_message" in caps:
+        tools.append(send_message)
+    if "record_schedule" in caps:
+        tools += [check_schedule_slot, record_schedule]
+    if "record_ledger" in caps:
+        tools.append(record_ledger)
+    return tools
 
 
 def build_judge_agent(model: BaseChatModel, session: JudgeSession):
-    """send_message 는 승인/거절 두 답만 받는다. 사장님의 '취소'는 거절 + 취소 사유로 넘기고,
-    건 종료 기록은 runner.py 의 코드가 남긴다 (spikes/hitl/NOTES.md)."""
+    """쓰기 도구(send_message, record_schedule, record_ledger)는 승인/거절 두 답만 받는다. 사장님의 '취소'는
+    거절 + 취소 사유로 넘기고, 건 종료 기록은 runner.py 의 코드가 남긴다 (spikes/hitl/NOTES.md)."""
     return create_deep_agent(
         model=model,
         tools=make_tools(session),
-        system_prompt=SYSTEM_PROMPT,
-        interrupt_on={"send_message": {"allowed_decisions": ["approve", "reject"]}},
+        system_prompt=system_prompt_for(session.owner),
+        interrupt_on=interrupt_map(session.owner),
         checkpointer=InMemorySaver(),
         name="flow-sentinel-judge",
     )
@@ -984,6 +1333,7 @@ def new_session(owner: Owner, state_dir: Path, classifier: Classifier, event: Ev
     return JudgeSession(
         owner=owner, plans=PlanStore(state_dir, owner.id), history=HistoryStore(state_dir, owner.id),
         precedents=PrecedentStore(state_dir, owner.id), classifier=classifier, event=event,
+        shop=ShopStore(state_dir, owner.shop_id),
     )
 
 
