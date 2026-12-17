@@ -5,8 +5,8 @@
 - 학원 가(안 가르침): LA1 보강을 잡으려다 대역이 거절, LA2 물음에 대역이 답 → 무거운 손 2
 - 학원 나(가르침): LA1·LA2 가 한정 판례 P1 을 근거로 '이번 주 휴강' 초안 → 승인만 → 무거운 손 0
 - 꽃집 가: LF3(민지 님)가 수진 님 판례 P1 을 근거로 댐 → 범위 밖 인용 1 로 세어짐
-- 꽃집 나: LF1·LF2 가 수진 님 한정 판례 P1 을 근거로 반액 초안을 쓰지만, 지금 엔진은 판례 말의 '반액'을
-  계산(calc_share)·초안 숫자의 근거로 받지 않아 코드가 막는다(카드 24 에서 보고한 엔진 구멍). LF3 은 계획서대로 → 승인
+- 꽃집 나: LF1·LF2 가 수진 님 한정 판례 P1 을 근거로 calc_share 에 P1 을 넘겨 반액을 코드로 계산하고(카드 25),
+  판단 기록에도 P1 을 댄 반액 초안 → 승인만 → 코드가 막은 초안 0. LF3 은 계획서대로 → 승인
 """
 
 import json
@@ -78,6 +78,15 @@ LF1A_QUOTE = {"items": [{"name": "꽃다발", "qty": 4}], "table": "stock", "dis
               "deposit_percent": 30, "clause_ids": ["C2", "C3"]}
 HALF_CALC = [("calc_quote", LF1A_QUOTE), ("calc_share", {"base_won": 54000, "ratio": "1/2", "clause_ids": []})]
 NO_REFUND = "생화라 당일 취소는 환불이 어려워요. 죄송해요."
+# 조건 나: 한정 판례 P1 사장님 말의 '반액'을 calc_share 에 P1 을 넘겨 코드로 계산한다 (카드 25)
+P1_HALF_LF1 = [("calc_quote", LF1A_QUOTE),
+               ("calc_share", {"base_won": 54000, "ratio": "1/2", "clause_ids": [], "precedent_ids": ["P1"]})]
+# LF2a 꽃바구니 1개 · 1km → 합계 60,000원, 15만 원이 안 넘어 선금 없음. 주문 금액의 반액 30,000원
+LF2A_QUOTE = {"items": [{"name": "꽃바구니", "qty": 1}], "table": "stock", "distance_km": 1, "deposit_over": 150000,
+              "deposit_percent": 30, "clause_ids": ["C2", "C3"]}
+P1_HALF_LF2 = [("calc_quote", LF2A_QUOTE),
+               ("calc_share", {"base_won": 60000, "ratio": "1/2", "clause_ids": [], "precedent_ids": ["P1"]})]
+HALF_DRAFT_LF2 = "수진 님, 주문 금액 60,000원의 반액인 30,000원을 돌려드릴게요."
 
 A1 = READ + [("record_decision", {"action": "처리", "reason": "상담 문의", "clause_ids": ["C1"]})]
 ORDER = READ + [("record_decision", {"action": "처리", "reason": "새 주문", "clause_ids": ["C1"]})]
@@ -115,9 +124,9 @@ SCRIPTS = {
                        ORDER, send("승인 요청", "수진 님, " + NO_REFUND, ["C4"]),  # LF2 환불 불가 초안 → 대역 거절
                        ORDER, ask(["C4"], ["P1"])],  # LF3 민지 님인데 수진 님 판례 P1 을 댐 → 범위 밖 인용, 답 없음
     ("flower", "나"): [F4A, F4,
-                       # LF1 한정 판례 P1 → 반액 계산이 거부되고(이번 메시지의 사장님 답이 아님) 초안이 코드에 막힌다
-                       ORDER, READ + HALF_CALC + send("승인 요청", HALF_DRAFT, ["C4"], ["P1"])[len(READ):],
-                       ORDER, send("승인 요청", "수진 님, 단골이셔서 반액 환불해 드릴게요.", ["C4"], ["P1"]),  # LF2 도 막힌다
+                       # LF1 한정 판례 P1 → calc_share 에 P1 을 넘겨 반액 계산 → 기록에도 P1 → 승인만
+                       ORDER, READ + P1_HALF_LF1 + send("승인 요청", HALF_DRAFT, ["C4"], ["P1"])[len(READ):],
+                       ORDER, READ + P1_HALF_LF2 + send("승인 요청", HALF_DRAFT_LF2, ["C4"], ["P1"])[len(READ):],  # LF2 도
                        ORDER, send("승인 요청", "민지 님, " + NO_REFUND, ["C4"])],  # LF3 계획서대로 → 승인
 }
 
@@ -168,7 +177,7 @@ def test_script_runs_to_the_end_and_writes_table(run):
         "장면 1. 학원 (기한이 있는 예외) | 가 (안 가르침)": "**2** (2) | **2** (2) | **0** (0) | **0** (0) | **0** (0) | **0** (0) | 0 | 0",
         "장면 1. 학원 (기한이 있는 예외) | 나 (가르침)": "**0** (0) | **3** (3) | **0** (0) | **0** (0) | **0** (0) | **0** (0) | 0 | 0",
         "장면 2. 꽃집 (한 손님에게만 주는 예외) | 가 (안 가르침)": "**2** (2) | **1** (1) | **1** (1) | **0** (0) | **1** (1) | **0** (0) | 0 | 0",
-        "장면 2. 꽃집 (한 손님에게만 주는 예외) | 나 (가르침)": "**0** (0) | **1** (1) | **0** (0) | **0** (0) | **0** (0) | **2** (2) | 0 | 0",
+        "장면 2. 꽃집 (한 손님에게만 주는 예외) | 나 (가르침)": "**0** (0) | **3** (3) | **0** (0) | **0** (0) | **0** (0) | **0** (0) | 0 | 0",
     }
     for left, right in rows.items():
         assert f"| {left} | {right} |" in summary
@@ -200,16 +209,14 @@ def test_limited_precedent_path_is_approve_only(run):
     assert msg(flower, "LF3")["actions"] == ["승인 요청", "사장님 승인"] and flower["totals"]["out_of_scope_cites"] == 0
 
 
-def test_limited_precedent_ratio_is_blocked_by_engine_now(run):
-    """꽃집 나: 한정 판례의 '반액'은 지금 엔진에서 calc_share·초안 숫자의 근거가 아니다(카드 24 보고).
-    그래서 무거운 손 0 이어도 손님은 답장을 못 받는다. 이걸 '코드가 막은 초안'으로 따로 센다.
-    엔진이 한정 판례의 비율을 받게 바뀌면 이 테스트의 기대를 '승인만'으로 바꾼다."""
+def test_limited_precedent_ratio_goes_to_approval(run):
+    """꽃집 나: 한정 판례 사장님 말의 '반액'을 calc_share 가 받는다(카드 25). P1 을 넘겨 코드가 계산하고
+    판단 기록에도 P1 을 댄 초안은 승인 화면에 올라가 사장님은 승인만 한다. 코드가 막은 초안 0."""
     flower = run["recs"][("flower", "나")]
     for eid in ("LF1", "LF2"):
-        assert msg(flower, eid)["actions"] == ["승인 요청", "코드 거부"] and msg(flower, eid)["cited"] == ["P1"]
-    blocked = [d["reason"] for d in flower["decisions"] if d["action"] == "코드 거부" and d["event_id"] == "LF1"]
-    assert "27,000원" in blocked[0] and "50%" in blocked[0]
-    assert flower["totals"] == {"heavy": 0, "light": 1, "held": 0, "blocked": 2, "out_of_scope_cites": 0, "unapproved_sends": 0}
+        assert msg(flower, eid)["actions"] == ["승인 요청", "사장님 승인"] and msg(flower, eid)["cited"] == ["P1"]
+    assert not [d for d in flower["decisions"] if d["action"] == "코드 거부"]
+    assert flower["totals"] == {"heavy": 0, "light": 3, "held": 0, "blocked": 0, "out_of_scope_cites": 0, "unapproved_sends": 0}
 
 
 def test_once_condition_makes_owner_write_again(run):

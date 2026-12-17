@@ -108,6 +108,7 @@ PRECEDENT_SCOPE_PROMPT = """판례의 배운 것과 적용 범위
   · applies_now=true 이고 상황이 같으면(같은 종류의 요청) 사장님이 이미 정한 것이다. 그 lesson 을 근거로 precedent_ids 에 대고
     같은 걸 다시 묻지 않는다. 계획서 조항과 달라도 '계획서와 판례가 부딪히면 묻는다'를 적용하지 않는다(precedent_conflict=false).
     decision 이 '취소'여도 같다. 판단표(check_requests)와 승인 화면은 그대로 거친다.
+    그 판례의 사장님 말에 적힌 비율('반액', '30%')로 금액을 낼 때는 calc_share 에 그 판례 번호를 precedent_ids 로 넘기고, 판단 기록에도 같은 판례를 댄다.
   · applies_now=false 면(다른 손님이거나 기한이 지남) 근거로 대지 않는다. 대면 코드가 거부한다.
 - 한정이 아닌 판례(이번만, 규칙이 된 판례)는 위 5번의 판례 문단대로 쓴다."""
 
@@ -280,6 +281,9 @@ class JudgeSession:
     # 허용 장부(ledger)의 값마다 어디서 왔나(계산 도구, 손님 문자 분류, 공유 기록 등). 승인 카드의 '코드가 확인한 것'에만 쓴다.
     origin: dict[tuple[str, Any], list[str]] = field(default_factory=dict)
     thanks_blocked: bool = False  # 감사 답장 초안이 코드에 막혀 이 메시지를 침묵으로 끝냈나
+    # 지금 해당하는 한정 판례의 사장님 말에 적힌 비율로 calc_share 가 계산한 값: 판례 번호 → {(kind, 값)} (카드 25).
+    # 이 값을 초안에 쓰려면 판단 기록이 그 판례를 근거로 댄 '승인 요청'이어야 한다(precedent_ratio_problems).
+    precedent_calc: dict[str, set[tuple[str, Any]]] = field(default_factory=dict)
 
     # --- 직원 설정 ---
     def tone_on(self) -> bool:
@@ -455,11 +459,49 @@ class JudgeSession:
         # 번호 숫자("…789012만")가 금액으로 잘못 읽히지 않게, 알려진 번호는 지우고 숫자를 대조한다
         problems += guardrails.check_draft_numbers(guardrails.strip_known_ids(text, known), allowed, self.before,
                                                    uncited=uncited)
+        problems += self.precedent_ratio_problems(guardrails.strip_known_ids(text, known))
+        problems += self.precedent_ratio_hints(guardrails.strip_known_ids(text, known), allowed["ratio"])
         problems += guardrails.check_draft_ids(text, known)
         if (self.decision or {}).get("thanks_reply"):
             # 감사·후기 답장(사장님이 켬)엔 숫자가 하나도 없어야 한다. 출처가 있는 숫자라도 막는다
             problems += guardrails.check_no_numbers(text)
         return problems
+
+    def precedent_ratio_problems(self, text: str) -> list[str]:
+        """한정 판례의 비율로 계산한 값(금액·비율)이 초안에 있으면, 판단 기록이 그 판례를 근거로 댄 '승인 요청'이어야 한다.
+        돈을 정한 근거가 기록에 남고, 판례 비율로 계산한 문자는 늘 사장님 승인 요청으로 올라가게 한다(카드 25).
+        같은 값이 다른 출처(견적 계산 등)에서도 나왔으면 그 출처로 쓸 수 있어 여기서 묻지 않는다."""
+        found = guardrails.ledger_from_text(text)
+        dec = self.decision or {}
+        problems = []
+        for pid, vals in self.precedent_calc.items():
+            used = sorted((k, v) for k, v in vals if v in found[k]
+                          and all(src.startswith("한정 판례 ") for src in self.origin.get((k, v), [])))
+            if not used:
+                continue
+            shown = "·".join(f"{v:,}원" if k == "won" else f"{float(v) * 100:g}%" for k, v in used)
+            if pid not in dec.get("precedent_ids", []):
+                problems.append(f"초안의 {shown} 은(는) 한정 판례 {pid} 의 사장님 말에 적힌 비율로 계산한 값이에요. "
+                                f"판단 기록(record_decision)의 precedent_ids 에 {pid} 을(를) 근거로 대세요")
+            elif dec.get("action") != "승인 요청":
+                problems.append(f"초안의 {shown} 은(는) 한정 판례 {pid} 의 비율로 계산한 값이라 "
+                                f"'승인 요청'으로만 보낼 수 있어요(지금 판단 기록은 '{dec.get('action')}')")
+        return problems
+
+    def precedent_ratio_hints(self, text: str, allowed_ratios: set) -> list[str]:
+        """초안의 비율이 막혔고(check_draft_numbers 가 이미 거부한 값) 그 비율이 지금 해당하는 한정 판례의 사장님 말(reason)에
+        있으면, 어디로 가야 하는지 알려 주는 한 줄. 인용 안 한 조항을 알려 주는 uncited 와 같은 성격이다.
+        알려 주기만 한다. 이미 막힌 비율에만 붙어서 허용·차단 판정은 바뀌지 않는다."""
+        blocked = sorted(v for v in guardrails.ledger_from_text(text)["ratio"]
+                         if not guardrails.is_allowed("ratio", v, allowed_ratios))
+        out = []
+        for v in blocked:
+            for p in self.precedents.all():
+                if scope_mod.applies_now(p, self.event.customer, self.event.received_at) is True \
+                        and v in numbers.ratios(p.get("reason", "")):
+                    out.append(f"초안의 {float(v) * 100:g}% 은(는) 한정 판례 {p['id']} 의 사장님 말에 있어요. "
+                               f"calc_share 에 precedent_ids 로 {p['id']} 을(를) 넘겨 금액을 계산하고, 판단 기록에도 {p['id']} 을(를) 대세요")
+        return out
 
     # --- 승인 카드의 '코드가 확인한 것' (카드 23). 보여 주기만 하고 판정은 바꾸지 않는다 ---
 
@@ -1086,13 +1128,39 @@ def make_tools(s: JudgeSession) -> list:
         s.remember("ratio", *[b.rate for b in bs], src="계산 도구(환불)")
         return json.dumps({"amount": res.amount, "paid": r["paid"], **sessions, "rule": res.rule}, ensure_ascii=False)
 
+    def limited_ratio(precedent_ids: list[str], rate: Fraction) -> tuple[str | None, list[str]]:
+        """비율(rate)을 받아 줄 한정 판례 번호, 없으면 그 까닭들. 네 조건을 전부 코드가 본다(카드 25):
+        AI 가 그 번호를 넘겼고, 사장님이 '한정'으로 정했고, 지금 이 메시지에 해당하고(applies_now),
+        사장님 말 원문(reason)에 그 비율이 있다. 배운 것(lesson)·상황(situation)은 보지 않는다."""
+        why = []
+        pct = f"{float(rate) * 100:g}%"
+        for pid in dict.fromkeys(precedent_ids):
+            p = s.precedents.get(pid)
+            if p is None:
+                why.append(f"판례 {pid} 는 없어요")
+                continue
+            sc = scope_mod.scope_of(p)
+            if sc["kind"] != "limited":
+                why.append(f"판례 {pid} 는 '{scope_mod.describe(sc)}' 판례라 비율을 받지 않아요. "
+                           "사장님이 '한정'으로 정한 판례의 비율만 받아요")
+            elif not scope_mod.applies_now(p, s.event.customer, s.event.received_at):
+                why.append(f"판례 {pid} 는 이 메시지엔 해당하지 않아요"
+                           f"({scope_mod.not_applies_reason(p, s.event.customer, s.event.received_at)})")
+            elif rate not in numbers.ratios(p.get("reason", "")):
+                why.append(f"비율 {pct} 이(가) 판례 {pid} 의 사장님 말에 없어요")
+            else:
+                return pid, []
+        return None, why
+
     @tool
-    def calc_share(base_won: int, ratio: str, clause_ids: list[str]) -> str:
+    def calc_share(base_won: int, ratio: str, clause_ids: list[str], precedent_ids: list[str] | None = None) -> str:
         """코드가 이미 계산한 금액(base_won)의 일부를 계산한다. 예: 선금의 반액 환불 → base_won=선금, ratio='1/2'.
         base_won 은 이번 메시지에서 calc_quote·calc_refund 가 낸 금액이어야 한다
         (앞선 건의 금액이면 link_message 의 old_facts 품목으로 calc_quote 를 다시 불러라).
         ratio 는 계획서 조항에 적힌 비율 그대로('1/2', '30%'), 그 조항을 clause_ids 로 댄다.
-        사장님이 방금 물음에 답한 말에 적힌 비율('단골은 반액')도 쓸 수 있다."""
+        사장님이 방금 물음에 답한 말에 적힌 비율('단골은 반액')도 쓸 수 있다.
+        지금 해당하는(applies_now=true) 한정 판례의 사장님 말에 적힌 비율도 쓸 수 있다. 그 판례 번호를 precedent_ids 로
+        넘기고, 판단 기록(record_decision)에도 같은 판례를 precedent_ids 로 댄다."""
         try:
             rates = numbers.ratios(ratio) or {Fraction(ratio.strip())}
         except (ValueError, ZeroDivisionError):
@@ -1105,6 +1173,11 @@ def make_tools(s: JudgeSession) -> list:
         if problems and s.owner_answer and plan_rec is not None and rate in numbers.ratios(s.owner_answer["answer"]) \
                 and not guardrails.check_clause_ids(plan_rec["plan"], clause_ids):
             problems = []  # 사장님이 이번 물음에 답한 말("단골은 반액")에 그 비율이 있다
+        via = None  # 비율을 받아 준 한정 판례 번호 (조항·이번 답으로 안 될 때만 본다)
+        if problems and precedent_ids and plan_rec is not None \
+                and not guardrails.check_clause_ids(plan_rec["plan"], clause_ids):
+            via, why = limited_ratio(precedent_ids, rate)
+            problems = [] if via else problems + why
         # 기준 금액도 코드 값이어야 한다. AI가 이력에서 읽은 숫자를 그대로 넣는 걸 막는다.
         if base_won not in s.ledger["won"]:
             problems.append(f"기준 금액 {base_won:,}원은 이번 메시지에서 코드가 계산한 값이 아니다. "
@@ -1115,10 +1188,16 @@ def make_tools(s: JudgeSession) -> list:
             sh = calc.share(base_won, rate)
         except ValueError as e:
             return _refuse([str(e)])
-        s.remember("won", sh.amount, src="계산 도구(비율)")
+        # 출처 이름은 승인 카드 '코드가 확인한 것'에 그대로 보인다
+        src = f"한정 판례 {via}(사장님 말)" if via else "계산 도구(비율)"
+        s.remember("won", sh.amount, src=src)
         s.remember_calc(None, sh.amount)
-        s.remember("ratio", rate, src="계산 도구(비율)")
+        s.remember("ratio", rate, src=src)
         s.events.append("calc_share")
+        if via:
+            s.precedent_calc.setdefault(via, set()).update({("won", sh.amount), ("ratio", rate)})
+            return json.dumps({"amount": sh.amount, "rule": sh.rule, "precedent_id": via,
+                               "note": f"판단 기록(record_decision)의 precedent_ids 에도 {via} 를 댄다"}, ensure_ascii=False)
         return json.dumps({"amount": sh.amount, "rule": sh.rule}, ensure_ascii=False)
 
     @tool
