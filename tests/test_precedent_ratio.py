@@ -242,3 +242,37 @@ def test_old_call_without_precedent_ids_is_unchanged(tmp_path, monkeypatch):
     empty = tools["calc_share"].invoke({"base_won": 54000, "ratio": "1/2", "clause_ids": ["C4"], "precedent_ids": []})
     assert old == empty == "거부: 기준값 1/2 이(가) 조항 C4에 없다"
     assert 27000 not in s.ledger["won"]
+
+
+# ---------------- 보완: 계산 없이 '반액'만 쓴 초안이 막히면 갈 길을 알려 준다 (판정은 그대로) ----------------
+
+WORD_ONLY = "수진 님, 단골이셔서 반액 환불해 드릴게요."  # 계산 도구를 안 부르고 '반액'만 쓴 초안
+WORD_ONLY_STEPS = READ + [
+    ("check_requests", {"requests": [NEED_C4]}),
+    ("record_decision", {"action": "승인 요청", "reason": "단골이라 반액 환불을 올려요", "clause_ids": ["C4"]}),
+    ("send_message", {"text": WORD_ONLY, "clause_ids": ["C4"]}),
+]
+BLOCKED_50 = "초안의 50% 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요"
+HINT_P1 = ("초안의 50% 은(는) 한정 판례 P1 의 사장님 말에 있어요. "
+           "calc_share 에 precedent_ids 로 P1 을(를) 넘겨 금액을 계산하고, 판단 기록에도 P1 을(를) 대세요")
+
+
+def test_blocked_ratio_hints_the_limited_precedent_that_applies(tmp_path, monkeypatch):
+    owner, state, ev = seeded(tmp_path, monkeypatch)
+    out, boss = run_f5(owner, state, ev, WORD_ONLY_STEPS)
+    assert boss.seen == [] and out.sent == 0  # 막히는 건 그대로다
+    assert BLOCKED_50 in out.blocked[0] and HINT_P1 in out.blocked[0]
+
+
+def test_no_hint_when_the_precedent_does_not_apply(tmp_path, monkeypatch):
+    cases = {
+        "expired": dict(scope={"kind": "limited", "who": "customer", "until": "2026-12-31"}),
+        "other_customer": dict(customer="민지 님"),
+        "once": dict(scope={"kind": "once", "who": None, "until": None}),
+        "rule": dict(scope={"kind": "rule", "who": None, "until": None}),
+    }
+    for name, kw in cases.items():
+        owner, state, ev = seeded(tmp_path / name, monkeypatch, **kw)
+        out, boss = run_f5(owner, state, ev, WORD_ONLY_STEPS)
+        assert boss.seen == [] and out.sent == 0, name
+        assert BLOCKED_50 in out.blocked[0] and "한정 판례" not in out.blocked[0], name

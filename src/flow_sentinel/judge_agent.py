@@ -460,6 +460,7 @@ class JudgeSession:
         problems += guardrails.check_draft_numbers(guardrails.strip_known_ids(text, known), allowed, self.before,
                                                    uncited=uncited)
         problems += self.precedent_ratio_problems(guardrails.strip_known_ids(text, known))
+        problems += self.precedent_ratio_hints(guardrails.strip_known_ids(text, known), allowed["ratio"])
         problems += guardrails.check_draft_ids(text, known)
         if (self.decision or {}).get("thanks_reply"):
             # 감사·후기 답장(사장님이 켬)엔 숫자가 하나도 없어야 한다. 출처가 있는 숫자라도 막는다
@@ -486,6 +487,21 @@ class JudgeSession:
                 problems.append(f"초안의 {shown} 은(는) 한정 판례 {pid} 의 비율로 계산한 값이라 "
                                 f"'승인 요청'으로만 보낼 수 있어요(지금 판단 기록은 '{dec.get('action')}')")
         return problems
+
+    def precedent_ratio_hints(self, text: str, allowed_ratios: set) -> list[str]:
+        """초안의 비율이 막혔고(check_draft_numbers 가 이미 거부한 값) 그 비율이 지금 해당하는 한정 판례의 사장님 말(reason)에
+        있으면, 어디로 가야 하는지 알려 주는 한 줄. 인용 안 한 조항을 알려 주는 uncited 와 같은 성격이다.
+        알려 주기만 한다. 이미 막힌 비율에만 붙어서 허용·차단 판정은 바뀌지 않는다."""
+        blocked = sorted(v for v in guardrails.ledger_from_text(text)["ratio"]
+                         if not guardrails.is_allowed("ratio", v, allowed_ratios))
+        out = []
+        for v in blocked:
+            for p in self.precedents.all():
+                if scope_mod.applies_now(p, self.event.customer, self.event.received_at) is True \
+                        and v in numbers.ratios(p.get("reason", "")):
+                    out.append(f"초안의 {float(v) * 100:g}% 은(는) 한정 판례 {p['id']} 의 사장님 말에 있어요. "
+                               f"calc_share 에 precedent_ids 로 {p['id']} 을(를) 넘겨 금액을 계산하고, 판단 기록에도 {p['id']} 을(를) 대세요")
+        return out
 
     # --- 승인 카드의 '코드가 확인한 것' (카드 23). 보여 주기만 하고 판정은 바꾸지 않는다 ---
 
