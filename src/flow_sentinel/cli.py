@@ -1,4 +1,4 @@
-"""명령줄 입구: `flow-sentinel plan | run | eval | traces | web | status | reset`.
+"""명령줄 입구: `flow-sentinel plan | run | eval | traces | web | status | manual | reset`.
 
 예)
     uv run flow-sentinel plan --owner flower
@@ -11,6 +11,7 @@
     uv run flow-sentinel traces --owner flower --events F1,F2,F4,F5
     uv run flow-sentinel web                  # 시연용 웹 화면 (브라우저에서 버튼으로 답한다)
     uv run flow-sentinel status
+    uv run flow-sentinel manual --shop flower --out 꽃집-매뉴얼.md   # 가게 매뉴얼 한 장
     uv run flow-sentinel reset --owner flower
 """
 
@@ -208,6 +209,23 @@ def cmd_status(args, root: Path) -> int:
     return 0
 
 
+def cmd_manual(args, root: Path) -> int:
+    """승인된 계획서·판례·이력을 매뉴얼 한 장(마크다운)으로. AI 를 부르지 않는다."""
+    from .manual import render_owner_manual, render_shop_manual
+
+    data_dir, state_dir = root / "data", root / "state"
+    if args.shop:
+        text = render_shop_manual(data_dir, state_dir, args.shop)
+    else:
+        text = render_owner_manual(data_dir, state_dir, args.owner)
+    if args.out:
+        args.out.write_text(text, encoding="utf-8", newline="\n")
+        print(f"매뉴얼을 {args.out} 에 저장했어요.")
+    else:
+        print(text, end="")
+    return 0
+
+
 def cmd_reset(args, root: Path) -> int:
     """reset: data/owners 직원 전부 + 그 가게들의 공유 기록
     reset --owner X: 그 직원 기록만 (가게 공유 기록은 남긴다)
@@ -280,6 +298,12 @@ def main(argv: list[str] | None = None) -> int:
     ps = sub.add_parser("status", help="계획서 버전과 stale 여부를 본다")
     ps.add_argument("--owner")
 
+    pm = sub.add_parser("manual", help="승인된 계획서와 판례를 가게 매뉴얼 한 장(마크다운)으로 내보낸다 (AI 안 부름)")
+    who = pm.add_mutually_exclusive_group(required=True)
+    who.add_argument("--owner", help="이 직원 매뉴얼만")
+    who.add_argument("--shop", help="이 가게 직원 전부를 한 문서로")
+    pm.add_argument("--out", type=Path, help="이 파일에 쓴다 (없으면 화면에 낸다)")
+
     pr = sub.add_parser("reset", help="실행 기록(state/)을 지운다")
     which = pr.add_mutually_exclusive_group()
     which.add_argument("--owner", help="이 직원 기록만 지운다 (가게 공유 기록은 남긴다)")
@@ -287,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
 
     args = p.parse_args(argv)
     cmds = {"plan": cmd_plan, "run": cmd_run, "eval": cmd_eval, "traces": cmd_traces, "web": cmd_web,
-            "status": cmd_status, "reset": cmd_reset}
+            "status": cmd_status, "manual": cmd_manual, "reset": cmd_reset}
     return cmds[args.cmd](args, root)
 
 

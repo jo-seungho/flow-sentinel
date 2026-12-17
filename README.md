@@ -75,6 +75,10 @@ uv run flow-sentinel traces --owner flower --events F1,F2,F4,F5
 # 계획서 버전과 낡음(stale) 여부, 처리한 이벤트·판례 수, 대상·목표·선호 보기
 uv run flow-sentinel status
 
+# 가게 매뉴얼: 승인된 계획서·판례·바뀐 기록을 알바에게 줄 문서 한 장(마크다운)으로 (AI 안 부름, 기록을 그대로 옮겨 적음)
+uv run flow-sentinel manual --owner flower                      # 직원 한 명, 화면에 낸다
+uv run flow-sentinel manual --shop flower --out 꽃집-매뉴얼.md    # 가게 직원 전부를 파일 하나로
+
 # 시연용 웹 화면: 계획서 만들기·메시지 받기·승인 카드를 브라우저에서 버튼으로 (아래 "웹 화면" 참고)
 uv run flow-sentinel web
 uv run flow-sentinel web --owner flower --port 8765 --no-open
