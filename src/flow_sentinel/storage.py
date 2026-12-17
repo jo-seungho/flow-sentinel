@@ -213,9 +213,11 @@ class PlanStore:
         case_answers: list[dict[str, str]] | None = None,
         reason: str | None = None,
         promoted_from: str | None = None,
+        restored_from: int | None = None,
     ) -> int:
         """새 번호로 저장하고 그 번호(몇 안인지)를 돌려준다. status는 approved / rejected.
-        promoted_from: 판례를 규칙으로 올린 안이면 그 판례 번호(P1 등). promote.py 가 넣는다."""
+        promoted_from: 판례를 규칙으로 올린 안이면 그 판례 번호(P1 등). promote.py 가 넣는다.
+        restored_from: 이전 안을 다시 적용한 경우 원래 버전 번호. web.py 가 넣는다."""
         if status not in ("approved", "rejected"):
             raise ValueError(f"status가 이상해: {status}")
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -232,6 +234,8 @@ class PlanStore:
         }
         if promoted_from:
             record["promoted_from"] = promoted_from
+        if restored_from is not None:
+            record["restored_from"] = restored_from
         (self.dir / f"v{version}.json").write_text(
             json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8"
         )
