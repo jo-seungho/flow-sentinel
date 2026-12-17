@@ -253,6 +253,30 @@ def test_terminal_picks_by_number(tmp_path):
     assert p["lesson"] == "수진 님은 당일 취소해도 반액 환불한다." and p["lesson_by"] == "owner"
 
 
+def test_ask_option_shows_new_question_and_takes_numbers(tmp_path):
+    """--answers 파일 + --ask F4: 고른 메시지는 사람이 터미널에서 '어디까지 적용할까요?'에 번호로 답한다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    typed, shown = iter(["n", "단골은 이번 주만 반액", "2", "2", "1", ""]), []  # 거절 → 한정 → 모든 손님 → 이번 주까지 → 그대로
+    human = InteractiveApprover(ask=lambda _: next(typed), say=shown.append)
+    boss = ScriptedApprover({"approvals": {"F4a": [{"decision": "approve"}]}}, ask_ids={"F4"}, interactive=human, **QUIET)
+    run_events(owner, state, script(F4A, F4), fake_classifier, boss, events=pick(ev, "F4a", "F4"),
+               lesson_writer=writer("단골이 당일 취소하면 반액 환불한다."), **QUIET)
+    assert any("어디까지 적용할까요? · 판례 P1" in x for x in shown)
+    p = precedents(state, "flower")[0]
+    assert p["scope"] == {"kind": "limited", "who": "everyone", "until": "2026-12-20"}
+    assert p["lesson"] == "단골이 당일 취소하면 반액 환불한다." and p["lesson_by"] == "ai"  # 사장님이 보고 그대로 둔 문장
+
+
+def test_terminal_old_yes_no_still_answers_scope(tmp_path):
+    """터미널 첫 물음은 예전 y/n 도 받는다: n → 이번만 (배운 것 고치기는 묻지 않는다)."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    typed = iter(["y", "n", "단골은 반액", "n"])
+    human = InteractiveApprover(ask=lambda _: next(typed), say=lambda _: None)
+    run_events(owner, state, script(F4A, F4), fake_classifier, human, events=pick(ev, "F4a", "F4"), **QUIET)
+    p = precedents(state, "flower")[0]
+    assert p["scope"]["kind"] == "once" and p["promotion"]["answer"] == "아니요"
+
+
 # ---------------- 답 파일: 새 칸과 옛 칸 ----------------
 
 
@@ -282,13 +306,14 @@ def test_old_answer_file_and_old_owner_still_work(tmp_path):
     owner, state, ev = setup_shop(tmp_path, "flower")
     data = {"approvals": {"F4a": [{"decision": "approve"}],
                           "F4": [{"decision": "reject", "message": "단골은 반액", "promote": False}]}}
-    shown = []
+    shown, w = [], writer("단골은 당일 취소해도 반액 환불한다.")
     run_events(owner, state, script(F4A, F4), fake_classifier, ScriptedApprover(data, say=shown.append),
-               events=pick(ev, "F4a", "F4"), lesson_writer=writer("단골은 당일 취소해도 반액 환불한다."), **QUIET)
+               events=pick(ev, "F4a", "F4"), lesson_writer=w, **QUIET)
     assert any("규칙으로 반영해서 새 계획서를 만들까요? → 아니요" in x for x in shown)  # 옛 물음 그대로
     p = precedents(state, "flower")[0]
-    assert p["scope"]["kind"] == "once" and p["promotion"]["answer"] == "아니요"
-    assert p["lesson"] == "단골은 당일 취소해도 반액 환불한다." and p["lesson_by"] == "ai"
+    assert p["scope"]["kind"] == "once" and p["promotion"]["answer"] == "아니요" and p["clause_ids"] == ["C4"]
+    # 사장님이 '어디까지 적용할까요?'를 보지 않았으니 AI 문장은 남기지 않고, 배운 것 AI 도 부르지 않는다
+    assert "lesson" not in p and "lesson_by" not in p and w.seen == []
 
     # ask_scope 도 ask_promote 도 없는 사장님 대역(평가 대역 등): 이번만으로 적고, 배운 것 AI 는 부르지 않는다
     owner, state, ev = setup_shop(tmp_path / "b", "flower")

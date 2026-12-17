@@ -170,10 +170,37 @@ class ScopeQuestion:
     precedent: dict
     request: SendRequest | QuestionRequest
     attempt: str  # AI가 하려던 일: 보낼 초안, 일정·장부의 사람용 한 줄, 또는 AI 물음
-    lesson: str | None  # AI가 이해한 것. None 이면 못 썼거나(실패·숫자 불일치) 쓰는 AI 가 없다
-    note: str  # lesson 이 없는 까닭
     options: dict  # scope.scope_options: 고를 것과 코드가 계산한 날짜
-    suggested: dict  # AI 짐작 (화면에 '추천'으로만)
+    # 배운 것 AI 를 부르는 함수. lesson·note·suggested 를 처음 읽을 때 한 번만 부른다.
+    # 창구가 이 한 장을 보여주지 않고 옛 네/아니요로 넘기면(옛 답 파일) AI 를 아예 부르지 않는다.
+    suggest: Callable[[], dict] = field(default=lambda: {"lesson": None, "until_guess": "unknown",
+                                                         "who_guess": "unknown", "note": ""}, repr=False)
+    _sug: dict | None = field(default=None, init=False, repr=False)
+
+    def _got(self) -> dict:
+        if self._sug is None:
+            self._sug = self.suggest()
+        return self._sug
+
+    @property
+    def asked_ai(self) -> bool:
+        """배운 것 AI 를 불렀나 (창구가 이 한 장의 내용을 읽었나)."""
+        return self._sug is not None
+
+    @property
+    def lesson(self) -> str | None:
+        """AI가 이해한 것. None 이면 못 썼거나(실패·숫자 불일치) 쓰는 AI 가 없다."""
+        return self._got()["lesson"]
+
+    @property
+    def note(self) -> str:
+        """lesson 이 없는 까닭."""
+        return self._got()["note"]
+
+    @property
+    def suggested(self) -> dict:
+        """AI 짐작 (화면에 '추천'으로만)."""
+        return scope_mod.suggested_scope(self._got(), self.options)
 
 
 def _gloss(decision: str, attempt_is_send: bool = True) -> str:
@@ -195,7 +222,7 @@ def render_scope(q: ScopeQuestion) -> str:
         f"│ AI가 이해한 것: {q.lesson}" if q.lesson else f"│ AI가 이해한 것: (없음 · {q.note or '쓰지 못했어요'})",
         "│ [1] 이번만 (기본) · 이 일에만 적용해요",
         f"│ [2] 한정 · 대상({o['who'][0]['label']} / 모든 손님)과 기한({until['this_week']} / {until['this_month']} / 기한 없음 / 날짜 직접)을 골라요",
-        "│ [3] 앞으로 계속 · 규칙으로 올려 새 계획서 안을 만들어 보여드려요",
+        f"│ [3] 앞으로 계속 · \"{PROMOTE_QUESTION.format(pid=p['id'])}\"에 '네'와 같아요(새 계획서 안을 보여드려요)",
     ]
     if sg.get("kind") or sg.get("who") or sg.get("until"):
         bits = [x for x in (dict(customer=o["who"][0]["label"], everyone="모든 손님").get(sg.get("who") or ""),
@@ -271,17 +298,24 @@ class InteractiveApprover:
             if d in ("n", "no", "아니요", "아니오", "ㄴ"):
                 return "reject"
 
-    def _pick(self, prompt: str, choices: dict[str, str]) -> str:
+    def _pick(self, prompt: str, choices: dict[str, str], alias: dict[str, str] | None = None) -> str:
+        """고른 값. alias(옛 대답)로 답했으면 값 앞에 '#'를 붙여 돌려준다."""
         while True:
             d = self.ask(prompt).strip()
             if d in choices:
                 return choices[d]
+            if alias and d.lower() in alias:
+                return "#" + alias[d.lower()]
 
     def ask_scope(self, q: ScopeQuestion) -> dict:
         """번호로 고른다: 1 이번만(Enter) / 2 한정 → 대상 → 기한 / 3 앞으로 계속. 끝에 배운 것을 고쳐 쓸 수 있다."""
         self.say(render_scope(q))
-        kind = self._pick("번호를 골라 주세요 [1 이번만 / 2 한정 / 3 앞으로 계속] (Enter 면 1) > ",
-                          {"": "once", "1": "once", "2": "limited", "3": "rule"})
+        old = {**dict.fromkeys(("y", "yes", "네", "예", "ㅇ"), "rule"), **dict.fromkeys(("n", "no", "아니요", "아니오", "ㄴ"), "once")}
+        kind = self._pick("번호를 골라 주세요 [1 이번만 / 2 한정 / 3 앞으로 계속] (Enter 면 1, 예전처럼 y 네 / n 아니요도 돼요) > ",
+                          {"": "once", "1": "once", "2": "limited", "3": "rule"},
+                          alias=old)
+        if kind.startswith("#"):  # 옛 대답(y/n): 네 → 앞으로 계속, 아니요 → 이번만. 배운 것 고치기는 묻지 않는다
+            return {"kind": kind[1:], "lesson": None}
         got: dict[str, Any] = {"kind": kind}
         if kind == "limited":
             o = q.options
@@ -418,10 +452,13 @@ class ScriptedApprover:
         return yes
 
     def ask_scope(self, q: ScopeQuestion) -> dict | None:
-        """답 파일에 scope 나 lesson 을 적은 판례만 새 물음으로 답한다. 옛 답 파일(promote 만)과 --ask 로 고른 메시지는
-        None 을 돌려 지금처럼 '규칙으로 넣을까요? 네/아니요'(ask_promote)로 묻게 한다."""
+        """답 파일에 scope 나 lesson 을 적은 판례만 새 물음으로 답한다. 옛 답 파일(promote 만)은 None 을 돌려
+        지금처럼 '규칙으로 넣을까요? 네/아니요'(ask_promote)로 묻게 한다. 이때 q 를 읽지 않으니 배운 것 AI 도 안 부른다.
+        --ask 로 고른 메시지는 터미널의 '어디까지 적용할까요?'로 사람이 직접 답한다."""
         if q.event.id in self.ask_ids and self.interactive is not None:
-            return None
+            # --ask 로 고른 메시지는 사람이 터미널에서 "어디까지 적용할까요?"에 답한다.
+            # 새 계획서 안을 쓸지(promote_review)도 사람이 고르므로 파일 답(promote_src)은 쓰지 않는다.
+            return self.interactive.ask_scope(q)
         src = (self.questions.get(q.event.id) if isinstance(q.request, QuestionRequest)
                else self.last.get(q.event.id)) or {}
         if "scope" not in src and "lesson" not in src:
@@ -631,9 +668,10 @@ class _Gate:
         ask_scope = getattr(self.approver, "ask_scope", None)
         if ask_scope is not None:
             q = self._scope_question(req, p, extra["clause_ids"])
-            if q.lesson:
-                extra.update(lesson=q.lesson, lesson_by="ai")
             got = ask_scope(q)
+            # 사장님이 '어디까지 적용할까요?'에 답했을 때만 AI 문장을 남긴다. 옛 네/아니요 길이면 사장님이 못 본 문장이다.
+            if got is not None and q.lesson:
+                extra.update(lesson=q.lesson, lesson_by="ai")
         if got is None:
             ask = getattr(self.approver, "ask_promote", None)
             yes = bool(ask(req, pid)) if ask else False
@@ -665,10 +703,10 @@ class _Gate:
             "decision": p.get("decision", ""), "reason": p.get("reason", ""),
             "clauses": "\n".join(f"{c}. {by_id[c]['when']} → {by_id[c]['then']}" for c in clause_ids) or "(없음)",
         }
-        sug = scope_mod.suggest_lesson(self.lesson_writer(), inputs)
         options = scope_mod.scope_options(s.event.received_at, p.get("customer", s.event.customer))
-        return ScopeQuestion(event=s.event, precedent=p, request=req, attempt=attempt, lesson=sug["lesson"],
-                             note=sug["note"], options=options, suggested=scope_mod.suggested_scope(sug, options))
+        # 배운 것 AI 는 창구가 이 한 장을 실제로 보여줄 때(lesson 을 읽을 때) 부른다
+        return ScopeQuestion(event=s.event, precedent=p, request=req, attempt=attempt, options=options,
+                             suggest=lambda: scope_mod.suggest_lesson(self.lesson_writer(), inputs))
 
     def _block(self, problems: list[str], text: str, tool_name: str = "send_message", then: str | None = None) -> dict:
         send = tool_name == "send_message"
