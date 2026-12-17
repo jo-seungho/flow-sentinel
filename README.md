@@ -67,6 +67,7 @@ uv run flow-sentinel run --owner flower --answers data/owners/flower/answers.run
 uv run flow-sentinel eval
 uv run flow-sentinel eval --only T13,T14 --reps 1   # 몇 개만 빨리
 uv run flow-sentinel eval --suite plan              # 계획서 사례 질문이 숨은 빈칸을 짚는지
+uv run flow-sentinel eval --suite staff             # 꽃집 새 직원(일정·정산) 함정 입력 10개 (data/eval/staff_cases.json)
 
 # 제출용: run 의 LangSmith 기록을 공개 링크로 만들고 traces/ 에 저장 (LangSmith 키 필요)
 uv run flow-sentinel traces --owner flower --events F1,F2,F4,F5

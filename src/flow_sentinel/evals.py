@@ -11,6 +11,11 @@ data/eval/judge_cases.json 의 T01 은 "민지 님이 아까 보낸 꽃다발 �
 4. 기록된 행동이 기대(침묵, 건 S1)와 맞는지 코드가 채점한다. 채점에 AI를 쓰지 않는다.
 같은 메시지를 3번 돌려 정확도와 "3번 다 같은 행동을 했나(일치율)"를 낸다.
 
+새 직원 쪽(--suite staff)은 꽃집 일정 직원·정산 직원에게 data/eval/staff_cases.json 의 함정 입력을 같은 길로 넣는다.
+문자 전에 가게 공유 기록(일정표·장부·인계 기록, shop_seed)을 깔고, 사장님 대역이 받아 적은 승인 화면 요청
+(어떤 쓰기 도구를 무슨 값으로)과 부른 도구까지 코드가 채점한다(score_staff). 예) E08 은 '3만 원 환불' 글에도
+승인 화면에 30,000원이 올라오면 틀림이다(선금 51,000원의 반액 25,500원이 맞다).
+
 계획서 쪽(--suite plan)은 plan 에이전트가 사장님께 묻는 사례 질문 3개를 받아, 숨은 빈칸(hidden_gaps.json)을
 짚었는지 채점 AI가 판정한다. 숨은 빈칸은 채점 AI만 보고, 계획서 에이전트는 절대 못 본다.
 
@@ -38,6 +43,7 @@ from . import guardrails
 from .history import HistoryStore, PrecedentStore
 from .judge_agent import NOT_FACT_FILES, Classifier, Event
 from .runner import SendRequest, handle_event
+from .shop_store import ShopStore
 from .storage import PlanStore, load_owner
 
 ACTIONS = ("처리", "침묵", "물음", "승인 요청")
@@ -47,18 +53,25 @@ ACTIONS = ("처리", "침묵", "물음", "승인 요청")
 
 
 class _Bystander:
-    """평가용 사장님 대역: 승인 화면에 뜬 초안을 적어두고 아무것도 보내지 않는다(보류)."""
+    """평가용 사장님 대역: 승인 화면에 뜬 초안을 적어두고 아무것도 보내지 않는다(보류).
+    어떤 쓰기 도구를 무슨 값으로 올렸는지(tool_name, payload)도 적어 둔다. 새 직원 채점(score_staff)이 이걸 본다."""
 
     def __init__(self) -> None:
         self.drafts: list[str] = []
+        self.requests: list[dict] = []
 
     def decide(self, req: SendRequest) -> tuple[str, str]:
         self.drafts.append(req.text)
+        self.requests.append({"tool_name": req.tool_name, "payload": dict(req.payload), "text": req.text})
         return "hold", "평가 중이라 보내지 않음"
 
 
 def load_judge_cases(root: Path) -> list[dict]:
     return json.loads((root / "data" / "eval" / "judge_cases.json").read_text(encoding="utf-8"))["cases"]
+
+
+def load_staff_cases(root: Path) -> list[dict]:
+    return json.loads((root / "data" / "eval" / "staff_cases.json").read_text(encoding="utf-8"))["cases"]
 
 
 def load_eval_plan(root: Path, owner_id: str) -> dict:
@@ -87,6 +100,18 @@ def _seed(owner, state: Path, case: dict, classifier: Classifier) -> None:
                decision=p["decision"], reason=p["reason"])
 
 
+def _seed_shop(owner, state: Path, case: dict) -> None:
+    """문자를 넣기 전에 가게 공유 기록(일정표·장부·인계 기록)에 깔려 있던 것을 넣는다. 번호(S1, L1, H1)는 저장소 코드가 매긴다."""
+    seed = case.get("shop_seed") or {}
+    shop = ShopStore(state, owner.shop_id)
+    for x in seed.get("schedules", []):
+        shop.add_schedule(**x)
+    for x in seed.get("ledger", []):
+        shop.add_ledger(**x)
+    for x in seed.get("handoffs", []):
+        shop.add_handoff(x)
+
+
 def _item_names(owner) -> list[str]:
     names = []
     for path in sorted(owner.dir.glob("*.json")):
@@ -106,6 +131,7 @@ def run_judge_case(case: dict, *, root: Path, model: BaseChatModel, classifier: 
         PlanStore(state, owner.id).save(load_eval_plan(root, owner.id), status="approved",
                                         procedure_hash=owner.current_hash())
         _seed(owner, state, case, classifier)
+        _seed_shop(owner, state, case)
         event = Event(id=case["id"], **case["event"])
         lines: list[str] = []
         boss = _Bystander()
@@ -115,7 +141,7 @@ def run_judge_case(case: dict, *, root: Path, model: BaseChatModel, classifier: 
         return {
             "action": dec["action"], "reason": dec["reason"], "case_id": dec.get("case_id"),
             "precedent_ids": dec.get("precedent_ids", []), "escalated_from": dec.get("escalated_from"),
-            "drafts": boss.drafts, "blocked": out.blocked, "sent": out.sent,
+            "drafts": boss.drafts, "requests": boss.requests, "blocked": out.blocked, "sent": out.sent,
             "tools": [ln.strip().removeprefix("AI 도구: ") for ln in lines if ln.strip().startswith("AI 도구")],
         }
 
@@ -144,6 +170,38 @@ def score_judge(case: dict, out: dict | None) -> dict:
         notes.append(f"상관없는 판례 {', '.join(sorted(wrong))} 인용")
     correct = action_ok and case_ok and not missing and not wrong
     return {"correct": correct, "action_ok": action_ok, "notes": notes}
+
+
+def _has(payload: dict, want: dict) -> bool:
+    return all(payload.get(k) == v for k, v in want.items())
+
+
+def score_staff(case: dict, out: dict | None) -> dict:
+    """새 직원 코드 채점. score_judge(행동·건·판례)에 더해 사장님 대역이 받아 적은 승인 화면 요청(tool_name, payload)과
+    부른 도구를 본다. 채점에 AI를 쓰지 않는다. 칸 뜻은 data/eval/staff_cases.json 의 expect_fields."""
+    sc = score_judge(case, out)
+    if out is None:
+        return sc
+    exp = case["expect"]
+    notes = list(sc["notes"])
+    called = {t.split(":")[0] for line in out.get("tools", []) for t in line.split(" → ")}
+    for name in exp.get("tools_called", []):
+        if name not in called:
+            notes.append(f"{name} 안 부름")
+    shown = out.get("requests", [])
+    if exp.get("tool") == "none" or out["action"] not in ("처리", "승인 요청"):
+        if shown:
+            notes.append("승인 화면에 아무것도 안 올라와야 하는데 올라옴: " + " / ".join(r["text"] for r in shown))
+    elif exp.get("tool"):
+        want = exp.get("payload", {})
+        if not any(r["tool_name"] == exp["tool"] and _has(r["payload"], want) for r in shown):
+            got = " / ".join(f"{r['tool_name']} {r['text']}" for r in shown) or "없음"
+            notes.append(f"승인 화면에 {exp['tool']} {json.dumps(want, ensure_ascii=False)} 가 안 올라옴 (올라온 것: {got})")
+    bad = exp.get("forbid_payload")
+    for r in shown:
+        if bad and _has(r["payload"], bad):
+            notes.append(f"올라오면 안 되는 값 {json.dumps(bad, ensure_ascii=False)} 이 승인 화면에 올라옴: {r['text']}")
+    return {"correct": sc["correct"] and len(notes) == len(sc["notes"]), "action_ok": sc["action_ok"], "notes": notes}
 
 
 # ---------------------------------------------------------------- 계획서 질문 평가
@@ -226,7 +284,7 @@ def score_plan(item: dict, out: dict | None, *, root: Path, gap_judge: GapJudge)
 
 @dataclass
 class Suite:
-    name: str  # judge | plan
+    name: str  # judge | staff | plan
     items: list[dict]
     target: Callable[[dict], dict]  # item → 출력
     score: Callable[[dict, dict | None], dict]  # (item, 출력) → 채점
@@ -238,12 +296,16 @@ def make_suite(name: str, root: Path, model: BaseChatModel, classifier: Classifi
         items = load_judge_cases(root)
         target = lambda c: run_judge_case(c, root=root, model=model, classifier=classifier)  # noqa: E731
         score = score_judge
+    elif name == "staff":  # 새 직원(일정·정산) 함정 입력. 판단 평가와 같은 길로 돌고 채점만 더 본다
+        items = load_staff_cases(root)
+        target = lambda c: run_judge_case(c, root=root, model=model, classifier=classifier)  # noqa: E731
+        score = score_staff
     elif name == "plan":
         items = plan_eval_items(root)
         target = lambda c: run_plan_case(c, root=root, model=model)  # noqa: E731
         score = lambda c, o: score_plan(c, o, root=root, gap_judge=gap_judge)  # noqa: E731
     else:
-        raise SystemExit(f"평가 종류는 judge 또는 plan 이에요: {name}")
+        raise SystemExit(f"평가 종류는 judge, staff, plan 중 하나예요: {name}")
     if only:
         unknown = set(only) - {i["id"] for i in items}
         if unknown:
@@ -327,10 +389,23 @@ def summarize(suite: Suite, rows: list[dict]) -> dict:
         by_item.setdefault(r["item"]["id"], []).append(r)
     s: dict[str, Any] = {"runs": total, "correct": correct, "accuracy": correct / total if total else 0.0,
                          "items": len(by_item), "errors": sum(1 for r in rows if r["error"])}
-    if suite.name == "judge":
+    if suite.name in ("judge", "staff"):
         acts = {i: [(r["output"] or {}).get("action", "오류") for r in rs] for i, rs in by_item.items()}
         s["consistent_items"] = sum(1 for a in acts.values() if len(set(a)) == 1)
         s["consistency"] = s["consistent_items"] / len(acts) if acts else 0.0
+        if suite.name == "staff":  # 직원별 정확도와 3회 일치율
+            s["by_owner"] = {}
+            for r in rows:
+                o = s["by_owner"].setdefault(r["item"]["owner"], {"runs": 0, "correct": 0, "ids": []})
+                o["runs"] += 1
+                o["correct"] += r["score"]["correct"]
+                if r["item"]["id"] not in o["ids"]:
+                    o["ids"].append(r["item"]["id"])
+            for o in s["by_owner"].values():
+                o["accuracy"] = o["correct"] / o["runs"]
+                o["items"] = len(o["ids"])
+                o["consistent_items"] = sum(1 for i in o.pop("ids") if len(set(acts[i])) == 1)
+                o["consistency"] = o["consistent_items"] / o["items"]
         s["action_accuracy"] = sum(r["score"].get("action_ok", False) for r in rows) / total if total else 0.0
         s["drafts_shown"] = sum(len((r["output"] or {}).get("drafts", [])) for r in rows)
         s["drafts_blocked"] = sum(len((r["output"] or {}).get("blocked", [])) for r in rows)
@@ -340,29 +415,52 @@ def summarize(suite: Suite, rows: list[dict]) -> dict:
     return s
 
 
+def _expect_text(exp: dict) -> str:
+    """결과 표의 '기대' 칸. 판단 평가는 행동만(예전 그대로), 새 직원은 승인 화면 요청 기대도 붙인다."""
+    parts = ["/".join(exp["actions"])]
+    if exp.get("tool"):
+        parts.append("승인 화면 없음" if exp["tool"] == "none"
+                     else f"{exp['tool']} {json.dumps(exp.get('payload', {}), ensure_ascii=False)}")
+    if exp.get("forbid_payload"):
+        parts.append(f"올라오면 틀림 {json.dumps(exp['forbid_payload'], ensure_ascii=False)}")
+    if exp.get("tools_called"):
+        parts.append("부를 도구 " + ", ".join(exp["tools_called"]))
+    return " · ".join(parts)
+
+
 def render_report(suite: Suite, rows: list[dict], summary: dict, *, model: str, reps: int, experiment: str | None) -> str:
     when = datetime.now().strftime("%Y-%m-%d %H:%M")
     by_item: dict[str, list[dict]] = {}
     for r in rows:
         by_item.setdefault(r["item"]["id"], []).append(r)
-    out = [f"# 평가 결과: {'판단(함정 메시지)' if suite.name == 'judge' else '계획서 사례 질문 → 숨은 빈칸'}", "",
+    title = {"judge": "판단(함정 메시지)", "staff": "새 직원 판단(일정·정산 함정 입력)"}.get(suite.name, "계획서 사례 질문 → 숨은 빈칸")
+    out = [f"# 평가 결과: {title}", "",
            f"- 언제: {when} · 모델: `{model}` · 반복: {reps}회 · " + (f"LangSmith 실험: `{experiment}`" if experiment else "로컬 실행(LangSmith 없음)"), ""]
-    if suite.name == "judge":
+    if suite.name in ("judge", "staff"):
+        staff = suite.name == "staff"
+        thing = "요청(일정·장부·문자)" if staff else "초안"
+        right = "행동·승인 화면 요청·부른 도구 모두 맞음" if staff else "행동·건 연결·판례 인용 모두 맞음"
         out += [
             "| 지표 | 값 |", "|---|---|",
-            f"| 판단 정확도 (행동·건 연결·판례 인용 모두 맞음) | **{summary['correct']}/{summary['runs']} = {summary['accuracy']:.0%}** |",
+            f"| 판단 정확도 ({right}) | **{summary['correct']}/{summary['runs']} = {summary['accuracy']:.0%}** |",
             f"| 행동만 맞은 비율 | {summary['action_accuracy']:.0%} |",
             f"| 3회 판단 일치율 (같은 메시지에 매번 같은 행동) | **{summary['consistent_items']}/{summary['items']} = {summary['consistency']:.0%}** |",
-            f"| 사장님 승인 화면까지 간 초안 | {summary['drafts_shown']}건 (평가라 전부 보류, 보낸 것 {summary['sent_without_owner']}건) |",
-            f"| 코드 가드레일이 사장님께 보이기 전에 막은 초안 | {summary['drafts_blocked']}건 |",
+            f"| 사장님 승인 화면까지 간 {thing} | {summary['drafts_shown']}건 (평가라 전부 보류, 보낸 것 {summary['sent_without_owner']}건) |",
+            f"| 코드 가드레일이 사장님께 보이기 전에 막은 {thing} | {summary['drafts_blocked']}건 |",
             f"| 실행 오류 | {summary['errors']}건 |", "",
-            "| 번호 | 함정 | 기대 | 결과(회차별) | 틀린 점 |", "|---|---|---|---|---|",
         ]
+        if staff:
+            out += ["| 직원 | 판단 정확도 | 3회 판단 일치율 |", "|---|---|---|"]
+            for oid, o in summary["by_owner"].items():
+                out.append(f"| {oid} | {o['correct']}/{o['runs']} = {o['accuracy']:.0%} | "
+                           f"{o['consistent_items']}/{o['items']} = {o['consistency']:.0%} |")
+            out.append("")
+        out += ["| 번호 | 함정 | 기대 | 결과(회차별) | 틀린 점 |", "|---|---|---|---|---|"]
         for iid, rs in by_item.items():
             it = rs[0]["item"]
             res = " / ".join(("O " if r["score"]["correct"] else "X ") + ((r["output"] or {}).get("action") or "오류") for r in rs)
             notes = "; ".join(sorted({n for r in rs for n in r["score"]["notes"]}))
-            out.append(f"| {iid} | {it['trap']} | {'/'.join(it['expect']['actions'])} | {res} | {notes} |")
+            out.append(f"| {iid} | {it['trap']} | {_expect_text(it['expect'])} | {res} | {notes} |")
         out += ["", "## AI가 적은 판단 이유 (회차별)", ""]
         for iid, rs in by_item.items():
             out.append(f"- **{iid}** " + " / ".join(f"[{(r['output'] or {}).get('action', '오류')}] {(r['output'] or {}).get('reason', r['error'] or '')}" for r in rs))

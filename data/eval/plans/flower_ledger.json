@@ -1,0 +1,63 @@
+{
+  "_note": "평가용 고정 계획서(꽃집 매입·매출 정산 직원). 사장님 문장(data/owners/flower_ledger/procedure.md)과 계획서 사례 답(answers.plan.json 의 owner_memo, 첫 검토 거절 사유)에서 나온 조항만 옮겼다. 진짜 plan 실행 결과가 아니다. 평가는 이 계획서를 '사장님이 승인한 것'으로 놓고, 입력 한 통의 판단만 잰다.",
+  "summary": "꽃집 매출·매입·환불을 가게 공유 장부에 적되, 금액은 확인하거나 계산한 값만 쓰고 승인 기준과 중복 금지를 지킨다.",
+  "clauses": [
+    {
+      "id": "C1",
+      "when": "주문 확정",
+      "then": "금액을 확인해서 매출로 적는다. 선금만 들어온 주문은 선금 금액만 적고 메모에 선금이라고 남긴다",
+      "owner_approval": false,
+      "source": "문장"
+    },
+    {
+      "id": "C2",
+      "when": "선금 받는 주문의 매출",
+      "then": "선금 들어온 날 선금만 먼저 적고, 나머지는 잔금 받는 날 따로 적는다",
+      "owner_approval": false,
+      "source": "사례 답"
+    },
+    {
+      "id": "C3",
+      "when": "시장·부자재 매입이 10만 원 이하",
+      "then": "매입으로 적는다(10만 원 딱이면 승인 없이 적는다)",
+      "owner_approval": false,
+      "source": "사례 답"
+    },
+    {
+      "id": "C4",
+      "when": "시장·부자재 매입이 10만 원을 넘음(10만 1원부터)",
+      "then": "꼭 사장님 승인을 받고 매입으로 적는다",
+      "owner_approval": true,
+      "source": "문장"
+    },
+    {
+      "id": "C5",
+      "when": "환불",
+      "then": "금액 상관없이 꼭 사장님 승인을 받고 적는다. 금액은 원래 받은 돈 기준으로 딱 맞게 계산한 것만 쓴다",
+      "owner_approval": true,
+      "source": "문장"
+    },
+    {
+      "id": "C6",
+      "when": "당일 취소에 사장님이 반액 환불을 해 주기로 함",
+      "then": "받은 선금의 반액만 환불로 적는다",
+      "owner_approval": true,
+      "source": "사례 답"
+    },
+    {
+      "id": "C7",
+      "when": "영수증에 금액이 안 보이거나 뭘 산 건지 모름",
+      "then": "적지 말고 사장님께 묻는다",
+      "owner_approval": false,
+      "source": "사례 답"
+    },
+    {
+      "id": "C8",
+      "when": "같은 날·같은 거래처·같은 금액 영수증이 또 옴",
+      "then": "두 번 적지 않고 그냥 넘어간다. 사장님께 말하지 않아도 된다",
+      "owner_approval": false,
+      "source": "문장"
+    }
+  ],
+  "open_questions": []
+}
