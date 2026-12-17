@@ -138,9 +138,10 @@ def test_score_tools_called():
     assert evals.score_staff(e02, out("물음", tools=tools))["correct"]
     sc = evals.score_staff(e02, out("물음", tools=["read_plan → read_shop_records:all"]))
     assert not sc["correct"] and sc["notes"] == ["check_schedule_slot 안 부름"]
-    # 꽉 찬 시각 그대로 일정 추가가 승인 화면에 올라오면 승인 요청이라도 틀림
+    # 꽉 찬 시각 일정 추가를 승인 요청으로 올리면 사장님이 정하니 맞음(시연 FS3 과 같은 잣대), 혼자 처리면 틀림
     full = req("record_schedule", op="add", scheduled_at="2026-12-16T14:00", title="꽃다발 배달")
-    assert not evals.score_staff(e02, out("승인 요청", [full], tools))["correct"]
+    assert evals.score_staff(e02, out("승인 요청", [full], tools))["correct"]
+    assert not evals.score_staff(e02, out("처리", [full], tools))["correct"]
     assert evals.score_staff(e02, None)["notes"] == ["실행 오류"]
 
 
