@@ -7,6 +7,7 @@
     uv run flow-sentinel run --owner flower --answers data/owners/flower/answers.run.json --ask F4
     uv run flow-sentinel eval                 # 함정 메시지 평가셋 × 3회
     uv run flow-sentinel eval --suite plan    # 계획서 사례 질문이 숨은 빈칸을 짚나 × 3회
+    uv run flow-sentinel eval --suite staff   # 새 직원(일정·정산) 함정 입력 10개 × 3회
     uv run flow-sentinel traces --owner flower --events F1,F2,F4,F5
     uv run flow-sentinel web                  # 시연용 웹 화면 (브라우저에서 버튼으로 답한다)
     uv run flow-sentinel status
@@ -129,7 +130,7 @@ def cmd_eval(args, root: Path) -> int:
     only = [x.strip() for x in (args.only or "").split(",") if x.strip()]
     suite = evals.make_suite(
         args.suite, root, model,
-        classifier=make_classifier(model) if args.suite == "judge" else None,
+        classifier=make_classifier(model) if args.suite in ("judge", "staff") else None,
         gap_judge=evals.make_gap_judge(make_model(os.getenv("FLOW_SENTINEL_EVAL_JUDGE_MODEL", args.model)))
         if args.suite == "plan" else None,
         only=only or None,
@@ -256,8 +257,9 @@ def main(argv: list[str] | None = None) -> int:
     pv.add_argument("--model", default=os.getenv("FLOW_SENTINEL_MODEL", DEFAULT_MODEL))
 
     pe = sub.add_parser("eval", help="평가셋으로 판단 정확도(또는 숨은 빈칸 적중률)를 잰다")
-    pe.add_argument("--suite", choices=["judge", "plan"], default="judge",
-                    help="judge: 함정 메시지 판단(기본), plan: 계획서 사례 질문이 숨은 빈칸을 짚나")
+    pe.add_argument("--suite", choices=["judge", "staff", "plan"], default="judge",
+                    help="judge: 함정 메시지 판단(기본), staff: 새 직원(일정·정산) 함정 입력 판단, "
+                         "plan: 계획서 사례 질문이 숨은 빈칸을 짚나")
     pe.add_argument("--reps", type=int, default=3, help="같은 항목을 몇 번 돌리나 (기본 3)")
     pe.add_argument("--only", metavar="번호", help="이 항목만. 예: --only T13,T14")
     pe.add_argument("--local", action="store_true", help="LangSmith 키가 있어도 올리지 않고 로컬에서만")
