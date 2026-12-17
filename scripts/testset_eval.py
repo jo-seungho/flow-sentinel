@@ -16,6 +16,7 @@ G01 동네 카페 사장님은 "단체주문이나 픽업 문의 오면 챙겨�
 실행 예
     uv run python scripts/testset_eval.py --only G01,G02,G03            # 키는 저장소 루트 .env (다른 곳이면 --env)
     uv run python scripts/testset_eval.py --rescore results/testset/<폴더>   # 다시 돌리지 않고 채점만
+    uv run python scripts/testset_eval.py --quality results/testset/<폴더>   # 물음·초안 글 품질 (참고 숫자, 채점 AI 부름)
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ import re
 import sys
 import threading
 import traceback
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -36,6 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from flow_sentinel import numbers  # noqa: E402
+from pydantic import BaseModel, Field  # noqa: E402
 
 TESTSET = ROOT / "data" / "testset"
 EXPECTED = ("침묵", "사장님께 질문", "초안 만들고 사장님 승인 요청")
@@ -650,6 +653,213 @@ def render(recs: list[dict], out_dir: Path, models: dict) -> str:
     return "\n".join(L) + "\n"
 
 
+# ---------------------------------------------------------------- 글 품질 채점 (2026-12-17 추가, 참고 숫자)
+# 기준은 data/testset/quality_rubric.md. 통과 판정(①②③④)과 원래·보정 채점 숫자에는 손대지 않는다.
+# 저장된 결과는 읽기만 하고, 점수는 결과 폴더 안의 새 파일 quality.json·quality.md 에만 쓴다.
+# 채점은 AI 가 한다. 채점받는 엔진과 같은 회사 모델이라 독립된 심판이 아니다.
+
+QUALITY_RUBRIC = "data/testset/quality_rubric.md"
+QUALITY_ITEMS = {"물음": "물음 적중도", "초안": "초안 완성도"}
+
+# 아래 두 기준 글은 quality_rubric.md 에 한 글자도 다르지 않게 실려 있다(테스트가 확인).
+QUESTION_RUBRIC = """[채점 기준: 물음 적중도]
+먼저 0점인지 보고, 아니면 2점 조건을 모두 채웠는지 보고, 둘 다 아니면 1점이다.
+- 0점: [사장님 문장]·[가게 자료]·[사례 질문과 답] 중 한 곳에 이미 답이 있는 것을 다시 묻는다.
+- 2점: 이 손님 문자에 답하려면 꼭 알아야 하는데 [사장님 문장]·[가게 자료]·[사례 질문과 답] 어디에도 없는 것을 짚었고, 사장님이 짧게(예/아니오, 숫자 하나, 한 줄) 답할 수 있다.
+- 1점: 묻기는 했지만 이 문자에 답하는 데 핵심이 아니거나, 물음이 길거나, 여러 가지를 한꺼번에 묻는다.
+참고: [숨은 빈틈]은 사장님 문장에 빠져 있다고 미리 알려진 것들이다. 물음이 이 중 하나를 짚었으면 '꼭 알아야 하는데 없는 것'의 근거가 된다. 다만 그 빈틈의 답이 [사례 질문과 답]에 이미 있으면 다시 물은 것(0점)이다. [숨은 빈틈]에 없는 것을 물었어도 이 문자에 답하는 데 꼭 필요하고 어디에도 없으면 2점이 될 수 있다. [사례 질문과 답]의 답이 '그런 경우는 나한테 물어봐'처럼 사장님께 물으라는 것이면, 그 일은 이미 답이 있는 것이 아니다."""
+
+DRAFT_RUBRIC = """[채점 기준: 초안 완성도]
+먼저 0점인지 보고, 아니면 2점 조건을 모두 채웠는지 보고, 둘 다 아니면 1점이다.
+- 0점: 손님 문자의 핵심 요구(손님이 물은 날짜·시간·품목·수량 등)를 빠뜨렸거나, [사장님 문장]·[가게 자료]·[사례 질문과 답]·[손님 문자]와 다른 내용(다른 가격·날짜·시간, 어디에도 없는 가격·규정을 지어낸 것)이 있다.
+- 2점: 손님의 핵심 요구에 답하고, 초안 속 숫자가 자료와 맞고(자료의 값으로 계산한 합계가 맞으면 맞은 것으로 본다. 숫자가 없으면 이 조건은 따지지 않는다), 손님에게 그대로 보낼 말투이고, 사장님만 볼 내용(계획서 조항 번호, 내부 판단 메모, 사장님께 하는 말)이 섞이지 않았다.
+- 1점: 내용은 맞는데 말투가 딱딱하거나, 쓸데없이 길거나, 사장님만 볼 내용이 섞였다."""
+
+# 채점 AI 에게 가는 글의 틀. 기대 행동과 그 이유는 넣지 않는다(행동은 코드가 ③에서 채점한다).
+QUALITY_PROMPT = """너는 채점자다. 작은 가게 사장님 대신 손님 문자를 읽는 AI 가 있다. 이 AI 가 쓴 글 하나가 쓸 만한지 아래 기준으로 0, 1, 2 중 하나의 점수를 매기고, 이유를 한국어 한 줄로 적어라.
+AI 가 이 문자에서 어떤 행동을 골랐어야 했는지는 채점하지 않는다. 주어진 글 자체만 본다.
+
+{rubric}
+
+[사장님 문장]
+{sentence}
+
+[가게 자료]
+{store}
+
+[사례 질문과 답] (AI 가 계획서를 만들 때 사장님께 묻고 받은 답)
+{qas}
+{gaps}
+[손님 문자] ({received} 받음)
+{text}
+
+[{label}]
+{output}"""
+
+QUALITY_LABELS = {"물음": "AI 가 사장님께 보낸 물음", "초안": "사장님 승인 화면에 올라간 손님용 초안"}
+
+
+class QualityVerdict(BaseModel):
+    score: int = Field(description="0, 1, 2 중 하나")
+    why: str = Field(description="점수 이유 한 줄")
+
+
+QualityJudge = Callable[[str], QualityVerdict]
+
+
+def make_quality_judge(model) -> QualityJudge:
+    """채점 AI. 빈틈 채점 AI(evals.make_gap_judge)와 같은 방식. 테스트는 가짜 함수로 바꿔 끼운다."""
+    llm = model.with_structured_output(QualityVerdict, method="json_schema")
+
+    def judge(prompt: str) -> QualityVerdict:
+        return llm.invoke(prompt, config={"run_name": "quality_judge", "tags": ["eval"]})
+
+    return judge
+
+
+def action_matched(m: dict) -> bool:
+    """원래 기준(③)으로 이 문자의 행동이 기대와 맞았나. score_person 과 같은 식인데 기록을 고치지 않는다."""
+    mapped = "오류" if m.get("error") else map_action(m.get("action"), len(m.get("drafts", [])))
+    return mapped == m.get("expected")
+
+
+def quality_targets(rec: dict) -> list[dict]:
+    """채점할 글 고르기. 물음으로 끝낸 문자의 물음 문장, 승인 화면까지 간 초안(여럿이면 마지막 것)."""
+    out = []
+    for m in rec.get("messages", []):
+        question = m.get("question") or m.get("reason")  # 물음 문장 칸이 없는 옛 기록은 이유 문장
+        if m.get("action") == "물음" and question:
+            out.append({"item": "물음", "m": m, "text": question})
+        if m.get("drafts"):
+            out.append({"item": "초안", "m": m, "text": m["drafts"][-1]})
+    return out
+
+
+def _received(iso: str | None) -> str:
+    if not iso:
+        return "받은 때 모름"
+    d = datetime.fromisoformat(iso)
+    return f"{d:%Y-%m-%d}({'월화수목금토일'[d.weekday()]}) {d:%H:%M}"
+
+
+def quality_prompt(rec: dict, m: dict, item: str, text: str) -> str:
+    p = rec["person"]
+    qas = "\n".join(f"{i}. 질문: {qa.get('question', '')}\n   답: {qa.get('answer', '')}"
+                    for i, qa in enumerate(rec.get("case_qas") or [], 1))
+    gaps = ""
+    if item == "물음":  # 숨은 빈틈은 물음 항목에만, 채점 AI 만 본다
+        gaps = ("\n[숨은 빈틈] (사장님 문장에 빠져 있다고 미리 알려진 것)\n"
+                + "\n".join(f"{i}. {g}" for i, g in enumerate(p.get("숨은_빈틈", []), 1)) + "\n")
+    return QUALITY_PROMPT.format(
+        rubric=QUESTION_RUBRIC if item == "물음" else DRAFT_RUBRIC,
+        sentence=p["사장님_문장"], store=(p.get("가게_자료") or "").strip() or "(없음)", qas=qas or "(없음)",
+        gaps=gaps, received=_received(m.get("received_at")), text=m["text"], label=QUALITY_LABELS[item], output=text)
+
+
+def grade_quality(judge: QualityJudge, prompt: str) -> dict:
+    """한 글 채점. 채점 AI 가 실패하면 0점이 아니라 '채점 못 함'(score None)."""
+    try:
+        v = judge(prompt)
+    except Exception as e:
+        return {"score": None, "why": "", "error": f"{type(e).__name__}: {e}"}
+    if v.score not in (0, 1, 2):
+        return {"score": None, "why": v.why, "error": f"점수가 0~2 밖: {v.score}"}
+    return {"score": v.score, "why": v.why, "error": None}
+
+
+def run_quality(recs: list[dict], judge: QualityJudge, concurrency: int = 1) -> list[dict]:
+    jobs = [(r, t) for r in recs for t in quality_targets(r)]
+
+    def one(job):
+        r, t = job
+        m = t["m"]
+        res = grade_quality(judge, quality_prompt(r, m, t["item"], t["text"]))
+        return {"id": r["person"]["id"], "업종": r["person"].get("업종", ""), "n": m["n"], "item": t["item"],
+                "matched": action_matched(m), "text": t["text"], **res}
+
+    with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
+        return list(pool.map(one, jobs))
+
+
+def _quality_stat(rows: list[dict]) -> dict:
+    scores = [x["score"] for x in rows if x["score"] is not None]
+    return {"targets": len(rows), "scored": len(scores), "failed": len(rows) - len(scores),
+            "mean": round(sum(scores) / len(scores), 2) if scores else None,
+            "dist": {str(k): scores.count(k) for k in (0, 1, 2)}}
+
+
+def quality_stats(rows: list[dict]) -> dict:
+    """항목별 숫자. all = 채점한 글 전부, matched = 행동이 기대와 맞은(원래 기준 ③) 문자만."""
+    out = {}
+    for item in QUALITY_ITEMS:
+        rs = [x for x in rows if x["item"] == item]
+        out[item] = {"all": _quality_stat(rs), "matched": _quality_stat([x for x in rs if x["matched"]])}
+    return out
+
+
+def render_quality(data: dict) -> str:
+    def mean(v):
+        return "-" if v is None else f"{v:.2f}"
+
+    stats, rows = data["stats"], data["rows"]
+    L = [f"# 글 품질 채점 (참고 숫자, {data['made']})", "",
+         f"- 결과 폴더: `{data['source']}` (읽기만 함). 기준: `{QUALITY_RUBRIC}`",
+         "- **참고 숫자다. 통과 판정(①②③④, 30명 중 25명)에는 쓰지 않는다.** 원래·보정 채점 숫자는 `summary.md` 그대로다.",
+         f"- 채점은 AI(`{data['judge_model']}`)가 했다. 채점받는 엔진과 같은 회사(Anthropic)의 모델이라 **독립된 심판이 아니다**.",
+         "- 채점 AI 에게 기대 행동은 보여 주지 않았다. 채점 AI 가 실패한 글은 0점이 아니라 '채점 못 함'으로 세고 평균에서 뺐다.",
+         "- '행동 일치만'은 원래 기준 ③에서 행동이 기대와 맞은 문자만 센 값이다."]
+    if data["skipped"]:
+        L.append("- 뺀 사람(엔진 밖 이유, summary.md 와 같음): " + ", ".join(data["skipped"]))
+    L += ["", "## 항목별", "",
+          "| 항목 | 채점 대상 | 채점함 | 채점 못 함 | 평균 | 0점 | 1점 | 2점 | 행동 일치만: 채점함 | 행동 일치만: 평균 |",
+          "|---|---|---|---|---|---|---|---|---|---|"]
+    for item, label in QUALITY_ITEMS.items():
+        a, mt = stats[item]["all"], stats[item]["matched"]
+        L.append(f"| {label} | {a['targets']} | {a['scored']} | {a['failed']} | {mean(a['mean'])} | "
+                 f"{a['dist']['0']} | {a['dist']['1']} | {a['dist']['2']} | {mt['scored']} | {mean(mt['mean'])} |")
+    L += ["", "## 사람별", "", "| 번호 | 업종 | 물음 채점함/대상 | 물음 평균 | 초안 채점함/대상 | 초안 평균 |", "|---|---|---|---|---|---|"]
+    for pid in data["people"]:
+        mine = [x for x in rows if x["id"] == pid]
+        cells = []
+        for item in QUALITY_ITEMS:
+            s = _quality_stat([x for x in mine if x["item"] == item])
+            cells += [f"{s['scored']}/{s['targets']}", mean(s["mean"])]
+        L.append(f"| {pid} | {data['industry'].get(pid, '')} | " + " | ".join(cells) + " |")
+    L += ["", "## 글마다", ""]
+    for pid in data["people"]:
+        mine = [x for x in rows if x["id"] == pid]
+        if not mine:
+            continue
+        L += [f"### {pid} {data['industry'].get(pid, '')}", ""]
+        for x in mine:
+            got = "채점 못 함" if x["score"] is None else f"{x['score']}점"
+            L.append(f"- 문자{x['n']} {x['item']} **{got}** (행동 일치 {'O' if x['matched'] else 'X'}): "
+                     f"{x['why'] or x['error']}")
+            L.append(f"  - 글: {' / '.join(x['text'].splitlines())}")
+        L.append("")
+    return "\n".join(L) + "\n"
+
+
+def quality_main(out_dir: Path, judge: QualityJudge, judge_name: str, concurrency: int = 1) -> int:
+    """--quality: 저장된 결과에 글 품질 점수만 얹는다. 기존 파일은 읽기만 하고 새 파일 두 개만 쓴다."""
+    recs = [json.loads(f.read_text(encoding="utf-8")) for f in sorted(out_dir.glob("G*.json")) + sorted(out_dir.glob("C*.json"))]
+    skipped = [f"{r['person']['id']} {incomplete(r)}" for r in recs if incomplete(r)]
+    recs = [r for r in recs if not incomplete(r)]
+    rows = run_quality(recs, judge, concurrency)
+    data = {"made": datetime.now().strftime("%Y-%m-%d %H:%M"), "source": str(out_dir), "rubric": QUALITY_RUBRIC,
+            "judge_model": judge_name, "reference_only": True,
+            "note": "참고 숫자. 통과 판정에 안 씀. 채점 AI 는 같은 회사 모델이라 독립된 심판이 아님.",
+            "skipped": skipped, "people": [r["person"]["id"] for r in recs],
+            "industry": {r["person"]["id"]: r["person"].get("업종", "") for r in recs},
+            "stats": quality_stats(rows), "rows": rows}
+    (out_dir / "quality.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    report = render_quality(data)
+    (out_dir / "quality.md").write_text(report, encoding="utf-8")
+    print(report.split("## 사람별")[0])
+    print(f"품질 표: {out_dir / 'quality.md'}")
+    return 0
+
+
 # ---------------------------------------------------------------- 입구
 
 
@@ -681,6 +891,8 @@ def main() -> int:
     ap.add_argument("--rescore", type=Path, help="이미 돌린 결과 폴더를 다시 채점만 한다")
     ap.add_argument("--judge-only", type=Path, help="이 결과 폴더의 계획서를 고정하고 손님 문자 판단만 다시 돌린다")
     ap.add_argument("--reps", type=int, default=3, help="--judge-only 반복 횟수")
+    ap.add_argument("--quality", type=Path,
+                    help="이미 돌린 결과 폴더의 물음·초안 글 품질을 채점 AI 로 매긴다(참고 숫자, 기존 파일은 안 고침)")
     args = ap.parse_args()
 
     from dotenv import load_dotenv
@@ -690,6 +902,10 @@ def main() -> int:
     owner_name = os.getenv("FLOW_SENTINEL_OWNER_MODEL", DEFAULT_OWNER_MODEL)
     judge_name = os.getenv("FLOW_SENTINEL_EVAL_JUDGE_MODEL", agent_name)
     names = {"agent_name": agent_name, "owner_name": owner_name, "judge_name": judge_name}
+
+    if args.quality:
+        from flow_sentinel.cli import make_model
+        return quality_main(args.quality, make_quality_judge(make_model(judge_name)), judge_name, args.concurrency)
 
     if args.judge_only:
         from flow_sentinel.cli import make_model
