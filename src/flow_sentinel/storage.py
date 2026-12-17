@@ -8,6 +8,7 @@
     state/<가게>/procedure.md           (있으면) 화면에서 고친 사장님 문장. 원문 대신 이쪽을 읽는다. reset 하면 지워져 원문으로 돌아간다
     state/new_shops/<가게>/             화면에서 새로 만든 가게 (owner.json, procedure.md, store.md, shop_info.json)
                                         reset 은 state/<가게> 만 지우므로 가게 자체는 남는다
+    state/_shops/<shop_id>/             같은 가게 직원들이 함께 쓰는 일정표·장부·인계 기록 (shop_store.py)
 
 '절차 해시'는 procedure.md 내용의 지문이다. 계획서를 승인할 때 지문을 같이 저장해 두고,
 나중에 지문이 달라졌으면 "사장님 문장이 바뀌었는데 계획서는 옛날 것"(stale)이라고 판단한다.
@@ -23,6 +24,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from .shop_store import SHOPS, ShopStore
 
 # <!-- ... --> 주석은 사람에게만 보이는 메모다. AI에게 보내지 않고 지문에도 넣지 않는다.
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -42,15 +45,29 @@ def procedure_hash(text: str) -> str:
     return hashlib.sha256(clean_procedure(text).encode("utf-8")).hexdigest()[:12]
 
 
+# AI 직원이 쓸 수 있는 '밖으로 나가는 행동' 이름. owner.json 의 capabilities 에는 이 셋만 적을 수 있다.
+CAPABILITIES = ("send_message", "record_schedule", "record_ledger")
+
+
 @dataclass
 class Owner:
-    """사장님(가게) 한 명."""
+    """AI 직원 한 명 (폴더 하나). 예전엔 '사장님(가게) 한 명'이었고, 지금은 같은 가게(shop_id)의
+    직원 여럿이 가게 공유 기록(state/_shops/<shop_id>/)을 함께 쓴다. 가게 칸이 없으면 혼자인 가게다."""
 
     id: str  # 폴더 이름: flower, academy
     name: str  # 화면에 보일 이름
     dir: Path
     profile: dict[str, str] = field(default_factory=dict)  # owner.json 의 대상·목표·선호 이름표 (사람용)
     edit_dir: Path | None = None  # state/<가게>. 화면에서 고친 문장(procedure.md)이 있으면 원문 대신 그걸 읽는다
+    shop_id: str = ""  # 소속 가게. 비면 자기 폴더 이름(id)
+    shop_name: str = ""  # 가게 이름. 비면 name
+    role: str = ""  # 직원 역할 이름 (예: 주문·예약 직원). 비면 name
+    capabilities: tuple[str, ...] = ("send_message",)  # 쓸 수 있는 행동 (CAPABILITIES 중에서)
+
+    def __post_init__(self) -> None:
+        self.shop_id = self.shop_id or self.id
+        self.shop_name = self.shop_name or self.name
+        self.role = self.role or self.name
 
     @property
     def edited_procedure_path(self) -> Path | None:
@@ -103,8 +120,23 @@ def load_owner(data_dir: Path, owner_id: str, state_dir: Path | None = None) -> 
     meta_path = d / "owner.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
     profile = {k: v for k, v in meta.get("user", {}).items() if not k.startswith("_")}
-    return Owner(id=owner_id, name=meta.get("name", owner_id), dir=d, profile=profile,
-                 edit_dir=state_dir / owner_id if state_dir is not None else None)
+    name = meta.get("name", owner_id)
+    return Owner(id=owner_id, name=name, dir=d, profile=profile,
+                 edit_dir=state_dir / owner_id if state_dir is not None else None,
+                 shop_id=meta.get("shop_id") or owner_id,
+                 shop_name=meta.get("shop_name") or meta.get("business") or name,
+                 role=meta.get("role") or name,
+                 capabilities=_read_capabilities(meta, meta_path))
+
+
+def _read_capabilities(meta: dict[str, Any], meta_path: Path) -> tuple[str, ...]:
+    """owner.json 의 capabilities 를 읽는다. 없거나 빈 목록이면 문자 보내기만 하는 직원이다.
+    모르는 이름이 있으면 그 자리에서 멈춘다 (오타 난 능력이 조용히 무시되지 않게)."""
+    caps = meta.get("capabilities") or ["send_message"]
+    if not isinstance(caps, list) or any(c not in CAPABILITIES for c in caps):
+        raise SystemExit(f"{meta_path} 의 capabilities 가 이상해요: {caps!r}. "
+                         f"쓸 수 있는 값은 {', '.join(CAPABILITIES)} 뿐이에요.")
+    return tuple(caps)
 
 
 # ---------------------------------------------------------------- 화면에서 만든 가게, 고친 문장
@@ -227,7 +259,24 @@ def plan_status(owner: Owner, store: PlanStore) -> dict[str, Any]:
 def reset_owner(state_dir: Path, owner_id: str) -> bool:
     """실행 기록(state/<가게>)을 지운다. 예제 데이터(data/)는 건드리지 않는다."""
     target = (state_dir / owner_id).resolve()
-    if state_dir.resolve() not in target.parents or owner_id == NEW_SHOPS:  # 새 가게들 자체는 지우지 않는다
+    # 새 가게들 자체(new_shops)와 모든 가게 공유 기록(_shops)은 이 길로 지우지 않는다
+    if state_dir.resolve() not in target.parents or owner_id in (NEW_SHOPS, SHOPS):
+        raise ValueError("state 폴더 밖은 지우지 않는다")
+    if target.exists():
+        shutil.rmtree(target)
+        return True
+    return False
+
+
+def owners_in_shop(data_dir: Path, shop_id: str) -> list[str]:
+    """data/owners 아래에서 그 가게(shop_id)에 속한 직원 폴더 이름들."""
+    return [oid for oid in list_owners(data_dir) if load_owner(data_dir, oid).shop_id == shop_id]
+
+
+def reset_shop_store(state_dir: Path, shop_id: str) -> bool:
+    """가게 공유 기록(state/_shops/<가게>)을 지운다. 지운 게 있으면 True."""
+    target = ShopStore(state_dir, shop_id).dir.resolve()  # 가게 번호 모양이 이상하면 여기서 멈춘다
+    if (state_dir / SHOPS).resolve() not in target.parents:
         raise ValueError("state 폴더 밖은 지우지 않는다")
     if target.exists():
         shutil.rmtree(target)
