@@ -428,6 +428,11 @@ class JudgeSession:
                 date, time = _date_time(_iso(c["facts"]["target_at"]))
                 allowed["date"].add(date)
                 allowed["time"].add(time)
+        # 이 고객의 건에 기록된 품목 수량도 다시 말할 수 있다("꽃바구니 2개 주문 건은…"). 금액·비율은 넓히지 않는다.
+        # (2026-12-18 실제 실행 F6: 앞 문자 F3 에서 바꾼 '꽃바구니 2개'를 쓴 초안이 '계산 안 한 수량'으로 막혔다)
+        for c in self.history.load()["cases"].values():
+            if c["customer"] == self.event.customer:
+                allowed["count"] |= {i["qty"] for i in c.get("facts", {}).get("items", [])}
         # 날짜·시각·기간 일수("7일 이내")는 AI가 읽은 자료(고객 문자, 조회한 가게 자료, 판례)에 있으면 쓸 수 있다
         read = guardrails.ledger_from_text(self.read_sources())
         allowed["date"] |= read["date"]
@@ -542,6 +547,9 @@ class JudgeSession:
                 date, time = _date_time(_iso(c["facts"]["target_at"]))
                 past["date"].add(date)
                 past["time"].add(time)
+        for c in self.history.load()["cases"].values():
+            if c["customer"] == self.event.customer:
+                past["count"] |= {i["qty"] for i in c.get("facts", {}).get("items", [])}
         out.append(("이 손님의 이전 건 기록", past))
         received = _iso(self.event.received_at)
         days = {k: set() for k in guardrails.CHECKED_KINDS}
