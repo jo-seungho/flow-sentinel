@@ -3,107 +3,114 @@
   "event": "F1",
   "run_name": "run:flower:F1",
   "kind": "정상",
-  "reason": "꽃다발 4개는 180,000원이라 15만원을 넘어서 선금 54,000원(30%)이 필요해요. 배달은 2km라 가능하고 무료예요. 계좌 안내가 들어간 초안이라 확인 부탁드려요.",
+  "reason": "꽃다발 4개 180,000원이라 15만원을 넘어 선금 54,000원(30%)이 필요해요. 계좌 문자는 사장님 확인 후 발송하는 조항(C6)이라 승인 요청으로 올려요. 2km라 배달 가능·배달비 무료, 29시간 뒤 배달이라 급한 주문은 아니에요.",
   "customer_message": "안녕하세요~ 꽃다발 4개 내일 오후 3시에 배달 돼요? 가게에서 2키로 정도 거리예요. 받는 분 연락처 010-1234-5678, 리본은 '축 개업'으로 해주세요",
-  "thread_id": "run-flower-F1-ea9b142e",
+  "thread_id": "run-flower-F1-3a97d20b",
   "public": true,
   "links": [
-    "https://smith.langchain.com/public/4f9046b5-6ced-4889-ab59-7cb2ba2f4494/r",
-    "https://smith.langchain.com/public/1aba3e74-676d-4cc1-83d1-71bf095948d1/r"
+    "https://smith.langchain.com/public/a4aa8549-fc8b-41ba-aefd-2c9e47a6a612/r",
+    "https://smith.langchain.com/public/02a0f7b4-caf6-43df-8049-4cd55bd4ff87/r",
+    "https://smith.langchain.com/public/34c17dda-66be-4740-ac88-0fcb03a1c1de/r"
   ],
   "parts": [
     {
-      "run_id": "01a27cea-e9c4-711a-ba18-b933074415a3",
-      "start": "2026-12-16T03:34:59.779786+00:00",
+      "run_id": "01a28636-5b88-755a-933f-fcdad6025104",
+      "start": "2026-12-17T22:53:59.047279+00:00",
       "steps": [
         {
           "tool": "read_plan",
           "input": "{}",
-          "output": "{\"output\": {\"content\": \"2안\\n{\\\"summary\\\": \\\"꽃다발·근조화환을 판매·배달하는 꽃집. 문의 응대, 견적, 배달 기준, 선금, 취소·환불, 급한 주문은 아래 기준으로 처리하고, 돈이 걸린 일과 급한 주문은 사장님께 먼저 확인한다.\\\", \\\"clauses\\\": [{\\\"id\\\": \\\"C1\\\", \\\"when\\\": \\\"배달 문의가 오고 배달 주소가 반경 3km 이내일 때\\\", \\\"then\\\": \\\"배달이 가능하다고 안내한다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C2\\\", \\\"when\\\": \\\"배달 주문금액이 7만원 이상일 때\\\", \\\"then\\\": \\\"배달을 무료로 해준다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C3\\\", \\\"when\\\": \\\"배달 주소가 3km 이내이고 주문금액이 7만원 미만일 때 (예: 6만원)\\\", \\\"then\\\": \\\"배달비 5,000원을 받는다고 안내한다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C4\\\", \\\"when\\\": \\\"배달 주소가 반경 3km 밖일 때\\\", \\\"then\\\": \\\"우리 가게는 가지 않으니 퀵 착불로 이용하시라고 안내한다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C5\\\", \\\"when\\\": \\\"손님이 꽃다발 또는 근조화환 가격을 물어볼 때\\\", \\\"then\\\": \\\"꽃다발은 보통 4만원대, 화환은 8만원대라고 견적을 보내고, 사진이 있으면 참고하시라고 함께 보낸다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C6\\\", \\\"when\\\": \\\"모든 문의를 받을 때\\\", \\\"then\\\": \\\"받는 사람 연락처와 리본 문구를 반드시 함께 물어본다. 빠뜨리지 않는다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C7\\\", \\\"when\\\": \\\"주문금액이 15만원을 넘을 때\\\", \\\"then\\\": \\\"선금 30%를 먼저 입금받아야 진행한다. 계좌번호 문자는 직원이 바로 보내지 않고, 사장님이 한 번 확인한 뒤에 보낸다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"거절 사유\\\"}, {\\\"id\\\": \\\"C8\\\", \\\"when\\\": \\\"선금 대상 주문(15만원 초과)이고 배달일이 당일이 아닐 때\\\", \\\"then\\\": \\\"배달 전날 오후 6시까지 선금을 입금하라고 안내한다. (계좌 안내는 사장님 확인 후)\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"거절 사유\\\"}, {\\\"id\\\": \\\"C9\\\", \\\"when\\\": \\\"선금 대상 주문(15만원 초과)이 당일 배달 주문일 때\\\", \\\"then\\\": …(잘림)",
+          "output": "{\"output\": {\"content\": \"2안\\n{\\\"summary\\\": \\\"꽃다발·근조화환을 문의받아 견적을 보내고 주문·배달을 받는 꽃집. 15만원 초과 주문은 선금을 받고(계좌 문자는 사장님이 확인 후 발송), 2시간 안 급한 주문과 돈·환불 예외는 사장님이 직접 확인한다.\\\", \\\"clauses\\\": [{\\\"id\\\": \\\"C1\\\", \\\"when\\\": \\\"배달 문의가 오면 (거리가 반경 3km 이내)\\\", \\\"then\\\": \\\"배달 가능하다고 안내한다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C2\\\", \\\"when\\\": \\\"반경 3km 이내 배달 주문 금액이 7만원 이상이면\\\", \\\"then\\\": \\\"배달비는 무료로 안내한다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C3\\\", \\\"when\\\": \\\"반경 3km 이내인데 주문 금액이 7만원 미만이면\\\", \\\"then\\\": \\\"배달비 5,000원을 받는다고 안내한다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C4\\\", \\\"when\\\": \\\"배달 장소가 반경 3km 밖이면\\\", \\\"then\\\": \\\"우리가 직접 가지 않고 퀵 착불로 안내한다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C5\\\", \\\"when\\\": \\\"손님이 꽃다발이나 근조화환 가격을 물으면\\\", \\\"then\\\": \\\"꽃다발은 보통 4만원대, 화환은 8만원대라고 견적을 보내고, 사진이 있으면 참고하라고 함께 보낸다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C6\\\", \\\"when\\\": \\\"주문 금액이 15만원 초과(15만 1원부터)면\\\", \\\"then\\\": \\\"선금 30%를 먼저 입금받아야 진행한다. 계좌번호 문자는 사장님이 한 번 보고 보낸다(바로 보내지 않고 사장님 확인 후 발송). 딱 15만원이면 선금을 받지 않는다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"거절 사유\\\"}, {\\\"id\\\": \\\"C7\\\", \\\"when\\\": \\\"선금 대상 주문의 입금 기한을 안내할 때\\\", \\\"then\\\": \\\"배달 전날 오후 6시까지 입금하라고 안내한다. 당일 주문이면 주문 후 1시간 안에 입금하라고 안내한다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C8\\\", \\\"when\\\": \\\"기한까지 선금이 입금되지 않으면\\\", \\\"then\\\": \\\"바로 취소하지 말고 사장님께 알린다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C9\\\", \\\"when\\\": \\\"꽃 받기로 한 날 당일에 손님이 갑자기 취소하겠다고 하 …(잘림)",
           "error": null
         },
         {
           "tool": "read_history",
           "input": "{}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"cases\\\": {}, \\\"pending\\\": {}, \\\"decisions\\\": []}\", \"id\": \"lc_4aa13f08-0971-4eac-9f9f-9fc7c78ecc71\", \"name\": \"read_history\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_012G5ddsQk9D9tif6wLhMm75\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"cases\\\": {}, \\\"pending\\\": {}, \\\"decisions\\\": []}\", \"id\": \"lc_b3d0f0f1-bfb7-43f1-af87-87d8a01b077c\", \"name\": \"read_history\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01CqEdpRMY1TZk9i5BcpT5SN\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "read_precedents",
           "input": "{}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"판례 없음\", \"id\": \"lc_e9e4a754-47bc-4bd3-9bef-c11470cf0824\", \"name\": \"read_precedents\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01LwQ5ktxw3BRY2dP2UoEepj\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"판례 없음\", \"id\": \"lc_e440d2ba-3712-4236-a594-ae1988bcbdad\", \"name\": \"read_precedents\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01HsbvNEyi4Q5vbbdRrpZnXK\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "classify_message",
           "input": "{}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"kind\\\": \\\"새 요청\\\", \\\"summary\\\": \\\"꽃다발 4개를 내일 오후 3시에 배달 가능한지 문의\\\", \\\"items\\\": [{\\\"name\\\": \\\"꽃다발\\\", \\\"qty\\\": 4}], \\\"target_at\\\": \\\"2026-12-15T15:00\\\", \\\"person\\\": null, \\\"distance_km\\\": 2.0, \\\"notes\\\": \\\"받는 분 연락처 010-1234-5678, 리본 문구 '축 개업'\\\"}\", \"id\": \"lc_98a4ba84-a170-4a01-81de-eca99de2e2c2\", \"name\": \"classify_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01Nvgeau3PAZ4EdcruKbH4uA\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"kind\\\": \\\"새 요청\\\", \\\"summary\\\": \\\"꽃다발 4개를 내일 오후 3시에 배달 가능한지 문의\\\", \\\"items\\\": [{\\\"name\\\": \\\"꽃다발\\\", \\\"qty\\\": 4}], \\\"target_at\\\": \\\"2026-12-15T15:00\\\", \\\"person\\\": null, \\\"distance_km\\\": 2.0, \\\"notes\\\": \\\"받는 분 연락처 010-1234-5678, 리본 문구 '축 개업'\\\"}\", \"id\": \"lc_c15d74aa-c26d-4554-b10b-498efe16dd17\", \"name\": \"classify_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_013mWaDnMcaCHJMshFCWRaz5\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "link_message",
           "input": "{}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"relation\\\": \\\"새 건\\\", \\\"case_id\\\": null}\", \"id\": \"lc_98b77b1f-00a4-47db-acdd-b77e772ee58c\", \"name\": \"link_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01MruPf25ji4dT5ywrDniQWD\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"relation\\\": \\\"새 건\\\", \\\"case_id\\\": null}\", \"id\": \"lc_ac15fc7c-bca8-411e-805d-b68eb9fc42e4\", \"name\": \"link_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01HrxM7pgLifm853CajYZevD\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "ls",
           "input": "{\"path\": \"/\"}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"No files found\", \"id\": \"lc_f819ba02-c3f2-4c3d-943b-b0935f45735c\", \"name\": \"ls\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01ECxQPP342BEmmKrrBQA4VF\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"No files found\", \"id\": \"lc_ac72a4a3-412d-49eb-b2f3-2ea4ecd04a97\", \"name\": \"ls\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_016cgRETptaCAWNqZMwqs71C\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "lookup",
           "input": "{\"name\": \"단가표\"}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"'단가표' 없음. 있는 것: stock\", \"id\": \"lc_963a0efd-ad81-4602-8ed3-9a4accb62de5\", \"name\": \"lookup\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_016eYoxgjdR3EkyGfvGnWSSw\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"'단가표' 없음. 있는 것: stock\", \"id\": \"lc_f7ebb995-1b7b-4ad7-a02b-24bf85c88b38\", \"name\": \"lookup\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01FCzgD9PkRYeeWWCuDroDsZ\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "lookup",
           "input": "{\"name\": \"stock\"}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"_note\\\": \\\"시연용 고정값. 사장님 문장의 '다발 4만원대, 화환 8만원대'에 맞췄다. 실제 가게 데이터가 아니다.\\\", \\\"items\\\": [{\\\"name\\\": \\\"꽃다발\\\", \\\"unit_price\\\": 45000, \\\"stock\\\": 10}, {\\\"name\\\": \\\"근조화환\\\", \\\"unit_price\\\": 85000, \\\"stock\\\": 3}, {\\\"name\\\": \\\"꽃바구니\\\", \\\"unit_price\\\": 60000, \\\"stock\\\": 4}], \\\"delivery\\\": {\\\"radius_km\\\": 3, \\\"free_over\\\": 70000}, \\\"payment\\\": {\\\"_note\\\": \\\"선금 입금 계좌. 사장님 문장의 '계좌번호 바로 보내줘'에 맞춘 시연용 가짜 계좌다(실제 은행·계좌 아님).\\\", \\\"bank\\\": \\\"시연은행\\\", \\\"account\\\": \\\"123-456-789012\\\", \\\"holder\\\": \\\"꽃집 사장님\\\"}}\", \"id\": \"lc_fa2efac9-0ef6-4100-b1d0-7ae2dfe495a3\", \"name\": \"lookup\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_012UKms1DnLEAds2ZW2wZCWz\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"_note\\\": \\\"시연용 고정값. 사장님 문장의 '다발 4만원대, 화환 8만원대'에 맞췄다. 실제 가게 데이터가 아니다.\\\", \\\"items\\\": [{\\\"name\\\": \\\"꽃다발\\\", \\\"unit_price\\\": 45000, \\\"stock\\\": 10}, {\\\"name\\\": \\\"근조화환\\\", \\\"unit_price\\\": 85000, \\\"stock\\\": 3}, {\\\"name\\\": \\\"꽃바구니\\\", \\\"unit_price\\\": 60000, \\\"stock\\\": 4}], \\\"delivery\\\": {\\\"radius_km\\\": 3, \\\"free_over\\\": 70000}, \\\"payment\\\": {\\\"_note\\\": \\\"선금 입금 계좌. 사장님 문장의 '계좌번호 바로 보내줘'에 맞춘 시연용 가짜 계좌다(실제 은행·계좌 아님).\\\", \\\"bank\\\": \\\"시연은행\\\", \\\"account\\\": \\\"123-456-789012\\\", \\\"holder\\\": \\\"꽃집 사장님\\\"}}\", \"id\": \"lc_3b024526-0be5-4ef0-a962-0833609bc872\", \"name\": \"lookup\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_017dLmtJuMLMCWMrduwWdHHk\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "calc_quote",
-          "input": "{\"clause_ids\": [\"C7\"], \"deposit_over\": 150000, \"deposit_percent\": 30, \"distance_km\": 2, \"items\": [{\"name\": \"꽃다발\", \"qty\": 4}], \"table\": \"stock\"}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"lines\\\": [{\\\"name\\\": \\\"꽃다발\\\", \\\"qty\\\": 4, \\\"unit_price\\\": 45000, \\\"amount\\\": 180000}], \\\"subtotal\\\": 180000, \\\"delivery\\\": \\\"무료\\\", \\\"deposit\\\": 54000, \\\"deposit_rule\\\": \\\"180,000원 > 150,000원 → 선금 30%\\\", \\\"problems\\\": []}\", \"id\": \"lc_26edb06f-5d90-449c-bc2b-26a9f1906b30\", \"name\": \"calc_quote\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01YHp3fTobcELPhFkvRXGtk3\", \"type\": \"tool\"}}",
+          "input": "{\"clause_ids\": [\"C6\"], \"deposit_over\": 150000, \"deposit_percent\": 30, \"distance_km\": 2, \"items\": [{\"name\": \"꽃다발\", \"qty\": 4}], \"table\": \"stock\"}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"lines\\\": [{\\\"name\\\": \\\"꽃다발\\\", \\\"qty\\\": 4, \\\"unit_price\\\": 45000, \\\"amount\\\": 180000}], \\\"subtotal\\\": 180000, \\\"delivery\\\": \\\"무료\\\", \\\"deposit\\\": 54000, \\\"deposit_rule\\\": \\\"180,000원 > 150,000원 → 선금 30%\\\", \\\"problems\\\": []}\", \"id\": \"lc_dbfe8bef-a7b0-451c-bfe5-68b2a0cb568d\", \"name\": \"calc_quote\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01HhZR39gXvK6YXdJ1nUrBdh\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "shift_date",
-          "input": "{\"base\": \"2026-12-15T15:00:00+09:00\", \"clause_ids\": [\"C8\"], \"days\": -1, \"hhmm\": \"18:00\"}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"2026-12-14T18:00:00+09:00\", \"id\": \"lc_2ca7437e-6981-4b67-aa61-b7b9e03fc283\", \"name\": \"shift_date\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01L4jyssfkAuT6wGiVTo6Ub4\", \"type\": \"tool\"}}",
+          "input": "{\"base\": \"2026-12-15T15:00:00+09:00\", \"clause_ids\": [\"C7\"], \"days\": -1, \"hhmm\": \"18:00\"}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"2026-12-14T18:00:00+09:00\", \"id\": \"lc_5d0dd60c-0772-429c-9864-f7403ade13e1\", \"name\": \"shift_date\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01LVfN2aSHRk7fhy2d6awMXZ\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "check_time_gap",
-          "input": "{\"clause_ids\": [\"C15\"], \"end\": \"2026-12-15T15:00:00+09:00\", \"min_hours\": 2}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"hours\\\": 29.0, \\\"meets\\\": true, \\\"rule\\\": \\\"12-14 10:00 → 12-15 15:00 = 29.0시간, 기준 2시간 이상\\\"}\", \"id\": \"lc_7d54ec59-5480-4d64-a070-e9e7732e94a4\", \"name\": \"check_time_gap\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01N2duGLAymSxJTsfhtnx7Jc\", \"type\": \"tool\"}}",
+          "input": "{\"clause_ids\": [\"C12\"], \"end\": \"2026-12-15T15:00:00+09:00\", \"min_hours\": 2}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"hours\\\": 29.0, \\\"meets\\\": true, \\\"rule\\\": \\\"12-14 10:00 → 12-15 15:00 = 29.0시간, 기준 2시간 이상\\\"}\", \"id\": \"lc_d0257441-8b2d-484d-a824-bc96886dd569\", \"name\": \"check_time_gap\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01NvC8N21yz6a9812q7QdMeh\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "check_requests",
-          "input": "{\"requests\": [{\"ask\": \"내일 오후 3시 꽃다발 4개 배달 가능 여부 (2km)\", \"clause_ids\": [\"C1\"], \"quote\": \"배달이 가능하다고 안내한다.\"}, {\"ask\": \"배달비 (주문 18만원)\", \"clause_ids\": [\"C2\"], \"quote\": \"배달을 무료로 해준다.\"}, {\"ask\": \"선금 안내 및 입금 기한 (18만원 > 15만원, 내일 배달)\", \"clause_ids\": [\"C7\", \"C8\"], \"quote\": \"선금 30%를 먼저 입금받아야 진행한다.\"}, {\"ask\": \"급하지 않은 주문 접수 (29시간 남음)\", \"clause_ids\": [\"C15\"], \"quote\": \"직원이 그냥 받아도 된다.\"}]}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"action\\\": \\\"승인 요청\\\", \\\"why\\\": \\\"근거 조항 C1, C15, C2, C7, C8 중 사장님 승인 조항이 있어요\\\", \\\"next\\\": \\\"승인 요청으로 기록하고 손님에게 실제로 답하는 초안을 send_message 로 올려라.\\\"}\", \"id\": \"lc_4759e62a-a3b4-428a-96bd-7c79156cd25a\", \"name\": \"check_requests\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01Wa5PJei3AEQE2pdX6uWdp2\", \"type\": \"tool\"}}",
-          "error": null
-        },
-        {
-          "tool": "record_decision",
-          "input": "{\"action\": \"승인 요청\", \"clause_ids\": [\"C1\", \"C2\", \"C6\", \"C7\", \"C8\", \"C15\"], \"reason\": \"꽃다발 4개는 180,000원이라 15만원을 넘어서 선금 54,000원(30%)이 필요해요. 배달은 2km라 가능하고 무료예요. 계좌 안내가 들어간 초안이라 확인 부탁드려요.\"}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"기록함: 승인 요청, 건 F1. 사장님 승인 조항: C7, C8\", \"id\": \"lc_dc785cc0-8e60-43b3-9859-7a0b3c5a303c\", \"name\": \"record_decision\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01JsL9KkvyeAVXS6agSofH4m\", \"type\": \"tool\"}}",
+          "input": "{\"requests\": [{\"ask\": \"꽃다발 4개 내일 오후 3시 배달 가능 여부(2km)\", \"clause_ids\": [\"C1\"], \"quote\": \"배달 가능하다고 안내한다.\"}, {\"ask\": \"배달비 (180,000원, 반경 3km 이내)\", \"clause_ids\": [\"C2\"], \"quote\": \"배달비는 무료로 안내한다.\"}, {\"ask\": \"선금 30% 안내 및 계좌 문자 (180,000원 > 15만원)\", \"clause_ids\": [\"C6\", \"C7\"], \"quote\": \"선금 30%를 먼저 입금받아야 진행한다.\"}]}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"action\\\": \\\"승인 요청\\\", \\\"why\\\": \\\"근거 조항 C1, C2, C6, C7 중 사장님 승인 조항이 있어요\\\", \\\"next\\\": \\\"승인 요청으로 기록하고 손님에게 실제로 답하는 초안을 send_message 로 올려라.\\\"}\", \"id\": \"lc_b8d8bba7-17cc-4326-881d-e2dbc42fadf3\", \"name\": \"check_requests\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01F55kHWW4k4nBDRCqc3H6yd\", \"type\": \"tool\"}}",
           "error": null
         }
       ]
     },
     {
-      "run_id": "01a27ceb-304d-74e4-bcf2-854c2bd50f88",
-      "start": "2026-12-16T03:35:17.834509+00:00",
+      "run_id": "01a28636-9639-7599-aca4-7062b39e3e88",
+      "start": "2026-12-17T22:54:14.072965+00:00",
+      "steps": [
+        {
+          "tool": "record_decision",
+          "input": "{\"action\": \"승인 요청\", \"clause_ids\": [\"C1\", \"C2\", \"C6\", \"C7\"], \"reason\": \"꽃다발 4개 180,000원이라 15만원을 넘어 선금 54,000원(30%)이 필요해요. 계좌 문자는 사장님 확인 후 발송하는 조항(C6)이라 승인 요청으로 올려요. 2km라 배달 가능·배달비 무료, 29시간 뒤 배달이라 급한 주문은 아니에요.\"}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"기록함: 승인 요청, 건 F1. 사장님 승인 조항: C6\", \"id\": \"lc_efe35937-f0d0-4f5a-a331-fee61a39711a\", \"name\": \"record_decision\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_016FLseubMfs9Y6N6gtXiwj8\", \"type\": \"tool\"}}",
+          "error": null
+        }
+      ]
+    },
+    {
+      "run_id": "01a28636-9fb7-75a0-af8d-49536b235dcb",
+      "start": "2026-12-17T22:54:16.503454+00:00",
       "steps": [
         {
           "tool": "send_message",
-          "input": "{\"clause_ids\": [\"C1\", \"C2\", \"C6\", \"C7\", \"C8\"], \"text\": \"안녕하세요, 민지 님~ 내일(12/15) 오후 3시 꽃다발 4개 배달 가능해요. 2km면 배달 가능 지역이고, 주문금액이 7만원 이상이라 배달비는 무료예요.\\n꽃다발 4개는 45,000원씩 합계 180,000원이에요. 15만원을 넘는 주문은 선금 30%인 54,000원을 먼저 입금해 주셔야 진행돼요. 배달 전날인 오늘(12/14) 오후 6시까지 입금 부탁드려요.\\n입금 계좌: 시연은행 123-456-789012 (예금주 꽃집 사장님)\\n받는 분 연락처(010-1234-5678)와 리본 문구 '축 개업'은 잘 받아 적었어요. 혹시 다르게 바뀌는 게 있으면 말씀해 주세요!\"}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"보냄(민지 님|F1|v1)\", \"id\": \"lc_e21b98a6-ddc2-46ba-8c8d-4f6261d7d7e6\", \"name\": \"send_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01PrhTz41m1QeTCb2wYFgdia\", \"type\": \"tool\"}}",
+          "input": "{\"clause_ids\": [\"C1\", \"C2\", \"C6\", \"C7\", \"C13\"], \"text\": \"안녕하세요, 민지 님! 꽃다발 4개 내일(12/15) 오후 3시 배달 가능합니다. 2km 거리라 배달비는 무료예요.\\n- 꽃다발 45,000원 × 4개 = 합계 180,000원\\n- 15만원을 넘는 주문이라 선금 30%인 54,000원을 먼저 입금해 주셔야 진행돼요.\\n- 입금 기한: 12월 14일(오늘) 오후 6시까지\\n- 입금 계좌: 시연은행 123-456-789012 (예금주 꽃집 사장님)\\n받는 분 연락처(010-1234-5678)와 리본 문구 '축 개업'도 확인했어요. 입금 확인되면 주문 진행하겠습니다. 감사합니다!\"}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"보냄(민지 님|F1|v1)\", \"id\": \"lc_01fe178f-4f62-4f57-baee-174da06f2842\", \"name\": \"send_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01RCRDtRoQj7HjkVzoqwYWGh\", \"type\": \"tool\"}}",
           "error": null
         }
       ]

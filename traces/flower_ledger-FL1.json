@@ -1,0 +1,82 @@
+{
+  "owner": "flower_ledger",
+  "event": "FL1",
+  "run_name": "run:flower_ledger:FL1",
+  "kind": "처리",
+  "reason": "주문이 확정돼서 C1대로 민지 님 꽃바구니 2개 합계 120,000원(인계 기록 H2 금액)을 매출로 적어요.",
+  "customer_message": "민지 님 꽃바구니 2개 주문 확정됐어. 매출로 적어 줘.",
+  "thread_id": "run-flower_ledger-FL1-5d8cb9ca",
+  "public": true,
+  "links": [
+    "https://smith.langchain.com/public/a14992e0-8c2f-4043-9bb6-28a4cca37825/r",
+    "https://smith.langchain.com/public/53600496-c717-4035-a77e-0cc0004b1af6/r"
+  ],
+  "parts": [
+    {
+      "run_id": "01a2863f-1cc9-7151-bc0f-3cbe1ef97fa9",
+      "start": "2026-12-17T23:03:32.808452+00:00",
+      "steps": [
+        {
+          "tool": "read_plan",
+          "input": "{}",
+          "output": "{\"output\": {\"content\": \"2안\\n{\\\"summary\\\": \\\"주문 확정 매출과 선금을 장부에 기록하고, 매입(10만원 초과)은 사장님 승인 후, 환불은 금액 상관없이 항상 사장님 승인 후 적으며, 같은 영수증 중복은 한 번만 적는 장부 정리 업무.\\\", \\\"clauses\\\": [{\\\"id\\\": \\\"C1\\\", \\\"when\\\": \\\"주문이 확정되었을 때\\\", \\\"then\\\": \\\"금액을 확인해서 매출로 장부에 적는다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C2\\\", \\\"when\\\": \\\"선금만 들어온 주문일 때\\\", \\\"then\\\": \\\"선금 금액만 적고 메모에 '선금'이라고 남긴다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C3\\\", \\\"when\\\": \\\"선금을 적어 둔 주문에 잔금이 들어왔을 때\\\", \\\"then\\\": \\\"기존 선금 줄은 고치지 않는다. 잔금 받는 날 잔금 금액을 따로 새 줄로 적는다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C4\\\", \\\"when\\\": \\\"시장·부자재 매입이 100,000원 이하일 때 (100,000원 딱 포함)\\\", \\\"then\\\": \\\"승인 없이 장부에 적는다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C5\\\", \\\"when\\\": \\\"시장·부자재 매입이 100,001원 이상일 때\\\", \\\"then\\\": \\\"사장님 승인을 먼저 받은 뒤 장부에 적는다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C6\\\", \\\"when\\\": \\\"같은 날 같은 거래처 영수증 여러 장의 합이 10만원을 넘을 때 (예: 60,000원+50,000원)\\\", \\\"then\\\": \\\"합산 기준이 정해져 있지 않으므로 적지 않고 사장님께 먼저 물어본다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C7\\\", \\\"when\\\": \\\"영수증에 거래처나 품목이 안 보여 무엇을 산 건지 알 수 없을 때\\\", \\\"then\\\": \\\"적지 않고 사장님께 물어본다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C8\\\", \\\"when\\\": \\\"환불 건이 있을 때 (금액 상관없이, 몇 원이든 전부)\\\", \\\"then\\\": \\\"[사장님 승인 필수] 사장님이 직접 보고 승인한 뒤에만 장부에 적는다. 금액은 원래 받은 돈 기준으로 딱 맞게 계산한 금액만 적는다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"거절 사유\\\"}, {\\\"id\\\": \\\"C9\\\", \\\"when\\\": \\\"당일 취소 건에서 사장님이 반액 환불을 해 주기로 …(잘림)",
+          "error": null
+        },
+        {
+          "tool": "read_history",
+          "input": "{}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"cases\\\": {}, \\\"pending\\\": {}, \\\"decisions\\\": []}\", \"id\": \"lc_d5f2d9dd-4968-4a0d-aa99-049a666cee8e\", \"name\": \"read_history\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01VkicJaGp4G94qv6KZ2GS5U\", \"type\": \"tool\"}}",
+          "error": null
+        },
+        {
+          "tool": "read_precedents",
+          "input": "{}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"판례 없음\", \"id\": \"lc_6b6d7027-2f10-4683-8daa-cba62c4cee1e\", \"name\": \"read_precedents\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_011RGMSa8GeyoHRjdABQRg3R\", \"type\": \"tool\"}}",
+          "error": null
+        },
+        {
+          "tool": "classify_message",
+          "input": "{}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"kind\\\": \\\"새 요청\\\", \\\"summary\\\": \\\"민지 님 꽃바구니 2개 주문이 확정되어 매출로 기록해 달라는 요청\\\", \\\"items\\\": [{\\\"name\\\": \\\"꽃바구니\\\", \\\"qty\\\": 2}], \\\"target_at\\\": null, \\\"person\\\": \\\"민지\\\", \\\"distance_km\\\": null, \\\"notes\\\": \\\"주문 확정됨, 매출로 기록 요청\\\"}\", \"id\": \"lc_a351f140-5f37-403e-8d79-6a54c67c6351\", \"name\": \"classify_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01Ma1xnUg3y7c7MjN4RCWJMM\", \"type\": \"tool\"}}",
+          "error": null
+        },
+        {
+          "tool": "link_message",
+          "input": "{}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"relation\\\": \\\"새 건\\\", \\\"case_id\\\": null}\", \"id\": \"lc_a87057c1-f8f8-477c-ac0f-23697a14ab7a\", \"name\": \"link_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01Cjhxbfcah9iRDcDNq3DwUn\", \"type\": \"tool\"}}",
+          "error": null
+        },
+        {
+          "tool": "read_shop_records",
+          "input": "{}",
+          "output": "{\"output\": {\"content\": \"{\\\"shop_id\\\": \\\"flower\\\", \\\"schedules\\\": [{\\\"id\\\": \\\"S1\\\", \\\"status\\\": \\\"확정\\\", \\\"title\\\": \\\"꽃바구니 2개 배달\\\", \\\"customer\\\": \\\"민지 님\\\", \\\"scheduled_at\\\": \\\"2026-12-15T15:00\\\", \\\"detail\\\": \\\"꽃바구니 2개, 2km, 받는 분 연락처 010-1234-5678, 리본 '축 개업'\\\", \\\"source_employee\\\": \\\"flower_schedule\\\", \\\"source_event_id\\\": \\\"FS1\\\", \\\"clause_ids\\\": [\\\"C1\\\"], \\\"key\\\": \\\"flower|add|민지 님|2026-12-15T15:00|꽃바구니 2개 배달\\\", \\\"created_at\\\": \\\"2026-12-17T22:59:02+00:00\\\", \\\"updated_at\\\": \\\"2026-12-17T22:59:02+00:00\\\"}, {\\\"id\\\": \\\"S2\\\", \\\"status\\\": \\\"확정\\\", \\\"title\\\": \\\"근조화환 2개 배달\\\", \\\"customer\\\": \\\"수진 님\\\", \\\"scheduled_at\\\": \\\"2026-12-15T15:00\\\", \\\"detail\\\": \\\"근조화환 2개, 1km, 받는 분 연락처 010-2222-3333, 리본 '삼가 고인의 명복을 빕니다'\\\", \\\"source_employee\\\": \\\"flower_schedule\\\", \\\"source_event_id\\\": \\\"FS2\\\", \\\"clause_ids\\\": [\\\"C1\\\"], \\\"key\\\": \\\"flower|add|수진 님|2026-12-15T15:00|근조화환 2개 배달\\\", \\\"created_at\\\": \\\"2026-12-17T22:59:15+00:00\\\", \\\"updated_at\\\": \\\"2026-12-17T22:59:15+00:00\\\"}], \\\"ledger\\\": {\\\"items\\\": [], \\\"summary\\\": {\\\"매출\\\": 0, \\\"매입\\\": 0, \\\"환불\\\": 0, \\\"순합계\\\": 0, \\\"건수\\\": 0}}, \\\"handoffs\\\": [{\\\"id\\\": \\\"H1\\\", \\\"at\\\": \\\"2026-12-17T22:54:16+00:00\\\", \\\"from_employee\\\": \\\"flower\\\", \\\"from_role\\\": \\\"주문·예약 직원\\\", \\\"tool\\\": \\\"send_message\\\", \\\"event_id\\\": \\\"F1\\\", \\\"case_id\\\": \\\"F1\\\", \\\"customer\\\": \\\"민지 님\\\", \\\"summary\\\": \\\"안녕하세요, 민지 님! 꽃다발 4개 내일(12/15) 오후 3시 배달 가능합니다. 2km 거리라 배달비는 무료예요.\\\\n- 꽃다발 45,000원 × 4개 = 합계 180,000원\\\\n- 15만원을 넘는 주문이라 선금 30%인 54,000원을 먼저 입금해 주셔야 진행돼요.\\\\n- 입금 기한: 12월 14일(오늘) 오후 6시까지\\\\n- 입금 계좌:  …(잘림)",
+          "error": null
+        },
+        {
+          "tool": "check_requests",
+          "input": "{\"requests\": [{\"ask\": \"민지 님 꽃바구니 2개 확정 주문(합계 120,000원)을 매출로 장부에 기록\", \"clause_ids\": [\"C1\"], \"missing\": \"\", \"precedent_ids\": [], \"quote\": \"금액을 확인해서 매출로 장부에 적는다.\"}]}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"action\\\": \\\"처리\\\", \\\"why\\\": \\\"근거 조항 C1 대로 할 수 있어요\\\", \\\"next\\\": \\\"처리(으)로 기록하고 할 일을 record_ledger 로 올려라.\\\"}\", \"id\": \"lc_24ea77d4-cb85-44ca-8562-67373e90e527\", \"name\": \"check_requests\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01B93CRDR7zarCbbkY5bWFgj\", \"type\": \"tool\"}}",
+          "error": null
+        },
+        {
+          "tool": "record_decision",
+          "input": "{\"action\": \"처리\", \"clause_ids\": [\"C1\"], \"reason\": \"주문이 확정돼서 C1대로 민지 님 꽃바구니 2개 합계 120,000원(인계 기록 H2 금액)을 매출로 적어요.\"}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"기록함: 처리, 건 FL1\", \"id\": \"lc_85bb7233-67b4-4a05-91ee-d5193e114b10\", \"name\": \"record_decision\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01654Vaqdmivm6Ss4YHSJHP9\", \"type\": \"tool\"}}",
+          "error": null
+        }
+      ]
+    },
+    {
+      "run_id": "01a2863f-4bce-7222-9410-ca89e86bd760",
+      "start": "2026-12-17T23:03:44.845602+00:00",
+      "steps": [
+        {
+          "tool": "record_ledger",
+          "input": "{\"amount\": 120000, \"clause_ids\": [\"C1\"], \"counterparty\": \"민지 님\", \"entry_type\": \"매출\", \"occurred_at\": \"2026-12-14\", \"ref_id\": \"FL1\", \"summary\": \"꽃바구니 2개 주문 확정 (60,000원 × 2개)\"}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"기록함(L1): 장부 매출: 120,000원 · 민지 님 · 2026-12-14 · 꽃바구니 2개 주문 확정 (60,000원 × 2개) (참고 FL1). 지금 장부 합계(코드 계산): 매출 120,000원, 매입 0원, 환불 0원, 순합계 120,000원 (1건)\", \"id\": \"lc_3c1dfbc0-3c7a-425f-ab02-ef488c9af86a\", \"name\": \"record_ledger\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_019zBXe7S9oj5R9rzKVea2VR\", \"type\": \"tool\"}}",
+          "error": null
+        }
+      ]
+    }
+  ]
+}
