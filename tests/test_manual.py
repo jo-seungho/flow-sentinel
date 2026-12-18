@@ -97,7 +97,7 @@ def owner_doc(root: Path) -> str:
 
 
 def section(doc: str, title: str) -> str:
-    """'## 3. 예외와 판례' 같은 제목부터 다음 같은 급 제목 전까지."""
+    """'## 4. 예외와 판례' 같은 제목부터 다음 같은 급 제목 전까지."""
     start = doc.index(title)
     level = title.split(" ")[0]
     rest = doc[start + len(title):]
@@ -140,7 +140,7 @@ def test_owner_manual_procedure_rules_and_sources(root):
     assert "- **규칙 1:** 꽃다발·화환 가격 문의 → 단가표로 견적을 보내고 받는 사람 연락처와 리본 문구를 묻는다\n  - 출처: 사장님 문장" in rules
     assert "- **규칙 6:** 단골 손님이 당일 취소하면 → 선금의 반을 환불해 준다 **(사장님 승인 필요)**\n  - 출처: 1번 판례에서 올라옴" in rules
     # 아직 정하지 않은 것
-    assert f"- {OPEN_Q}" in section(doc, "## 4. 아직 정하지 않은 것")
+    assert f"- {OPEN_Q}" in section(doc, "## 5. 아직 정하지 않은 것")
 
 
 def test_rules_are_in_clause_number_order(root):
@@ -197,13 +197,13 @@ def test_scope_words(p, want):
 
 def test_change_log_and_numbers(root):
     doc = owner_doc(root)
-    log = section(doc, "## 5. 바뀐 기록")
+    log = section(doc, "## 6. 바뀐 기록")
     rows = [ln for ln in log.splitlines() if ln.startswith("- ")]
     assert len(rows) == 3
     assert rows[0].startswith("- 1안 · ") and rows[0].endswith(f" · 거절 · 거절 사유: {REJECT_SAID}")
     assert rows[1].startswith("- 2안 · ") and rows[1].endswith(" · 승인")
     assert rows[2].endswith(" · 승인 · 1번 판례에서 올라옴")
-    nums = section(doc, "## 6. 숫자")
+    nums = section(doc, "## 7. 숫자")
     assert "- 받은 문자: 9통" in nums
     assert "- 사장님이 승인한 횟수: 2번" in nums
     assert "- 사장님이 거절한 횟수: 1번" in nums
@@ -216,7 +216,7 @@ def test_restored_version_says_where_from(root):
     owner = load_owner(root / "data", "flower", root / "state")
     plans.save(FLOWER_PLAN, status="approved", procedure_hash=owner.current_hash(), reason="2안에서 되돌림",
                restored_from=2)
-    log = section(owner_doc(root), "## 5. 바뀐 기록")
+    log = section(owner_doc(root), "## 6. 바뀐 기록")
     assert re.search(r"^- 4안 · .* · 승인 · 2안에서 되돌림$", log, re.M)
 
 

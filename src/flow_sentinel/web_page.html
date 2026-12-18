@@ -1217,6 +1217,25 @@
   .ver-preview-info strong { color: var(--ink); }
   .ver-preview-actions { display: flex; gap: 7px; flex-wrap: wrap; }
 
+  /* 이 직원이 일하는 순서 (계획서 탭) */
+  .flow-box { border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 12px 16px; margin-bottom: 14px; }
+  .flow-box > summary { cursor: pointer; display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 14.5px; color: var(--ink); }
+  ol.flow-steps { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  ol.flow-steps > li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.55; color: var(--ink); }
+  .flow-n { flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 800; background: var(--sky-bg); color: var(--sky-ink); margin-top: 1px; }
+  .flow-step-body { flex: 1; min-width: 0; }
+  .flow-routes { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin-top: 8px; }
+  .flow-route { border: 1px solid var(--line); border-radius: 11px; padding: 9px 11px; background: var(--surface); }
+  .flow-route.r-approval { background: var(--peach-soft); border-color: var(--peach-bd); }
+  .flow-route.r-plain { background: var(--mint-soft); border-color: var(--mint-bd); }
+  .flow-route.r-ask { background: var(--sky-bg); border-color: var(--sky-bd); }
+  .flow-route-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13.5px; }
+  .flow-route-note { font-size: 12.8px; color: var(--ink-2); margin-top: 4px; line-height: 1.5; }
+  button.flow-count { font-size: 12.5px; padding: 2px 9px; border-radius: 999px; background: var(--card); }
+  button.flow-count.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .flow-ask-list { margin: 6px 0 0; padding-left: 18px; font-size: 12.8px; color: var(--ink-2); }
+  .flow-note { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 13px; color: var(--rose-ink); }
   .clause-filter-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 
   ol.clauses { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -1908,7 +1927,8 @@ let inboxQuery = "";
 let expandedCustomers = new Set();
 let rightTab = "detail"; // detail | plan | prec | shared | settings
 let viewingPlanVer = null; // null 이면 현재 적용 안, 숫자면 지난 안 원문 미리보기
-let clauseFilter = "all"; // all | approval | precedent
+let clauseFilter = "all"; // all | approval | plain | precedent
+let flowAskOpen = false; // 일하는 순서 상자에서 '아직 정하지 않은 것' 목록을 펼쳤나
 let directOpen = false;
 let blockedOpen = false; // 화면 위 '프로그램이 되돌린 초안' 목록이 열렸나
 
@@ -2887,6 +2907,7 @@ function renderPlanTab(s, body) {
         el("span", { class: "tag" }, `조항 ${plan.clauses.length}개`)),
       el("p", { class: "plan-summary-text" }, plan.summary)));
   }
+  if (s.workflow) body.append(workflowBox(s.workflow));
 
   // 2) 계획서 N안 바로 밑으로 올라온 '지난 계획서' 버전 기록 · 원문 보기 · 다시 적용하기
   if (versions.length > 1 || (!plan && versions.length > 0)) {
@@ -2956,6 +2977,7 @@ function renderPlanTab(s, body) {
       [
         ["all", `전체 조항 ${clauses.length}`],
         ["approval", `사장님 승인 필요 ${approvalCnt}`],
+        ["plain", `계획서대로 처리 ${clauses.length - approvalCnt}`],
         ["precedent", `판례 승격 ${precCnt}`],
       ].map(([key, label]) => el("button", {
         type: "button",
@@ -2966,6 +2988,8 @@ function renderPlanTab(s, body) {
 
     const filteredClauses = clauseFilter === "approval"
       ? clauses.filter(c => c.owner_approval)
+      : clauseFilter === "plain"
+        ? clauses.filter(c => !c.owner_approval)
       : clauseFilter === "precedent"
         ? clauses.filter(c => c.source === "판례")
         : clauses;
@@ -2990,6 +3014,46 @@ function renderPlanTab(s, body) {
       el("summary", {}, "계획서 만든 과정"),
       el("div", { class: "trace-raw" }, s.plan_log.join("\n"))));
   }
+}
+
+// 이 직원이 일하는 순서 (카드 35). 단계·길·개수는 서버(workflow.py)가 계획서와 직원 능력으로 정한 그대로 그린다.
+// 규칙 개수를 누르면 아래 조항 목록이 그 길의 규칙만 보이고, '먼저 묻기' 개수를 누르면 아직 정하지 않은 것이 펼쳐진다
+function workflowBox(wf) {
+  const routeCard = (r) => {
+    const isRule = r.key === "approval" || r.key === "plain";
+    const countBtn = r.count == null ? null : el("button", {
+      type: "button", class: "flow-count" + ((isRule && clauseFilter === r.key) || (r.key === "ask" && flowAskOpen) ? " on" : ""),
+      disabled: r.count === 0,
+      title: isRule ? "눌러서 이 길의 규칙만 보기" : "눌러서 아직 정하지 않은 것 보기",
+      onclick: () => {
+        if (isRule) {
+          clauseFilter = clauseFilter === r.key ? "all" : r.key;
+          viewingPlanVer = null;
+        } else {
+          flowAskOpen = !flowAskOpen;
+        }
+        last.right = "";
+        renderRight(state);
+        if (isRule && clauseFilter === r.key) {
+          requestAnimationFrame(() => { const t = document.querySelector("ol.clauses"); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); });
+        }
+      },
+    }, isRule ? `규칙 ${r.count}개` : `정하지 않은 것 ${r.count}개`);
+    return el("div", { class: "flow-route r-" + r.key },
+      el("div", { class: "flow-route-top" }, el("strong", {}, r.title), countBtn),
+      el("div", { class: "flow-route-note" }, r.note),
+      r.key === "ask" && flowAskOpen && (r.items || []).length
+        ? el("ul", { class: "flow-ask-list" }, r.items.map(q => el("li", {}, q))) : null);
+  };
+  return el("details", { class: "flow-box", open: true },
+    el("summary", {}, icon("history", 15), "이 직원이 일하는 순서",
+      el("span", { class: "small muted", style: "font-weight:500" }, " · 문자 한 통을 받으면 이 순서로 일해요")),
+    el("ol", { class: "flow-steps" }, wf.steps.map((t, i) => el("li", {},
+      el("span", { class: "flow-n" }, String(i + 1)),
+      el("div", { class: "flow-step-body" },
+        el("div", {}, t),
+        i + 1 === wf.route_step ? el("div", { class: "flow-routes" }, wf.routes.map(routeCard)) : null)))),
+    wf.note ? el("p", { class: "flow-note" }, icon("info", 14), wf.note) : null);
 }
 
 // 조항 한 줄. 머리에는 내부 번호 대신 이름을 보인다 (names: 그 계획서의 번호 → 이름)
@@ -3807,6 +3871,7 @@ async function tick() {
         state.procedure, state.plan_running, !!state.busy, procDraft === null,
         state.settings, setDraft === null,
         state.precedents, state.labels, state.shared, state.owner, state.clause_labels, state.blocked,
+        state.workflow, flowAskOpen,
       ], renderRight);
       draw("direct", state.owner.id, renderDirect);
       updateDirect(state);

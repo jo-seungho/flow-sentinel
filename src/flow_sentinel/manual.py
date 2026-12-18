@@ -18,9 +18,11 @@ from pathlib import Path
 from typing import Any
 
 from . import scope as scope_mod
+from . import settings as settings_mod
 from .history import HistoryStore, PrecedentStore
 from .labels import GONE, clause_labels, name_clauses, precedent_label
 from .storage import Owner, PlanStore, list_new_shops, load_owner, owners_in_shop, plan_status
+from .workflow import work_flow
 
 KST = timezone(timedelta(hours=9))
 
@@ -156,6 +158,21 @@ def _version_line(v: dict) -> str:
     return "- " + " · ".join(parts)
 
 
+def _flow_lines(flow: dict) -> list[str]:
+    """일하는 순서(workflow.work_flow)를 글로. 화면 계획서 탭의 상자와 같은 내용이다."""
+    out = ["문자 한 통을 받으면 이 순서로 일해요.", ""]
+    for i, step in enumerate(flow["steps"], 1):
+        out.append(f"{i}. {step}")
+        if i == flow["route_step"]:
+            for r in flow["routes"]:
+                n = f" (이 계획서의 규칙 {r['count']}개)" if r["count"] is not None and r["key"] != "ask" else (
+                    f" (아직 정하지 않은 것 {r['count']}개)" if r["count"] is not None else "")
+                out.append(f"   - {r['title']}{n}: {r['note']}")
+    if flow.get("note"):
+        out += ["", f"주의: {flow['note']}"]
+    return out + [""]
+
+
 def _counts(history: dict) -> list[str]:
     """받은 문자 수와 사장님이 누른 횟수. 판단 기록(decisions)과 다 처리한 문자 목록(processed)에서 센다."""
     decisions = history.get("decisions", [])
@@ -202,7 +219,11 @@ def render_owner(owner: Owner, state_dir: Path, *, level: int = 1, now: datetime
                 f"  - 출처: {_source(c, promoted)}"]
     out.append("")
 
-    out += [f"{h2} 3. 예외와 판례 ({len(precedents)}건)", ""]
+    flow = work_flow(owner.capabilities, plan, settings=settings_mod.load_settings(state_dir, owner.id),
+                     stale=bool(plan_status(owner, store)["stale"]))
+    out += [f"{h2} 3. 일하는 순서", ""] + _flow_lines(flow)
+
+    out += [f"{h2} 4. 예외와 판례 ({len(precedents)}건)", ""]
     if precedents:
         for p in precedents:
             out += _precedent_block(p, h3, now or _now(), labels)
@@ -210,12 +231,12 @@ def render_owner(owner: Owner, state_dir: Path, *, level: int = 1, now: datetime
         out += ["아직 판례가 없어요.", ""]
 
     questions = plan.get("open_questions") or []
-    out += [f"{h2} 4. 아직 정하지 않은 것", ""]
+    out += [f"{h2} 5. 아직 정하지 않은 것", ""]
     out += [f"- {q}" for q in questions] if questions else ["없어요."]
     out.append("")
 
-    out += [f"{h2} 5. 바뀐 기록", ""] + [_version_line(v) for v in versions] + [""]
-    out += [f"{h2} 6. 숫자", ""] + _counts(HistoryStore(state_dir, owner.id).load()) + [""]
+    out += [f"{h2} 6. 바뀐 기록", ""] + [_version_line(v) for v in versions] + [""]
+    out += [f"{h2} 7. 숫자", ""] + _counts(HistoryStore(state_dir, owner.id).load()) + [""]
     return "\n".join(out)
 
 

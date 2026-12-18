@@ -52,6 +52,7 @@ from .guardrails import LEDGER_KEY_PREFIX, SCHEDULE_KEY_PREFIX
 from .history import HistoryStore, PrecedentStore
 from .judge_agent import Classifier, Event, load_events
 from .labels import GONE, clause_labels, name_clauses
+from .workflow import work_flow
 from .plan_agent import PlanCancelled, run_plan
 from . import scope as scope_mod
 from . import settings as settings_mod
@@ -841,12 +842,16 @@ class WebApp:
         else:
             stage = 3 if not promoted else 4
 
+        settings = settings_mod.load_settings(self.state_dir, owner.id)
         return {
             "shops": [{"id": s.owner.id, "name": s.owner.name} for s in self.shops.values()],
             "owner": {"id": owner.id, "name": owner.name, "profile": owner.profile, "shop_id": owner.shop_id,
                       "shop_name": owner.shop_name, "role": owner.role, "capabilities": list(owner.capabilities)},
             "procedure": owner.read_procedure(),
-            "settings": settings_mod.load_settings(self.state_dir, owner.id),
+            "settings": settings,
+            # 이 직원이 일하는 순서와 규칙이 가는 길 (계획서 탭 상자. 매뉴얼과 같은 함수, AI 안 부름)
+            "workflow": work_flow(owner.capabilities, latest["plan"] if latest else None,
+                                  settings=settings, stale=bool(st["stale"])),
             "plan": latest and {
                 "version": latest["version"], "promoted_from": latest.get("promoted_from"),
                 "restored_from": latest.get("restored_from"),
