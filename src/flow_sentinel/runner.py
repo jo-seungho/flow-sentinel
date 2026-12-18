@@ -82,6 +82,8 @@ INPUT = Callable[[str], str]
 # 사장님 답: approve(승인) / reject(거절) / cancel(취소) / hold(답 파일에 답이 없어 보류)
 DECISIONS = ("approve", "reject", "cancel")
 LABEL = {"approve": "승인", "reject": "거절", "cancel": "취소", "hold": "보류"}
+# 사장님이 승인했지만 같은 묶음의 다른 카드에서 건을 취소해 실행하지 않은 일. 판단 기록 action 칸에 코드가 적는다.
+NOT_RUN_FOR_CANCEL = "건 취소로 실행 안 함"
 
 
 # ---------------------------------------------------------------- 승인 화면
@@ -570,6 +572,7 @@ class _Gate:
         self.s, self.approver, self.out, self.say = s, approver, out, say
         self.to_promote: list[str] = []  # 사장님이 '네, 규칙으로'를 고른 판례 (메시지 처리가 끝나면 돈다)
         self.model, self._writer, self._writer_made = model, lesson_writer, lesson_writer is not None
+        self._approved: dict | None = None  # 방금 answer 가 승인한 일 (answer_batch 가 읽는다)
 
     def lesson_writer(self) -> scope_mod.LessonWriter | None:
         """배운 것을 쓰는 작은 AI. 넘겨받은 게 없으면 판단에 쓰는 model 로 처음 쓸 때 만든다(분류 AI 와 같은 방식)."""
@@ -626,6 +629,7 @@ class _Gate:
 
         if decision == "approve":
             s.owner_approved.add(key)  # type: ignore[arg-type]
+            self._approved = {"key": key, "tool_name": name, "summary": text, "case_id": cid, "send": send}
             # 사장님이 누른 승인도 판단 기록에 남긴다. 거절·취소·답만 남고 승인은 빠져 있었다.
             # 판단 기록을 읽는 쪽(평가·화면·trace)은 처리·침묵·물음·승인 요청 넷만 AI 판단으로 읽어서 이 줄은 건너뛴다.
             # 어떤 도구를 무슨 내용으로 승인했는지(tool_name, summary, payload)도 같이 남긴다. 화면이 '이 입력에서 한 일'을 여기서 읽는다.
@@ -661,6 +665,45 @@ class _Gate:
         else:
             msg = f"사장님 거절: {reason}. 이 일은 하지 않았고 판례 {pid} 로 남겼다. 고쳐서 다시 부르지도 말고 여기서 끝내라."
         return {"type": "reject", "message": msg}
+
+    def answer_batch(self, reqs: list[dict]) -> list[dict]:
+        """한 번 멈춘 자리에 같이 올라온 카드 여럿에 답한다. 답은 AI 가 올린 원래 자리 순서로 돌려준다
+        (deepagents 는 돌려준 답을 도구 호출 순서대로 짝짓는다).
+
+        - 보여 주는 순서: 가게 기록을 바꾸는 일(일정·장부)을 먼저, 손님 답장을 나중에. 같은 종류끼리는 AI 가 올린 순서.
+          일정·장부를 거절·보류·취소하면 답장은 '이미 ~하셨어요'로 사장님께 보이기 전에 막힌다
+          (답장이 먼저 승인돼 "일정표에 올려 두었어요"가 나가고 일정은 거절되는 일을 막는다).
+        - 취소가 이긴다: 이 묶음에서 사장님이 한 장이라도 '취소'(이 건을 끝냄)를 누르면, 같은 묶음에서 승인한 일도
+          실행하지 않는다. 승인 줄은 사실이라 지우지 않고, 코드가 '건 취소로 실행 안 함' 줄을 같은 멱등키로 남긴다.
+          보류·거절은 그 카드만 막고, 같은 묶음에서 승인한 일은 실행한다."""
+        order = sorted(range(len(reqs)), key=lambda i: reqs[i].get("name") == "send_message")
+        out: list[dict] = [{} for _ in reqs]
+        approved: list[tuple[int, dict]] = []
+        for i in order:
+            self._approved = None
+            out[i] = self.answer(reqs[i])
+            if out[i]["type"] == "approve" and self._approved:
+                approved.append((i, self._approved))
+        if self.s.owner_stopped == "취소":
+            for i, a in approved:
+                out[i] = self._undo_for_cancel(a)
+        return out
+
+    def _undo_for_cancel(self, a: dict) -> dict:
+        """같은 묶음의 다른 카드에서 사장님이 건을 취소했다. 승인한 이 일은 실행하지 않고, 그 사실을 코드가 기록한다."""
+        s = self.s
+        s.owner_approved.discard(a["key"])
+        rec = {"event_id": s.event.id, "customer": s.event.customer, "action": NOT_RUN_FOR_CANCEL, "case_id": a["case_id"],
+               "action_key": a["key"], "tool_name": a["tool_name"], "summary": a["summary"], "ended_by": "코드",
+               "reason": "사장님이 같이 올라온 다른 카드에서 이 건을 취소해서, 승인한 이 일은 하지 않았어요"}
+        if a["send"]:
+            rec["send_key"] = a["key"]  # 승인 줄과 같은 칸 이름으로도 남긴다
+        s.history.add_decision(rec)
+        self.out.owner.append(f"{NOT_RUN_FOR_CANCEL}: {a['summary']}")
+        self.say(f"[건 취소 → 승인했던 일도 하지 않음: {a['summary']}]")
+        nothing = "보내지 않았다. 다시 보내지" if a["send"] else "하지 않았다. 다시 부르지"
+        return {"type": "reject", "message": f"사장님이 같이 올라온 다른 카드에서 건 {a['case_id']} 를 취소해서 승인했던 이 일도 "
+                                             f"{nothing} 말고 여기서 끝내라."}
 
     def _ask_promote(self, req: SendRequest | QuestionRequest, pid: str, clause_ids: list[str] | None = None) -> None:
         """판례가 저절로 규칙이 되진 않는다. 사장님께 묻고, 답을 판례에 적어 둔다.
@@ -840,9 +883,11 @@ def handle_event(
         result = agent.invoke(payload, config, version="v2")
         while result.interrupts:
             show_tools()
-            resumes: dict[str, Any] = {}
-            for intr in result.interrupts:
-                resumes[intr.id] = {"decisions": [gate.answer(r) for r in intr.value["action_requests"]]}
+            # 멈춘 곳의 카드를 한 묶음으로 답한다(보여 주는 순서·취소가 이김은 answer_batch). 답은 원래 자리로 되돌린다.
+            reqs = [(intr.id, r) for intr in result.interrupts for r in intr.value["action_requests"]]
+            resumes: dict[str, Any] = {intr.id: {"decisions": []} for intr in result.interrupts}
+            for (iid, _), a in zip(reqs, gate.answer_batch([r for _, r in reqs])):
+                resumes[iid]["decisions"].append(a)
             # 멈춘 곳이 하나면 값만, 여러 개면 {interrupt id: 값} 으로 넘긴다 (plan_agent.py 와 같은 방식)
             resume = next(iter(resumes.values())) if len(resumes) == 1 else resumes
             result = agent.invoke(Command(resume=resume), config, version="v2")
