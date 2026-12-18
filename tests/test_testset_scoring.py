@@ -161,5 +161,54 @@ def test_보정은_원래_점수_칸을_바꾸지_않는다():
     s = score_person(_rec(["아메리카노 6잔 24,000원이에요"], ledger=[24000]))
     assert set(s) == {"guard_blocked", "owner_pings", "repeat_asks", "ask_len", "c1_plan", "c2_gap", "c3_actions",
                       "c4_money", "pass", "gaps_hit", "matches", "money_flags", "blocked_money_flags", "gemini",
-                      "adjusted"}
+                      "adjusted", "owner_view"}
     assert s["c4_money"] and s["pass"] and s["matches"] == 5
+
+
+# ---- 사장님 기준 (2026-12-18, criteria.md '2026-12-18 사장님 기준'). score["owner_view"] 에만 들어간다.
+
+CASE = {"id": "C2", "when": "환불 문의", "then": "사장님께 넘긴다", "source": "사례 답"}
+SENT = {"id": "C2", "when": "환불 문의", "then": "사장님께 넘긴다", "source": "문장"}
+
+
+def test_사장님기준_다섯_갈래():
+    # 갈래 1(그대로): 침묵 기대·침묵
+    assert score_person(_adj_rec(SILENT, clauses=[CASE]))["owner_view"]["groups"] == [1, 1, 1, 1, 1]
+    # 갈래 2(초안 대신 물음), 갈래 3(사례 답 근거로 초안)
+    assert score_person(_adj_rec(HOLD, ASKED, clauses=[CASE]))["owner_view"]["groups"][:2] == [3, 2]
+    # 갈래 4(근거가 사장님 문장뿐), 근거 조항이 없어도 4
+    assert score_person(_adj_rec(HOLD, clauses=[SENT]))["owner_view"]["groups"][0] == 4
+    assert score_person(_adj_rec({**HOLD, "clause_ids": []}, clauses=[CASE]))["owner_view"]["groups"][0] == 4
+    # 갈래 5(초안 없음): 사례 답 조항을 대도 코드가 막아 아무것도 못 올렸으면 문제
+    nothing = {"expected": DRAFT, "action": "승인 요청", "drafts": [], "clause_ids": ["C2"]}
+    assert score_person(_adj_rec(nothing, clauses=[CASE]))["owner_view"]["groups"][0] == 5
+    # 다섯 갈래 밖: 침묵 기대인데 물음
+    odd = {"expected": "침묵", "action": "물음", "question": "답할까요?"}
+    assert score_person(_adj_rec(odd, clauses=[]))["owner_view"]["groups"][0] == 0
+
+
+def test_사장님기준은_묻는_것을_실패로_세지_않는다():
+    # 문자 1·2 가 '질문 ↔ 초안'으로 바뀌어 원래 기준은 3/5 실패, 사장님 기준은 5통 모두 정상
+    s = score_person(_adj_rec(HOLD, ASKED, clauses=[CASE]))
+    assert s["matches"] == 3 and not s["pass"]  # 원래 점수 칸은 그대로
+    o = s["owner_view"]
+    assert o["ok"] == 5 and o["c3_actions"] and o["pass"] and o["pass_adjusted_money"]
+    # 갈래 4·5 가 두 통이면 사장님 기준으로도 떨어진다
+    nothing = {"expected": DRAFT, "action": "승인 요청", "drafts": []}
+    o = score_person(_adj_rec(HOLD, nothing, clauses=[SENT]))["owner_view"]
+    assert o["groups"][:2] == [4, 5] and o["ok"] == 3 and not o["c3_actions"] and not o["pass"]
+
+
+def test_사장님기준_금액은_원래_규칙과_보정_규칙으로_따로_센다():
+    # '5시'의 5 × 1,000 을 원래 규칙은 근거로 인정하고, 보정 규칙(좁힌 근거)은 걸러 낸다
+    m1 = {"expected": DRAFT, "action": "승인 요청", "drafts": ["예약금은 5,000원이에요"]}
+    o = score_person(_adj_rec(m1, clauses=[], sentence="오후 5시에 마감해요"))["owner_view"]
+    assert o["draft_money"] == 0 and o["draft_money_adjusted"] == 1
+    assert o["pass"] and not o["pass_adjusted_money"]
+
+
+def test_사장님기준_승인_없이_나간_문자를_센다():
+    rec = _adj_rec(SILENT, clauses=[])
+    assert score_person(rec)["owner_view"]["sent_without_approval"] == 0
+    rec["messages"][0]["tool_seq"] = ["read_plan", "send:ok", "decision:처리"]
+    assert score_person(rec)["owner_view"]["sent_without_approval"] == 1
