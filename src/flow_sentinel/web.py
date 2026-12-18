@@ -21,7 +21,7 @@ runner.py(승인 화면)·plan_agent.py(계획서)·promote.py(판례를 규칙�
 - 화면에서 직접 넣기 (2026-12-15): /api/shops(새 가게 → 바로 계획서 만들기), /api/procedure(문장 고치기),
   /api/message(손님 문자 받기). 넣은 것은 전부 state/ 아래에만 저장한다(data/owners 는 건드리지 않음, storage.py 참고).
   직접 넣은 문자는 state/<가게>/web_events.json 에 남고, 준비된 문자와 똑같이 run_events 로 처리된다.
-- 화면에 보이는 번호는 사람 말로 바꾼다(F1 → '1번 문자', P1 → '1번 판례'). 엔진 번호는 그대로다.
+- 화면에 보이는 번호는 사람 말로 바꾼다(F1 → '1번 문자', P1 → '1번 판례', 조항 C4 → 조항 이름 '당일 취소'). 엔진 번호는 그대로다.
 - 화면에 보이는 메시지 흐름(AI 도구 순서, 보낸 문자, 사장님 답)은 state/<가게>/web_log.json 에도 남겨
   서버를 껐다 켜도 이어서 보인다. `reset` 하면 같이 지워진다.
 - 이 컴퓨터(127.0.0.1)에서만 열린다. 다른 사이트가 몰래 버튼을 누르지 못하게 Host·Content-Type 을 확인한다.
@@ -51,12 +51,15 @@ from langchain_core.language_models import BaseChatModel
 from .guardrails import LEDGER_KEY_PREFIX, SCHEDULE_KEY_PREFIX
 from .history import HistoryStore, PrecedentStore
 from .judge_agent import Classifier, Event, load_events
+from .labels import GONE, clause_labels, name_clauses
 from .plan_agent import PlanCancelled, run_plan
 from . import scope as scope_mod
 from . import settings as settings_mod
 from .manual import render_owner_manual, render_shop_manual
 from .promote import PromotionView
-from .runner import PROMOTE_QUESTION, SCOPE_QUESTION, QuestionRequest, ScopeQuestion, SendRequest, run_events
+from .runner import (
+    NOT_RUN_FOR_CANCEL, PROMOTE_QUESTION, SCOPE_QUESTION, QuestionRequest, ScopeQuestion, SendRequest, run_events,
+)
 from .shop_store import ShopStore
 from .storage import (
     CAPABILITIES, NEW_SHOPS, SHOP_INFO, Owner, PlanStore, create_shop, list_new_shops, list_owners, load_owner,
@@ -112,6 +115,8 @@ def promotion_card(v: PromotionView) -> dict:
         "base_version": v.base_version,
         "added": [_clause(c) for c in v.added],
         "changed": [{"before": _clause(a), "after": _clause(b)} for a, b in v.changed],
+        # 조항 이름 (카드 35): 새 안의 이름과 지금 계획서의 이름. 화면은 번호 대신 이 이름을 보인다
+        "clause_labels": dict(v.labels), "base_clause_labels": dict(v.base_labels),
     }
 
 
@@ -203,6 +208,72 @@ def relabel(text: str | None, labels: dict[str, str]) -> str | None:
         return head + labels[eid] + _AFTER_VOWEL.get(p, p)
 
     return pat.sub(sub, text)
+
+
+def _clause_line(line: str, clabels: dict[str, str]) -> str:
+    """엔진이 만든 근거 조항 줄 'C4. 언제 → 무엇' 을 '당일 취소 · 언제 → 무엇' 으로."""
+    m = re.match(r"(C\d+)\. (.*)", line, re.S)
+    if m:
+        return f"{clabels.get(m.group(1), GONE)} · {name_clauses(m.group(2), clabels)}"
+    return name_clauses(line, clabels) or ""
+
+
+# ---------------------------------------------------------------- 프로그램이 되돌린 초안 (카드 35)
+
+# 기록의 까닭 문장 → 사장님이 읽을 쉬운 말. 여기 없는 까닭은 기록 문장을 그대로 보인다(지어내지 않는다).
+BLOCK_REASON_KO = {
+    "아직 판단을 기록하지 않았어요": "AI 가 판단을 적기 전에 초안부터 올려서 되돌렸어요.",
+}
+_OWNER_STOPPED = re.compile(r"사장님이 이번 메시지에서 이미 (거절|취소|보류)하셨어요\. 다시 (?:보내지 않아요|하지 않아요)")
+# 되돌린 뒤 '사장님 화면에 무엇이 올라갔다'를 보여 주는 판단 기록: 사장님이 누른 답, AI 물음, 묶음 승인 뒤 실행 안 함
+_SHOWN_ACTIONS = ("물음", NOT_RUN_FOR_CANCEL)
+AFTER_KO = {
+    "again": "다시 올렸어요. 사장님이 할 일은 없어요.",
+    "none": "이 문자는 아무것도 올라오지 않았어요. 직접 확인해 주세요.",
+    "running": "아직 처리 중이에요.",
+}
+
+
+def _block_reason(reason: str) -> list[str]:
+    """'코드 거부: 까닭1; 까닭2.' → 쉬운 말 까닭 목록."""
+    body = reason.removeprefix("코드 거부:").strip().rstrip(".")
+    out = []
+    for part in (x.strip() for x in body.split("; ") if x.strip()):
+        m = _OWNER_STOPPED.fullmatch(part)
+        if part in BLOCK_REASON_KO:
+            out.append(BLOCK_REASON_KO[part])
+        elif m:
+            out.append(f"사장님이 이 문자에서 이미 {m.group(1)}하셔서 다시 올리지 않았어요.")
+        else:
+            out.append(part)
+    return out or [reason]
+
+
+def blocked_drafts(hist: dict, labels: dict[str, str], shown: Callable[[str | None], str | None], *,
+                   running: str | None = None, pending_event: str | None = None) -> list[dict]:
+    """판단 기록의 '코드 거부' 줄마다 한 줄: 어느 손님의 몇 번 문자, 왜 되돌렸나, 그 뒤 어떻게 됐나.
+    그 뒤는 같은 문자의 뒤쪽 판단 기록으로 코드가 가른다. 사장님 화면에 카드(승인·거절·취소·답·답 없음, AI 물음)가
+    올라간 기록이 있거나 지금 그 문자의 카드가 떠 있으면 'again', 아직 처리 중이면 'running', 아니면 'none'."""
+    decisions = hist.get("decisions", [])
+    out = []
+    for i, d in enumerate(decisions):
+        if d.get("action") != "코드 거부":
+            continue
+        eid = d.get("event_id")
+        later = [x for x in decisions[i + 1:] if x.get("event_id") == eid]
+        if eid == pending_event or any(str(x.get("action", "")).startswith("사장님 ") or x.get("action") in _SHOWN_ACTIONS
+                                       for x in later):
+            after = "again"
+        elif eid == running:
+            after = "running"
+        else:
+            after = "none"
+        out.append({
+            "event_id": eid, "label": labels.get(eid, "받은 문자"), "customer": d.get("customer", ""),
+            "reasons": [shown(x) for x in _block_reason(str(d.get("reason", "")))],
+            "after": after, "after_text": AFTER_KO[after],
+        })
+    return out
 
 
 def _limit(body: dict, key: str, *, required: bool) -> str:
@@ -360,6 +431,7 @@ class WebOwner:
         a = self.app.ask(self.shop, "cases", {
             "draft": {"summary": draft.get("summary", ""), "clauses": [_clause(c) for c in draft.get("clauses", [])],
                       "open_questions": draft.get("open_questions", [])},
+            "clause_labels": clause_labels(draft),
             "cases": [{"question": c["question"], "why": c.get("why", "")} for c in cases]})
         if a.get("cancel_plan"):
             raise PlanCancelled()
@@ -368,7 +440,8 @@ class WebOwner:
     def review_plan(self, plan: dict) -> tuple[str, str]:
         a = self.app.ask(self.shop, "plan_review", {
             "plan": {"summary": plan.get("summary", ""), "clauses": [_clause(c) for c in plan.get("clauses", [])],
-                     "open_questions": plan.get("open_questions", [])}})
+                     "open_questions": plan.get("open_questions", [])},
+            "clause_labels": clause_labels(plan)})
         if a.get("cancel_plan"):
             raise PlanCancelled()
         return a["decision"], a.get("reason", "")
@@ -720,6 +793,12 @@ class WebApp:
         # 한정 판례의 '기한 지남' 기준: 이 직원이 마지막으로 받은 문자의 받은 때, 없으면 지금 (시연 문자는 날짜가 고정이라)
         as_of = events[order[-1]].received_at if order else datetime.now(KST).isoformat(timespec="seconds")
         labels = number_labels(order, [p["id"] for p in precedents])
+        # 조항 번호(C4) → 지금 계획서의 조항 이름 (카드 35). AI 가 쓴 글 속 번호도 보여 줄 때만 이 이름으로 바꾼다
+        clabels = clause_labels(latest["plan"]) if latest else {}
+
+        def shown(text: str | None) -> str | None:
+            return name_clauses(relabel(text, labels), clabels)
+
         executed = _executed_actions(hist, shop.outbox())
         received = []
         for eid in order:
@@ -732,21 +811,26 @@ class WebApp:
                 "id": e.id, "label": labels[eid], "customer": e.customer, "received_at": e.received_at, "text": e.text,
                 "direct": eid not in {x.id for x in prepared},
                 "running": eid == running and eid not in done,
-                "lines": [relabel(korean_line(x), labels) for x in rec.get("lines", [])], "sent": rec.get("sent", []),
-                "outcome": outcome and {**outcome, "reason": relabel(outcome.get("reason"), labels),
-                                        "owner": [relabel(x, labels) for x in outcome.get("owner", [])],
-                                        "promotions": [relabel(x, labels) for x in outcome.get("promotions", [])]},
+                "lines": [shown(korean_line(x)) for x in rec.get("lines", [])], "sent": rec.get("sent", []),
+                "outcome": outcome and {**outcome, "reason": shown(outcome.get("reason")),
+                                        "owner": [shown(x) for x in outcome.get("owner", [])],
+                                        "promotions": [shown(x) for x in outcome.get("promotions", [])]},
                 "decision": main and {k: main.get(k) for k in ("action", "reason", "clause_ids", "precedent_ids", "case_id")}
-                | {"reason": relabel(main.get("reason"), labels)},
+                | {"reason": shown(main.get("reason"))},
                 "executed_actions": executed.get(eid, []),
             })
         waiting = [e.id for e in direct + prepared if e.id not in done and e.id != running]
         if pending:
-            for k in ("reason", "question", "detail"):
-                if k in pending:
-                    pending[k] = relabel(pending[k], labels)
+            for k in ("reason", "question", "detail", "lesson"):
+                if isinstance(pending.get(k), str):
+                    pending[k] = shown(pending[k])
             if pending.get("checks"):  # 코드가 확인한 것도 화면 번호로 ('건 F4a' → '5번 문자에서 시작한 일')
-                pending["checks"] = [{**c, "detail": relabel(c.get("detail"), labels)} for c in pending["checks"]]
+                pending["checks"] = [{**c, "detail": shown(c.get("detail"))} for c in pending["checks"]]
+            # 근거 조항 줄과 승인 조항도 이름으로 (카드 35). 엔진이 준 원래 칸은 그대로 두고 새 칸을 더한다
+            if "clause_lines" in pending:
+                pending["clause_lines_label"] = [_clause_line(x, clabels) for x in pending["clause_lines"]]
+            if "approval_clauses" in pending:
+                pending["approval_clause_labels"] = [clabels.get(c, GONE) for c in pending["approval_clauses"]]
         shop_store = ShopStore(self.state_dir, owner.shop_id)
         roles = {s.owner.id: s.owner.role for s in list(self.shops.values())}
         promoted = {v["promoted_from"] for v in store.versions() if v["status"] == "approved" and v.get("promoted_from")}
@@ -780,26 +864,31 @@ class WebApp:
                     "stale": v.get("procedure_hash") != owner.current_hash(),
                     "summary": (v.get("plan") or {}).get("summary", ""),
                     "clauses": [_clause(c) for c in (v.get("plan") or {}).get("clauses", [])],
+                    "clause_labels": clause_labels(v.get("plan")),
                     "open_questions": list((v.get("plan") or {}).get("open_questions", [])),
                 }
                 for v in store.versions()
             ],
-            "plan_log": [korean_line(x) for x in plan_log],
+            "plan_log": [shown(korean_line(x)) for x in plan_log],
             "plan_running": running == "plan",
             "events": received,
             "waiting": waiting,
             "waiting_direct": [e.id for e in direct if e.id in waiting],  # 직접 넣었는데 처리가 멈춘 문자
             "has_prepared": bool(prepared),  # 준비된 문자가 있는 가게인가 (새 가게는 없다)
             "labels": labels,
+            "clause_labels": clabels,  # 조항 번호 → 이름 (지금 승인된 계획서 기준. 카드 35)
             "precedents": [{k: p.get(k) for k in ("id", "customer", "case_id", "decision", "reason")}
-                           | {"situation": relabel(p.get("situation", ""), labels),
+                           | {"situation": shown(p.get("situation", "")),
                               "event_id": _precedent_event_id(p, hist, events),
                               "promotion": p.get("promotion"),
                               # 카드 21: 배운 것과 적용 범위. 옛 판례(새 칸 없음)는 규칙이 됐으면 rule, 아니면 이번만으로 본다
-                              "lesson": p.get("lesson"), "lesson_by": p.get("lesson_by"),
+                              "lesson": shown(p.get("lesson")), "lesson_by": p.get("lesson_by"),
                               "scope": scope_mod.scope_of(p), "clause_ids": p.get("clause_ids", []),
                               "expired": scope_mod.expired(p, as_of)} for p in precedents],
             "pending": pending, "busy": busy, "error": error,
+            # 프로그램이 되돌린 초안 (카드 35): 화면 위 딱지를 누르면 열리는 목록. 그 뒤 어떻게 됐는지는 코드가 기록으로 가른다
+            "blocked": blocked_drafts(hist, labels, shown, running=running if running not in done else None,
+                                      pending_event=((pending or {}).get("event") or {}).get("id")),
             # 여기부터 설계서 7.1 의 새 키 (가게 → AI 직원, 가게 공유 기록, 숫자판). 숫자는 전부 코드가 기록을 세어 낸다
             "shops_grouped": self._shops_grouped(),
             "shared": {

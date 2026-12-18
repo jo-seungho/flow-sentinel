@@ -18,6 +18,7 @@ from judge_fixtures import FLOWER_PLAN
 
 from flow_sentinel import cli, manual
 from flow_sentinel.history import HistoryStore, PrecedentStore
+from flow_sentinel.labels import clause_labels
 from flow_sentinel.manual import KST, render_owner_manual, render_shop_manual
 from flow_sentinel.storage import PlanStore, load_owner, save_edited_procedure
 
@@ -105,8 +106,8 @@ def section(doc: str, title: str) -> str:
 
 
 def precedent(doc: str, pid: str) -> str:
-    start = doc.index(f"### 판례 {pid} ")
-    end = doc.find("### 판례", start + 1)
+    start = doc.index(f"### {pid[1:]}번 판례 ")  # 매뉴얼엔 P1 대신 '1번 판례' (카드 35)
+    end = doc.find("\n### ", start + 1)
     sec_end = doc.find("\n## ", start)
     stop = min(x for x in (end, sec_end, len(doc)) if x != -1)
     return doc[start:stop]
@@ -128,15 +129,16 @@ def test_owner_manual_procedure_rules_and_sources(root):
     assert "<!--" not in doc and "맞춤법·띄어쓰기 틀린 것도 의도라" not in doc
     # 규칙: 조항 수가 계획서와 같고, 승인 필요 표시와 출처가 맞다
     rules = section(doc, "## 2. 규칙 (계획서 3안)")
-    lines = [ln for ln in rules.splitlines() if ln.startswith("- **C")]
+    lines = [ln for ln in rules.splitlines() if ln.startswith("- **")]
     plan = PlanStore(root / "state", "flower").latest_approved()["plan"]
     assert len(lines) == len(plan["clauses"]) == 6
+    names = clause_labels(plan)  # 이름 없는 옛 계획서라 '규칙 N' (카드 35)
     for c in plan["clauses"]:
-        line = next(ln for ln in lines if ln.startswith(f"- **{c['id']}.** "))
+        line = next(ln for ln in lines if ln.startswith(f"- **{names[c['id']]}:** "))
         assert f"{c['when']} → {c['then']}" in line
         assert ("(사장님 승인 필요)" in line) is c["owner_approval"]
-    assert "- **C1.** 꽃다발·화환 가격 문의 → 단가표로 견적을 보내고 받는 사람 연락처와 리본 문구를 묻는다\n  - 출처: 사장님 문장" in rules
-    assert "- **C6.** 단골 손님이 당일 취소하면 → 선금의 반을 환불해 준다 **(사장님 승인 필요)**\n  - 출처: 판례 P1 에서 올라옴" in rules
+    assert "- **규칙 1:** 꽃다발·화환 가격 문의 → 단가표로 견적을 보내고 받는 사람 연락처와 리본 문구를 묻는다\n  - 출처: 사장님 문장" in rules
+    assert "- **규칙 6:** 단골 손님이 당일 취소하면 → 선금의 반을 환불해 준다 **(사장님 승인 필요)**\n  - 출처: 1번 판례에서 올라옴" in rules
     # 아직 정하지 않은 것
     assert f"- {OPEN_Q}" in section(doc, "## 4. 아직 정하지 않은 것")
 
@@ -148,8 +150,9 @@ def test_rules_are_in_clause_number_order(root):
     owner = load_owner(root / "data", "flower", root / "state")
     plans.save(v, status="approved", procedure_hash=owner.current_hash())
     rules = section(owner_doc(root), "## 2. 규칙 (계획서 4안)")
-    ids = re.findall(r"^- \*\*(C\d+)\.\*\*", rules, re.M)
-    assert ids == ["C1", "C2", "C3", "C4", "C5", "C6", "C10"]
+    names = re.findall(r"^- \*\*(.+?):\*\*", rules, re.M)
+    # 조항 번호 순서로 적고, 이름 없는 조항의 '규칙 N'도 번호 순서로 센다 (계획서 안 순서를 뒤집어도 같다)
+    assert names == ["규칙 1", "규칙 2", "규칙 3", "규칙 4", "규칙 5", "규칙 6", "규칙 7"]
     assert "출처: 사례 질문의 답" in rules
 
 
@@ -174,7 +177,7 @@ def test_three_precedents_scope_words_and_owner_words(root):
     assert f"- 사장님 말: {P3_SAID}" in p3
     assert "- 배운 것: 단골 손님 당일 취소는 이번 달까지 받아 준다" in p3
     assert "- 적용 범위: 이 손님만, 2026-12-31 까지" in p3
-    assert "- 이 규칙의 예외: C4" in p3
+    assert "- 이 규칙의 예외: 규칙 4" in p3
 
 
 @pytest.mark.parametrize("p, want", [
@@ -199,7 +202,7 @@ def test_change_log_and_numbers(root):
     assert len(rows) == 3
     assert rows[0].startswith("- 1안 · ") and rows[0].endswith(f" · 거절 · 거절 사유: {REJECT_SAID}")
     assert rows[1].startswith("- 2안 · ") and rows[1].endswith(" · 승인")
-    assert rows[2].endswith(" · 승인 · 판례 P1 에서 올라옴")
+    assert rows[2].endswith(" · 승인 · 1번 판례에서 올라옴")
     nums = section(doc, "## 6. 숫자")
     assert "- 받은 문자: 9통" in nums
     assert "- 사장님이 승인한 횟수: 2번" in nums
@@ -246,6 +249,26 @@ def test_no_internal_words(root):
     for word in ("once", "limited", "everyone", "customer", "promotion", "promoted", "restored",
                  "approved", "rejected", ".json", "procedure", "flower", "hidden"):
         assert word not in doc, word
+    # 조항 번호(C4)·판례 번호(P1)도 사람 눈에 안 남는다 (카드 35)
+    assert not re.search(r"(?<![A-Za-z0-9])[CP]\d+(?![0-9])", doc)
+
+
+def test_manual_uses_clause_titles_and_names_ai_text(root):
+    """이름(title)이 있는 계획서는 그 이름으로 적고, AI 가 쓴 배운 것 속 번호도 이름으로 바꾼다. 사장님 말은 그대로."""
+    plans = PlanStore(root / "state", "flower")
+    owner = load_owner(root / "data", "flower", root / "state")
+    v = copy.deepcopy(plans.latest_approved()["plan"])
+    for c in v["clauses"]:
+        c["title"] = "당일 취소" if c["id"] in ("C4", "C6") else f"이름 {c['id'][1:]}"
+    plans.save(v, status="approved", procedure_hash=owner.current_hash(), promoted_from="P1")
+    PrecedentStore(root / "state", "flower").update("P3", lesson="C4는 이번 달까지 예외")
+    doc = owner_doc(root)
+    rules = section(doc, "## 2. 규칙 (계획서 4안)")
+    assert "- **당일 취소:** " in rules and "- **당일 취소 2:** 단골 손님이 당일 취소하면" in rules  # 겹친 이름은 숫자로 가른다
+    p3 = precedent(doc, "P3")
+    assert "- 배운 것: ‘당일 취소’는 이번 달까지 예외" in p3
+    assert "- 이 규칙의 예외: 당일 취소" in p3
+    assert f"- 사장님 말: {P3_SAID}" in p3
 
 
 @pytest.mark.parametrize("args", [["--owner", "flower"], ["--shop", "flower"]])

@@ -28,14 +28,18 @@ import sys
 from pathlib import Path
 from typing import Callable
 
+from .labels import clause_labels
+
 INPUT = Callable[[str], str]
 
 
 def render_plan(plan: dict) -> str:
     lines = [f"요약: {plan.get('summary', '')}", ""]
+    labels = clause_labels(plan)  # 조항 번호 대신 이름 (카드 35)
     for c in plan.get("clauses", []):
         mark = " [사장님 승인]" if c.get("owner_approval") else ""
-        lines.append(f"{c.get('id')}. {c.get('when')} → {c.get('then')}{mark}  ({c.get('source')})")
+        name = labels.get(str(c.get("id")), str(c.get("id")))
+        lines.append(f"{name}: {c.get('when')} → {c.get('then')}{mark}  ({c.get('source')})")
     if plan.get("open_questions"):
         lines.append("")
         lines.append("아직 모르는 것:")

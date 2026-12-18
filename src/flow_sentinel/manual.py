@@ -5,6 +5,9 @@ AI 를 부르지 않는다. 저장된 기록을 코드가 그대로 옮겨 적�
 
 판례의 lesson(배운 것)·scope(적용 범위)·clause_ids(어느 조항의 예외인지)는 나중에 생기는 선택 칸이다.
 있으면 그대로 풀어 쓰고, 없으면 그 줄을 빼거나 예전 기록(규칙으로 올렸나)으로 범위를 적는다.
+
+조항은 번호(C1) 대신 이름(계획서의 title, 없으면 '규칙 N')으로, 판례는 P1 대신 '1번 판례'로 적는다(labels.py).
+AI 가 쓴 글(배운 것, AI 물음) 속 조항 번호도 이름으로 바꿔 적는다. 사장님 말은 글자 그대로 둔다.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from typing import Any
 
 from . import scope as scope_mod
 from .history import HistoryStore, PrecedentStore
+from .labels import GONE, clause_labels, name_clauses, precedent_label
 from .storage import Owner, PlanStore, list_new_shops, load_owner, owners_in_shop, plan_status
 
 KST = timezone(timedelta(hours=9))
@@ -77,7 +81,7 @@ def _source(c: dict, promoted: dict[tuple, str]) -> str:
     src = c.get("source", "")
     if src == "판례":
         pid = promoted.get((c.get("id"), c.get("when"), c.get("then")))
-        return f"판례 {pid} 에서 올라옴" if pid else "판례에서 올라옴"
+        return f"{precedent_label(pid)}에서 올라옴" if pid else "판례에서 올라옴"
     return SOURCE_KO.get(src, src or "기록 없음")
 
 
@@ -119,30 +123,31 @@ def _scope_words(p: dict) -> str:
     return rule or "이번만"
 
 
-def _precedent_block(p: dict, h: str, now: datetime | None = None) -> list[str]:
+def _precedent_block(p: dict, h: str, now: datetime | None = None, labels: dict[str, str] | None = None) -> list[str]:
+    labels = labels or {}
     customer, ai_label, ai_text = _split_situation(p.get("situation", ""))
     decision = p.get("decision", "")
     if decision == "거절":
         said = "이 초안은 보내지 않음" if ai_label == "AI 가 보내려던 답장" else "이 일은 하지 않음"
     else:
         said = DECISION_KO.get(decision, decision)
-    lines = [f"{h} 판례 {p.get('id', '')} · {p.get('customer', '')} · {_when(p.get('at'))}", "",
+    lines = [f"{h} {precedent_label(p.get('id', ''))} · {p.get('customer', '')} · {_when(p.get('at'))}", "",
              f"- 상황(손님 문자): {customer}"]
     if ai_label:
-        lines.append(f"- {ai_label}: {ai_text}")
+        lines.append(f"- {ai_label}: {name_clauses(ai_text, labels)}")
     lines += [f"- 사장님 결정: {said}", f"- 사장님 말: {p.get('reason', '')}"]
     if p.get("lesson"):
-        lines.append(f"- 배운 것: {p['lesson']}")
+        lines.append(f"- 배운 것: {name_clauses(p['lesson'], labels)}")
     lines.append(f"- 적용 범위: {_scope_line(p, now)}")
     if p.get("clause_ids"):
-        lines.append(f"- 이 규칙의 예외: {', '.join(p['clause_ids'])}")
+        lines.append(f"- 이 규칙의 예외: {', '.join(labels.get(c, GONE) for c in p['clause_ids'])}")
     return lines + [""]
 
 
 def _version_line(v: dict) -> str:
     parts = [f"{v.get('version')}안", _when(v.get("saved_at")), STATUS_KO.get(v.get("status"), v.get("status", ""))]
     if v.get("promoted_from"):
-        parts.append(f"판례 {v['promoted_from']} 에서 올라옴")
+        parts.append(f"{precedent_label(v['promoted_from'])}에서 올라옴")
     if v.get("restored_from") is not None:
         parts.append(f"{v['restored_from']}안에서 되돌림")
     reason = v.get("reason")
@@ -187,19 +192,20 @@ def render_owner(owner: Owner, state_dir: Path, *, level: int = 1, now: datetime
 
     plan = latest.get("plan") or {}
     promoted = _promoted_clauses(versions)
+    labels = clause_labels(plan)
     out += [f"{h2} 2. 규칙 (계획서 {latest['version']}안)", ""]
     if plan.get("summary"):
         out += [f"요약: {plan['summary']}", ""]
     for c in sorted(plan.get("clauses", []), key=_clause_key):
         need = " **(사장님 승인 필요)**" if c.get("owner_approval") else ""
-        out += [f"- **{c.get('id', '')}.** {c.get('when', '')} → {c.get('then', '')}{need}",
+        out += [f"- **{labels.get(str(c.get('id', '')), GONE)}:** {c.get('when', '')} → {c.get('then', '')}{need}",
                 f"  - 출처: {_source(c, promoted)}"]
     out.append("")
 
     out += [f"{h2} 3. 예외와 판례 ({len(precedents)}건)", ""]
     if precedents:
         for p in precedents:
-            out += _precedent_block(p, h3, now or _now())
+            out += _precedent_block(p, h3, now or _now(), labels)
     else:
         out += ["아직 판례가 없어요.", ""]
 

@@ -181,7 +181,7 @@ def test_answer_file_promote_and_review(tmp_path):
     res = run_events(owner, state, run_script(F4A, F4, PROMOTE_OK), fake_classifier, boss,
                      events=pick(ev, "F4a", "F4"), say=lambda _: None)
     assert any("규칙으로 반영해서 새 계획서를 만들까요? → 네" in x for x in shown)
-    assert any("+ 새 조항  C6." in x for x in shown)
+    assert any("+ 새 조항  규칙 6: " in x for x in shown)  # 터미널에도 번호 대신 조항 이름 (카드 35)
     assert res.outcomes[-1].promotions[0].version == 2
 
 
