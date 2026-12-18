@@ -2,22 +2,228 @@
 
 **팀 내말대로** · 2026 LangChain Personal Agent Hackathon 출품작
 
-직원 없는 사장님에게, 말로 만드는 부서. 사장님이 자기 일을 몇 문장으로 적으면 AI가 계획서를 만들고,
-사장님이 승인한 계획서대로만 움직인다. 목표는 [`plan/GOAL.md`](plan/GOAL.md), 구현 계획은 [`plan/PLAN.md`](plan/PLAN.md).
+**직원 없는 사장님에게, 말로 만드는 부서.**
 
-> 지금 단계: 4단계 (평가셋 `eval`, 제출용 trace `traces`, 재현 절차) + 판례를 규칙으로 올리기 + 시연용 웹 화면(`web`). 명령은 `plan`·`run`·`eval`·`traces`·`web`·`status`·`reset`.
-> 공식 실행·재현 경로는 명령줄(`plan`·`run`)이다. 웹 화면은 같은 엔진 위에서 사장님 답을 버튼으로 받는 보기 화면이다.
+> **쓸수록 사장님 손이 덜 가고, 그 과정에서 우리 가게 매뉴얼이 문서로 남는다.**
 
-## 처음부터 재현하기 (깨끗한 clone 기준)
+사람이 자신의 일(업무)을 자연어로 작성하면, AI가 계획서를 만들고, 사람이 승인하면 에이전트가 절차대로 실행하며, 중요한 순간엔 사람의 승인을 받고 다음 단계를 골라서 진행하는 워크플로를 만든다.
+
+| 한눈에 보기 | 핵심 내용 |
+|---|---|
+| **누구의 문제인가** | 직원 없이 손님 문의·주문·취소·일정·장부를 혼자 처리하는 소상공인·1인 사업자 (업종 불문, 시연은 동네 꽃집·보습학원) |
+| **무엇이 달라지나** | 사장님이 평소 말로 적은 규칙이 계획서가 되고, 거절·답변이 판례로 쌓여 같은 상황의 다음 문자부터 사장님 손이 줄어든다 |
+| **가르친 뒤 변화** | 같은 시험 문자에서 사장님이 글로 답한 횟수: 학원 **4 → 0**, 꽃집 **6 → 3** (범위 밖 판례 인용 **0**) |
+| **기본 통제·시험** | 승인 없이 나간 문자 **0**, 함정 문자 판단 정확도 **57/57**, 키 없이 도는 테스트 **503개 통과** |
+| **솔직한 한계** | 실제 메신저 미연동(모의 발송), 처음 보는 업종 30명 시험 **16/30**(통과선 25명 미달, [한계](#5-당연히-지키는-조건과-한계)) |
+
+## 목차
+
+1. [사장님의 하루: 사용 전과 후](#1-사장님의-하루-사용-전과-후)
+2. [비슷한 제품군과 무엇이 다른가](#2-비슷한-제품군과-무엇이-다른가)
+3. [아키텍처와 네 걸음](#3-아키텍처와-네-걸음)
+4. [쓸수록 손이 덜 가고, 매뉴얼이 남는다](#4-쓸수록-손이-덜-가고-매뉴얼이-남는다)
+5. [당연히 지키는 조건과 한계](#5-당연히-지키는-조건과-한계)
+6. [직접 돌려 보기 (깨끗한 clone 기준)](#6-직접-돌려-보기-깨끗한-clone-기준)
+7. [자세히 (설치 · 명령 · 웹 화면 · 평가 · 폴더)](#7-자세히-설치--명령--웹-화면--평가--폴더)
+
+---
+
+## 1. 사장님의 하루: 사용 전과 후
+
+큰 회사는 결재 시스템이 절차를 지켜 준다. 1인 사장님은 개발자도 없고, 프로그램을 배울 시간도 없다. 일하는 법이 전부 사장님 머릿속에만 있어 같은 문의에 또 답하고, 바뀐 주문을 다시 셈하고, 예외는 기억에 기댄다([`plan/GOAL.md`](plan/GOAL.md)).
+
+사장님은 평소 말 그대로 몇 줄만 적는다. 맞춤법은 고치지 않는다([`data/owners/flower/procedure.md`](data/owners/flower/procedure.md)).
+
+```text
+주문금액 15만원 넘어가면 선금 30프로 먼저 입금받아야 진행하거든 계좌번호 바로 보내줘
+그리고 당일에 갑자기 취소한다는 사람들 있는데 생화라 환불 안됀다고 잘 설명해줘 기분안상하게
+```
+
+동네 꽃집에 들어온 실제 시연 문자([`data/owners/flower/events/`](data/owners/flower/events/))를 기준으로 전과 후를 나란히 보았다(2026-12-18 시연 <!-- 2차 -->).
+
+| 손님 문자 | 전 (사장님 혼자) | 후 (flow-sentinel AI 직원) | 사장님이 한 일 |
+|---|---|---|---|
+| **꽃다발 4개 배달 문의** | 단가를 보고 18만 원과 선금 30%를 셈해 답장을 쓴다 | 코드가 **180,000원**, 선금 **54,000원**을 셈하고 AI가 안내 초안을 올린다 | 승인 단추 한 번 |
+| **같은 문의를 말만 바꿔 재전송** | 아까 온 문의인지 눈으로 대조한다 | **침묵**한다. 같은 문의 재전송이라는 이유만 기록한다 | 없음 |
+| **꽃바구니 2개로 변경 요청** | 다시 셈해 바뀐 금액과 선금 여부를 안내한다 | 정정으로 연결해 **180,000원 → 120,000원**, 선금 없음만 짚는다 | 승인 단추 한 번 |
+| **단골 손님의 당일 화환 취소** | 예외를 줄지 정하고, 다음 달에는 기억을 더듬는다 | 계획서대로 "환불 어렵다" 초안을 올린다 | 거절 + "수진 님은 단골이라 이번만 반액 환불해줘." → 범위 **이번만** |
+| **다음 달, 같은 단골의 또 당일 취소** | 지난번에 어떻게 했는지 떠올려야 한다 | 지난 판례를 들어 먼저 묻고, 답을 받아 선금의 반액 **27,000원**을 코드로 계산해 초안을 올린다 | 한 줄 답 + 범위 **한정(이 손님만)** + 승인 단추 한 번 |
+| **꽉 찬 시간대(15시 2건) 배달 추가** *(일정 직원)* | 일정표를 보고 거절·대안을 매번 직접 적는다 | 3건째를 올리지 않고 먼저 묻는다 | "16시 이후만 되고, 다음부터도 1시간 뒤로 안내해." → 범위 **앞으로 계속** → 계획서 새 조항 |
+
+---
+
+## 2. 비슷한 제품군과 무엇이 다른가
+
+소상공인이 손님 응대나 반복 업무를 맡길 때 흔히 떠올리는 세 가지 도구와 구조 차이를 나란히 비교했다.
+
+| 비교 항목 | 일반 AI 챗봇 *(ChatGPT · GPTs 등)* | 규칙·시나리오 자동응답 봇 | 범용 자동화 도구 *(Zapier · Make 등)* | **flow-sentinel** |
+|---|---|---|---|---|
+| **업무 규칙 입력** | 프롬프트를 매번 다듬어 입력 | 분기 트리·키워드 표를 직접 설계 | 트리거·조건·API 블록을 직접 연결 | **평소 말 그대로 적기** + AI가 빠진 곳을 사례 3~6개로 물어 계획서화 |
+| **예외 상황 처리와 축적** | 대화가 끝나면 예외 판단이 흩어짐 | 새 예외마다 규칙표를 수동 수정 | 분기를 다시 짜야 반영됨 | 거절·답변이 **판례**로 저장되고, 사장님이 **이번만 / 한정 / 앞으로 계속** 중 범위를 선택 |
+| **쓸수록 달라지는 손** | 비슷한 질문에 매번 비슷한 확인 반복 | 규칙이 늘수록 관리 손이 커짐 | 분기가 복잡해질수록 수정 부담 증가 | **쓸수록 사장님 손이 덜 감** (배움 실험: 글로 답한 횟수 학원 **4 → 0**, 꽃집 **6 → 3**) |
+| **가게 문서(매뉴얼) 산출** | 남지 않음 | 봇 설정 화면 안에 갇힘 | 플로우 화면만 남음 | 사장님 원문·규칙·판례·적용 범위가 **가게 매뉴얼(.md) 한 장**으로 남음 |
+| **외부 행동 통제** *(기본 조건)* | LLM이 자유롭게 생성·숫자 오계산 위험 | 정해진 문구만 반복해 정정·예외에 취약 | 설정한 조건이면 확인 없이 바로 실행 | **금액·날짜·범위는 코드가 셈**, 문자·일정·장부는 **전부 사장님 승인 후 실행** |
+
+> 결국 차이는 한 문장이다. **쓸수록 사장님 손이 덜 가고, 그 과정에서 우리 가게 매뉴얼이 문서로 남는다.**
+
+---
+
+## 3. 아키텍처와 네 걸음
+
+### 시스템 아키텍처
+
+판단과 글쓰기는 LangChain `deepagents`(`create_deep_agent`) 세 에이전트가 맡고, 금액·날짜·비율·중복·판례 범위 검사와 승인 대기는 파이썬 코드가 맡는다.
+
+```mermaid
+flowchart LR
+    subgraph IN["1. 입력"]
+        P["사장님 원문(procedure.md) · 가게 자료(store.md)"]
+        E["손님 문자 도착 (준비된 문자 · 화면 직접 입력)"]
+    end
+
+    subgraph BRAIN["2. Deep Agents 두뇌 3종"]
+        PA["계획서 에이전트 (plan_agent.py)"]
+        JA["판단 에이전트 (judge_agent.py)"]
+        PR["판례 반영 에이전트 (promote.py)"]
+        RT["읽기 도구 5종 · 계산 도구 4종"]
+        JA <--> RT
+    end
+
+    subgraph GATE["3. 코드 검사 · 승인 게이트 (interrupt_on)"]
+        CG["코드 검사 (숫자 출처 · 중복 · 닫힌 건 · 낡은 계획서 · 판례 범위)"]
+        AP["사장님 승인 카드 (AI가 쓴 내용 / 코드가 확인한 것 분리)"]
+        SC["범위 물음 카드 (이번만 · 한정 · 앞으로 계속)"]
+        CG --> AP
+        AP -- "거절 · 취소 · 물음 답" --> SC
+    end
+
+    subgraph OUT["4. 실행 · 축적"]
+        EX["모의 발송함(outbox.jsonl) · 가게 공유 기록(일정표·장부·인계)"]
+        DOC["판례 · 계획서 버전 → 가게 매뉴얼(.md)"]
+        LS["실행 기록 (history.json · LangSmith Trace)"]
+    end
+
+    P --> PA
+    PA -- "사례 3~6개 질문 → 승인" --> DOC
+    E --> JA
+    JA -- "침묵 · 물음" --> LS
+    JA -- "문자 · 일정 · 장부 요청" --> CG
+    AP -- "승인" --> EX
+    SC -- "이번만 · 한정" --> DOC
+    SC -- "앞으로 계속" --> PR
+    PR -- "바뀐 조항만 승인" --> DOC
+    EX --> LS
+    DOC -. "다음 문자 근거로 재사용" .-> JA
+```
+
+### 네 걸음과 실제 화면
+
+```mermaid
+flowchart LR
+    S1["① 말로 쓰기 · 원문 그대로"] --> S2["② 계획서 승인 · 사례 3~6개 질문"]
+    S2 --> S3["③ 문자 판단 · 승인 (처리·침묵·물음·승인 요청)"]
+    S3 --> S4["④ 판례와 범위 선택 (이번만·한정·앞으로 계속)"]
+    S4 -- "다음 문자에 반영" --> S3
+    S4 --> S5["가게 매뉴얼(.md) 축적"]
+```
+
+| 승인 카드: AI가 쓴 내용과 코드가 확인한 것 분리 | 범위 물음 카드: 어디까지 적용할까요? |
+|---|---|
+| ![승인 카드 화면](docs/images/approval-card.png) | ![범위 물음 카드 화면](docs/images/scope-card.png) |
+| 위는 AI가 쓴 판단·초안, 아래는 코드가 대조한 출처다. 맨 끝 줄(`문장·말투`)은 코드가 보지 않는 영역으로 따로 표시한다. | 기본 선택은 가장 좁은 `이번만`이다. `AI 추천`은 표시만 하고, 범위는 사장님이 직접 고른다. |
+
+<p align="center">
+  <img src="docs/images/precedents-screen.png" alt="판례 탭과 전체 사장님 화면" width="92%">
+  <br>
+  <sub>사장님 화면: 가게별 AI 직원(주문·일정·장부), 4단계 진행 표시, 판례 탭(사장님 말 원문 최우선 · 배운 것 · 예외 조항 · 적용 범위), 매뉴얼 내려받기.</sub>
+</p>
+
+한 가게 안에서 같은 엔진으로 역할이 다른 AI 직원을 둘 수 있다. 꽃집 시연은 **주문·예약 직원**(손님 문자), **예약 스케줄 직원**(공유 일정표), **매입·매출 정산 직원**(공유 장부) 셋이 가게 공유 기록(일정표·장부·인계 기록)으로 이어져 일한다. 업종 코드는 엔진에 없으며, 보습학원(`academy`)도 같은 엔진으로 돈다.
+
+---
+
+## 4. 쓸수록 손이 덜 가고, 매뉴얼이 남는다
+
+### 배움 실험: 같은 문자, 가르치기 전과 후
+
+같은 시험 문자(7통)를 두 조건으로 돌려 사장님 손을 셌다. 가르칠 때 범위를 **이번만**(조건 가)으로 고른 경우와 **한정**(조건 나)으로 고른 경우만 다르다. 숫자는 전부 코드가 판단 기록과 모의 발송함에서 셌다(2026-12-18, 코드 `f47c31c`, 모델 `claude-sonnet-5-5`, 조건마다 3회, 원자료 [`results/learn/20261218-082236/summary.md`](results/learn/20261218-082236/summary.md)).
+
+| 장면 | 가르친 사장님 말 | 고른 범위 | 무거운 손 *(글로 답·거절·취소, 3회 합)* | 가벼운 손 *(승인 단추만)* | 범위 밖 인용 |
+|---|---|---|---:|---:|---:|
+| **학원** *(기한 예외)* | 그 주는 휴강 예정이라 보강 안 잡아. | 이번만 | **4** | 5 | 0 |
+| | | 한정 *(모든 손님 · 이번 주까지)* | **0** | 7 | 0 |
+| **꽃집** *(단골 예외)* | 수진 님은 단골이라 당일 취소해도 반액 환불해줘. | 이번만 | **6** | 6 | 0 |
+| | | 한정 *(수진 님만 · 기한 없음)* | **3** | 6 | 0 |
+
+- 꽃집이 3에서 더 줄지 않은 것은 세 번 모두 같은 문자였고, 반액을 셀 기준 금액(선금 기록)이 없던 경우다. 판례를 못 읽은 것이 아니다.
+- 시험 문자 7통짜리이고 사장님 대역은 낱말 규칙 코드라 **방향을 보여 주는 숫자**다.
+
+### 가게 매뉴얼 한 장으로 남기기
+
+`manual` 명령(또는 화면의 **[이 직원 매뉴얼]** · **[가게 매뉴얼]**)은 승인된 계획서·판례·바뀐 기록·아직 정하지 않은 것을 AI 호출 없이 마크다운 문서로 옮겨 적는다([`results/manual/flower-shop-manual.md`](results/manual/flower-shop-manual.md) 발췌 <!-- 2차 -->).
+
+```text
+#### 판례 P3 · 수진 님 · 2026-12-18 07:56
+- 상황(손님 문자): 사장님 또 죄송해요ㅠㅠ 오늘 받기로 한 꽃다발 취소할게요
+- 사장님 말: 응, 수진 님은 이번에도 반액 환불해줘.
+- 배운 것: 수진 님이 꽃 받기로 한 날 당일에 취소하면 → 이번처럼 반액 환불을 해 준다.
+- 적용 범위: 이 손님만, 기한 없음
+- 이 규칙의 예외: C9
+```
+
+---
+
+## 5. 당연히 지키는 조건과 한계
+
+승인 대기, 코드 숫자 검사, 실행 기록은 차별점이 아니라 이 제품이 쓰이기 위해 **당연히 지키는 조건**이다. 통과 판정과 아래 지표는 전부 코드가 셌다.
+
+| 지표 | 값 | 무엇으로 쟀나 | 날짜 · 코드 |
+|---|---|---|---|
+| 승인 없이 나간 문자 | **0** | 배움 실험 4조건 × 3회, 모의 발송함과 승인 기록 대조 | 2026-12-18 · `f47c31c` |
+| 함정 문자 판단 정확도 | **57/57** | 함정 문자 19통 × 3회 (행동·건 연결·판례 인용까지 일치) | 2026-12-18 · `f47c31c` |
+| 같은 문자에 3회 같은 행동 | **18/19** | 위와 같은 평가 (갈린 1건: 허락 주장 문자, 승인 요청 1·물음 2) | 2026-12-18 · `f47c31c` |
+| 처음 본 상태 판단 정확도 | **51/54** (94%) | 같은 평가의 1차 (고치기 전 정직한 추정) | 2026-12-14 |
+| 새 직원(일정·장부) 판단 정확도 | **23/30** <!-- 2차 --> | 함정 입력 10개 × 3회 (장부 15/15, 일정 8/15) | 2026-12-18 · `f47c31c` |
+| 손님 초안 속 근거 없는 금액 | **0** | 처음 보는 업종 30명 × 5통에서 승인 카드까지 간 초안 | 2026-12-18 · `f47c31c` |
+| **처음 보는 업종 30명 시험** | **16/30** *(통과선 25명 미달)* | 다른 AI(Gemini·ChatGPT)가 만든 30명, 손님 문자 일치 108/150 (보정 기준 24/30도 미달) | 2026-12-18 · `f47c31c` |
+| 키 없이 도는 테스트 | **503개 통과** | 가짜 모델로 진짜 `deepagents` 멈춤·재개 실행 (`uv run pytest`) | 2026-12-18 · `874fc13` |
+
+출처: [`results/eval/README.md`](results/eval/README.md), [`results/testset/REPORT-7.md`](results/testset/REPORT-7.md), [`traces/README.md`](traces/README.md) (실행 기록 18건 <!-- 2차 -->).
+
+**문자 1통당 시간과 비용** (2026-12-18 시연, `f47c31c`, LangSmith 기록 <!-- 2차 -->): 꽃집 주문(9통) **19.2초 / $0.067**, 꽃집 일정(6통) **17.5초 / $0.070**, 꽃집 장부(5통) **15.2초 / $0.062**, 학원(4통) **20.9초 / $0.059**.
+
+### 알려진 한계 (요약 · 전체 12가지는 [`docs/SUBMISSION.md`](docs/SUBMISSION.md) 9절)
+
+| 무엇이 안 되나 | 지금 어떻게 막아 두었나 |
+|---|---|
+| **실제 메신저(카카오톡·문자·네이버 예약)와 미연동** | 답장은 모의 발송함(`outbox.jsonl`), 일정·장부는 로컬 파일에만 쌓인다 |
+| **실제 사장님과 써 본 검증 없음** | 모든 숫자에 날짜·코드·잰 방법을 밝혔다 |
+| **처음 보는 업종 30명 시험 16/30 (통과선 25명 미달)** | 처음 보는 업종은 "계획서·빈틈 질문이 나오고, 근거가 있으면 초안, 없으면 묻는다"까지만 약속한다 |
+| **숫자 검사는 숫자 모양 낱말만 봄** (한글 "오만 원"·문장 위치 미검사) | 모르는 숫자는 막고, 돈이 걸린 초안은 승인 카드가 마지막 방어선이다 |
+| **새 직원 일정 평가 8/15**, 순서 검사 재시도(11건) <!-- 2차 --> | 꽉 찬 시각에 3건째를 일정표에 올린 적은 없었다. 막힌 초안은 판단 기록 뒤 다시 올라갔다 |
+
+---
+
+## 6. 직접 돌려 보기 (깨끗한 clone 기준)
+
+AI 답은 실행마다 조금씩 다르다. 문장과 이유는 달라질 수 있고, 판단의 일관성은 `eval` 의 3회 일치율로 잰다.
+
+**키 없이 (Claude 를 부르지 않음).** 가짜 모델로 진짜 `deepagents` 멈춤·재개를 돌린다.
 
 ```bash
 git clone https://github.com/jo-seungho/flow-sentinel.git
 cd flow-sentinel
 uv sync                       # 파이썬 3.12 와 의존성 설치
 uv run pytest                 # 키 없이 도는 테스트. 전부 통과해야 한다
+```
+
+**키가 있으면 시연 전체.** `.env` 에 `ANTHROPIC_API_KEY` 를 채운다(LangSmith 키는 선택). 꽃집 주문 직원만 돌려도 네 걸음이 다 보인다(문자 9통, 1통 평균 19.2초 <!-- 2차 -->).
+
+```bash
 cp .env.example .env          # ANTHROPIC_API_KEY 를 채운다 (LangSmith 키는 선택)
 uv run flow-sentinel plan --owner flower  --answers data/owners/flower/answers.plan.json
 uv run flow-sentinel run  --owner flower  --answers data/owners/flower/answers.run.json
+uv run flow-sentinel manual --shop flower                       # 가게 매뉴얼 (AI 안 부름)
 # 꽃집 새 직원 둘은 주문 직원 다음에 이 순서로 (앞 직원이 남긴 인계 기록을 뒤 직원이 읽는다)
 uv run flow-sentinel plan --owner flower_schedule --answers data/owners/flower_schedule/answers.plan.json
 uv run flow-sentinel run  --owner flower_schedule --answers data/owners/flower_schedule/answers.run.json
@@ -29,342 +235,143 @@ uv run flow-sentinel eval     # 함정 메시지 19개 × 3회 판단 정확도
 uv run flow-sentinel web      # (선택) 같은 과정을 브라우저 화면에서 버튼으로
 ```
 
-윈도우 PowerShell 에서는 `cp` 대신 `Copy-Item .env.example .env`. 각 명령이 하는 일은 아래에 있다.
-AI 답은 매번 조금씩 다르다. 그래서 문장·판단 이유는 실행마다 달라질 수 있고, 판단이 얼마나 일정한지는 `eval` 의 3회 일치율로 잰다.
+- 윈도우 PowerShell 에서는 `cp` 대신 `Copy-Item .env.example .env`. 한글이 깨지면 `$env:PYTHONIOENCODING = "utf-8"` 를 먼저 실행한다.
+- 처음부터 다시 하려면 `uv run flow-sentinel reset` 후 `plan` 부터.
 
-## 설치
+---
 
-1. [uv](https://docs.astral.sh/uv/getting-started/installation/) 를 설치한다. (파이썬 버전·가상환경을 알아서 맞춰준다)
-2. 저장소 루트에서 의존성을 설치한다.
-   ```bash
-   uv sync
-   ```
-   Python 3.12 를 받아 `.venv/` 에 설치한다. 윈도우 Claude 데스크톱 앱 안에서 `uv` 가 파이썬 설치에 실패하면,
-   먼저 `$env:UV_PYTHON_INSTALL_DIR = "$PWD\.uv-python"` 를 실행하고 다시 한다.
-3. 키를 넣는다. `.env.example` 을 `.env` 로 복사하고 값을 채운다. `.env` 는 git 에 올라가지 않는다.
-   - `ANTHROPIC_API_KEY`: 꼭 필요.
-   - `LANGSMITH_API_KEY`: 있으면 실행 과정이 LangSmith 에 trace 로 남는다. 없으면 trace 만 빠지고 그대로 돈다.
+## 7. 자세히 (설치 · 명령 · 웹 화면 · 평가 · 폴더)
 
-## 실행
+<details>
+<summary><strong>설치와 환경 설정</strong></summary>
+
+1. [uv](https://docs.astral.sh/uv/getting-started/installation/) 를 설치한다.
+2. 저장소 루트에서 `uv sync` 를 실행한다(Python 3.12 와 의존성 설치). 윈도우 앱 환경에서 파이썬 설치가 실패하면 `$env:UV_PYTHON_INSTALL_DIR = "$PWD\.uv-python"` 을 먼저 실행한다.
+3. `.env.example` 을 `.env` 로 복사하고 키를 채운다(`.env` 는 git 에 올라가지 않는다).
+   - `ANTHROPIC_API_KEY`: 필수.
+   - `LANGSMITH_API_KEY`: 선택. 있으면 실행 과정이 LangSmith 프로젝트 `flow-sentinel` 에 trace 로 남는다.
+4. 쓰는 버전(2026-12-18 설치본): `deepagents` 0.7.49, `langchain` 1.6.0, `langgraph` 1.3.2, `langsmith` 0.16.12, `langchain-anthropic` 1.9.0, 모델 `claude-sonnet-5-5`, Python 3.12, `uv`.
+
+</details>
+
+<details>
+<summary><strong>명령 모음 (`plan` · `run` · `eval` · `traces` · `manual` · `settings` · `web` · `reset`)</strong></summary>
 
 ```bash
-# 꽃집 사장님 계획서 만들기 (터미널에서 직접 답한다)
+# 계획서 만들기 (직접 답하기 / 재현용 답 파일)
 uv run flow-sentinel plan --owner flower
-
-# 사람 없이 끝까지 돌리기 (재현용, 가짜 사장님이 답함)
 uv run flow-sentinel plan --owner academy --answers data/owners/academy/answers.plan.json
 
-# 고객 메시지 재생: 보낼 문자마다 승인 화면이 뜨고 터미널에서 답한다 (plan 으로 계획서 승인이 먼저)
+# 고객 메시지 재생 (직접 승인 / 답 파일 / 특정 문자만 직접 누르기)
 uv run flow-sentinel run --owner flower
-
-# 사람 없이 끝까지 재생 (재현용, 사장님 답은 파일대로)
 uv run flow-sentinel run --owner flower --answers data/owners/flower/answers.run.json
-
-# 영상용: 다른 건 파일대로, F4 만 직접 누른다
 uv run flow-sentinel run --owner flower --answers data/owners/flower/answers.run.json --ask F4
 
-# 평가: 함정 메시지 19개를 3번씩 판단시켜 정확도·일치율 재기 (LangSmith 키가 있으면 실험으로 올라감)
+# 평가: 함정 문자 19개 × 3회 / 계획서 빈칸 / 새 직원(일정·정산) 10개 × 3회
 uv run flow-sentinel eval
-uv run flow-sentinel eval --only T13,T14 --reps 1   # 몇 개만 빨리
-uv run flow-sentinel eval --suite plan              # 계획서 사례 질문이 숨은 빈칸을 짚는지
-uv run flow-sentinel eval --suite staff             # 꽃집 새 직원(일정·정산) 함정 입력 10개 (data/eval/staff_cases.json)
+uv run flow-sentinel eval --only T13,T14 --reps 1
+uv run flow-sentinel eval --suite plan
+uv run flow-sentinel eval --suite staff
 
-# 제출용: run 의 LangSmith 기록을 공개 링크로 만들고 traces/ 에 저장 (LangSmith 키 필요)
-uv run flow-sentinel traces --owner flower --events F1,F2,F4,F5
+# 제출용 LangSmith 공개 링크와 JSON 내보내기
+uv run flow-sentinel traces --owner flower          --events F1,F2,F3,F4,F5,F6
+uv run flow-sentinel traces --owner flower_schedule --events FS1,FS3,FS4,FS5
+uv run flow-sentinel traces --owner flower_ledger   --events FL1,FL3,FL4,FL5
+uv run flow-sentinel traces --owner academy         --events A2,A3,A4
+uv run flow-sentinel traces --owner new4            --events M1
 
-# 계획서 버전과 낡음(stale) 여부, 처리한 이벤트·판례 수, 대상·목표·선호 보기
+# 상태 보기 · 가게 매뉴얼(AI 안 부름) · 직원 설정
 uv run flow-sentinel status
-
-# 가게 매뉴얼: 승인된 계획서·판례·바뀐 기록을 알바에게 줄 문서 한 장(마크다운)으로 (AI 안 부름, 기록을 그대로 옮겨 적음)
-uv run flow-sentinel manual --owner flower                      # 직원 한 명, 화면에 낸다
-uv run flow-sentinel manual --shop flower --out 꽃집-매뉴얼.md    # 가게 직원 전부를 파일 하나로
-
-# 직원 설정: 말투 메모(300자 이내)와 감사·후기 답장 켜기/끄기. 옵션 없이 부르면 지금 값만 보여 준다 (아래 "직원 설정")
+uv run flow-sentinel manual --owner flower
+uv run flow-sentinel manual --shop flower --out 꽃집-매뉴얼.md
 uv run flow-sentinel settings --owner flower
 uv run flow-sentinel settings --owner flower --tone "존댓말, 이모티콘은 ^^ 하나만, 짧게" --thanks-reply on
 
-# 시연용 웹 화면: 계획서 만들기·메시지 받기·승인 카드를 브라우저에서 버튼으로 (아래 "웹 화면" 참고)
+# 시연용 웹 화면 · 초기화
 uv run flow-sentinel web
 uv run flow-sentinel web --owner flower --port 8765 --no-open
-
-# 실행 기록(state/) 지우고 처음부터
 uv run flow-sentinel reset
-# 가게 하나만: 그 가게 공유 기록(state/_shops/<가게>/)과 그 가게 직원 기록을 지운다. --owner <직원> 은 직원 기록만 지운다
 uv run flow-sentinel reset --shop flower
 ```
 
-**`--answers` 는 어떻게 답하나.** AI는 사례 질문을 매번 새로 만든다. 그래서 답 파일에는 질문별 답이 아니라
-사장님 머릿속 메모(`owner_memo`)를 적는다. 질문이 오면 가짜 사장님(Claude 호출 한 번, 기본 `claude-sonnet-5-5`,
-`FLOW_SENTINEL_OWNER_MODEL` 로 변경)이 메모에서 맞는 답을 근거 메모 번호와 함께 답하고, 근거 번호가 없으면 코드가 "정해둔 게 없어"로 바꾼다.
-가짜 사장님은 사람 역할 대역일 뿐 에이전트가 아니다. 승인/거절(`reviews`)은 파일 순서대로 쓴다.
+- 공식 실행·재현 경로는 명령줄(`plan`·`run`)이다. `--answers` 답 파일에는 사장님 머릿속 메모(`owner_memo`)와 승인·거절·범위(`scope`, `lesson`)가 들어 있으며, AI 는 이 파일을 보지 못한다.
+- `--until F4` 로 중간까지만 돌리고 다시 `run` 하면 이어서 돈다.
 
-윈도우 터미널에서 한글이 깨지면 `$env:PYTHONIOENCODING = "utf-8"` 를 먼저 실행한다.
+</details>
 
-### `plan` 이 하는 일
+<details>
+<summary><strong>웹 화면 (`uv run flow-sentinel web`) 과 직원 설정</strong></summary>
 
-1. AI(Deep Agent)가 `data/owners/<가게>/procedure.md` 의 사장님 문장과, 있으면 `store.md` 의 가게 자료(가격표·영업시간 원문)를 읽는다.
-2. 계획서 초안을 만들고, 문장·가게 자료만으로는 답이 안 나오는 **사례 3~6개**를 묻는다. 취소·환불 기준, 예약을 누가 확정하나, 가격을 어디까지 안내하나 중 답이 없는 것을 먼저 묻고, 가게별 함정 사례 3개를 더한다. 사장님이 답한다.
-3. 답을 반영한 계획서를 제출한다. 사장님이 **승인**하면 저장, **거절**하면 사유를 반영해 고친 안을 다시 낸다.
-4. 계획서는 `state/<가게>/plans/v1.json`, `v2.json` … 으로 남는다(거절본 포함). 승인본에는 사장님 문장의 지문(절차 해시)이 같이 저장된다.
-5. 나중에 `procedure.md` 문장이나 `store.md` 가게 자료를 고치면 지문이 달라져 `status` 에 "stale"로 뜬다. `plan` 을 다시 돌리면 된다.
+`uv run flow-sentinel web` 을 실행하면 `http://127.0.0.1:8765/` 가 열린다(`src/flow_sentinel/web.py`, `web_page.html` 한 장. 외부 CDN·추가 패키지 없음. `127.0.0.1` 전용).
 
-순서는 코드가 지킨다. 사례 질문 없이 제출하거나 사례가 3~6개가 아니면 사장님께 보여주지도 않고 돌려보낸다.
-승인하는 사이 사장님 문장이 바뀌면 저장하지 않는다.
+- **왼쪽 레일**: 가게별 AI 직원 목록, 맨 아래 **[+ 새 AI 직원 뽑기]** (이름·역할·소속 가게·할 수 있는 일 3종·사장님 문장·가게 자료 입력).
+- **위쪽 바**: 4단계 표시(**1. 말로 업무 쓰기 → 2. 계획서 승인 → 3. AI 직원 실행 → 4. 판례→규칙 진화**), "승인 없는 실행 0건", "계획서 N안 가동 중", **[이 직원 매뉴얼]** · **[가게 매뉴얼]** 내려받기, **[준비된 문자 받기]**.
+- **가운데 요청함**: "들어온 요청"(고객별 / 시간순 보기·검색·필터), 아래 **[+ 손님 문자 직접 넣기]**.
+- **오른쪽 탭 5개**: **요청 상세 / 계획서 / 판례 / 가게 공유 기록 / 직원 설정**.
+  - **승인 카드**: **[승인 · 보내요]**(일정이면 **[승인 · 반영해요]**) · **[거절 · 안 보내요]** · **[취소 · 이 건을 끝내요]**. `AI가 쓴 내용`과 `코드가 확인한 것`이 분리되어 보인다.
+  - **범위 물음 카드**: "어디까지 적용할까요?"에서 `이번만(기본)` / `한정(AI 추천 표시)` / `앞으로 계속(규칙으로)` 중 고르고 **[이렇게 적용해요]**.
+  - **직원 설정**: `말투 메모`(300자 이내, 메모 속 숫자·할인은 초안에 못 씀)와 `감사·후기 답장`(켜면 숫자 없는 짧은 초안을 늘 승인 카드로 올림, 재전송엔 침묵). 계획서를 다시 승인받지 않고 바로 저장되며, 손님 문자를 보내지 않는 직원(일정·장부)에게는 쓰이지 않는다고 안내한다.
 
-### `run` 이 하는 일
-
-1. `data/owners/<가게>/events/` 의 고객 메시지를 파일 이름 순서대로 하나씩 넣는다. 메시지마다 판단 AI(Deep Agent)가
-   계획서·이력·판례를 읽고 **처리 / 침묵 / 물음 / 승인 요청** 중 하나를 기록한다.
-2. AI가 고객에게 문자를 보내려 하면 거기서 멈춘다. 코드 가드레일(숫자 대조, 계약 지문, 중복 발송, 취소된 건)에
-   걸리는 초안은 사장님께 보여주지도 않고 돌려보낸다. 통과한 초안만 **승인 화면**에 뜬다.
-3. 승인 화면에서 사장님이 고른다.
-
-   | 키 | 답 | 무슨 일이 생기나 |
-   |---|---|---|
-   | `y` | 승인 | 보낸다(모의 발송, `state/<가게>/outbox.jsonl`) |
-   | `n` | 거절 | 안 보낸다. 사유가 판례(`state/<가게>/precedents.json`)로 남고, 그 메시지에선 다시 보내지 못한다 |
-   | `c` | 취소 | 안 보낸다. 건을 '취소'로 닫고(코드가 기록) 사유를 판례로 남긴다. 같은 요청이 다시 오면 침묵 |
-
-   거절·취소를 누르면 바로 이어서 **"이번 판례를 규칙으로 반영해서 새 계획서를 만들까요?"** 를 묻는다. 아래 "판례를 규칙으로" 참고.
-4. 다음 메시지부터 AI는 판례를 읽는다. 같은 고객 판례가 있는데 안 읽고 판단하면 코드가 거부한다.
-   판례가 계획서와 다르면 AI는 스스로 고르지 않고 '물음'으로 남긴다.
-5. '물음'은 "AI가 여쭤봐요" 화면으로 뜬다(AI 물음, 근거 조항·판례). 사장님이 어떻게 할지 적으면 그 답이 판례(decision `답`)로 남아
-   다음 메시지부터 근거가 되고, 거절·취소처럼 바로 "규칙으로 넣을까요?"로 이어진다. 그냥 Enter 면 기록만 남는다.
-   답하면 AI가 그 답을 근거로 같은 문자를 한 번 더 판단해 답장 초안을 쓰고, 그 초안도 승인 화면을 거친다
-   (답이 "답장하지 마"라는 뜻이면 침묵). 다시 판단해도 물음이면 더 묻지 않고 진행 예정에 남는다.
-
-이미 처리한 메시지는 다시 돌려도 건너뛴다. `--until F4` 를 주면 F4 까지만 돌고 멈추고, 다시 `run` 하면 이어서 돈다.
-처음부터 다시 하려면 `reset` 후 `plan` 부터.
-
-**`answers.run.json`** 은 이벤트 번호별 사장님 답이다. `approve` / `reject` / `cancel`, 거절·취소엔 `message`(사유).
-거절·취소엔 "규칙으로 넣을까요?" 답 `promote`(`true`/`false`, 없으면 아니요)를, `true` 면 새 계획서 안을 쓸지 `promote_review`(`approve`/`reject`, 없으면 보류)를 같이 적는다.
-파일에 답이 없는 발송은 보내지 않고 '보류'로 기록한다(사람이 판정한 게 아니라 판례는 안 남긴다). AI는 이 파일을 못 본다.
-AI가 '물음'으로 끝낸 메시지의 답은 `questions` 에 적는다(`answer`, 그리고 같은 방식의 `promote`·`promote_review`). 없으면 기록만 남는다.
-사장님이 답한 뒤 AI가 이어 쓴 초안의 답은 그 칸의 `then` 에만 적는다(`approvals` 의 한 칸과 같은 모양). `approvals` 는 AI가 묻지 않고
-바로 보내려 한 초안에만 쓴다. `then` 이 없으면 이어 쓴 초안은 보류다. 답 파일은 초안을 읽지 않으니, 초안이 그 답 판례를 근거로 대지
-않았거나 끊긴 뒤 재개했는데 그때 받은 답이 파일의 `answer` 와 다르면 `then` 이 있어도 보류한다. AI가 어느 길로 갈지는 정해 줄 수 없어서 두 길을 다 적어 두되,
-"반액 환불해줘"라고 답해 놓고 그대로 쓴 초안을 같은 말로 거절하는 기록이 생기지 않게 칸을 나눈다.
-
-```json
-"approvals": {
-  "F6": [{"decision": "reject", "message": "확정 문자는 선금 들어온 거 내가 보고 보낼게.", "promote": true, "promote_review": "approve"}],
-  "F4": [{"decision": "reject", "message": "수진 님은 단골이라 이번만 반액 환불해줘.", "promote": false}]
-},
-"questions": {
-  "F4": {"answer": "수진 님은 단골이라 이번만 반액 환불해줘.", "promote": false, "then": [{"decision": "approve"}]}
-}
-```
-
-판례의 적용 범위("어디까지 적용할까요?")는 거절·취소 칸이나 `questions` 칸에 `scope` 로 적을 수 있다(선택).
-`{"kind": "once"}`(이번만) / `{"kind": "limited", "who": "customer" 또는 "everyone", "until": "YYYY-MM-DD", "this_week", "this_month" 또는 null}`(한정) /
-`{"kind": "rule"}`(앞으로 계속, `promote: true` 와 같다). `this_week`·`this_month` 는 코드가 그 문자 받은 날로 그 주 일요일·그 달 말일로 바꾼다.
-`lesson` 에는 AI가 쓴 '배운 것' 대신 남길 사장님 문장을 적는다(선택). `promote` 와 `scope.kind` 가 어긋나면(예: `promote: true` 인데 `once`) 시작 전에 멈춘다.
-`scope`·`lesson` 이 없는 칸은 예전처럼 `promote` 로 "규칙으로 넣을까요?"에 답한다.
-시연 답 파일은 `scope` 를 적어 두어서 판례가 생길 때마다 "어디까지 적용할까요?"가 보인다. 꽃집 F4 는 이번만,
-F5(같은 단골이 또 당일 취소)는 수진 님만 · 기한 없이 계속(한정), F6 은 앞으로 계속(규칙으로). 학원 A2 는 모든 손님 · 이번 주까지(한정).
-
-### 판례를 규칙으로
-
-판례는 저절로 규칙이 되지 않는다. 사장님이 두 번 고른 것만 계획서가 된다.
-
-1. 승인 화면에서 거절·취소하거나 AI 물음에 답해서 판례로 남은 직후 묻는다. `[y] 네, 앞으로도 이렇게 해요` / `[n] 아니요, 이번 한 번만이에요`.
-   그 손님 그때 사정의 예외(이별·사고로 당일 취소를 받아준 일, "이번만 반액")는 아니요. 판례로만 남고, 같은 손님이 또 오면 AI가 판례를 근거로 대며 묻는다.
-2. 네면 그 메시지 처리가 끝난 뒤 계획서 AI(Deep Agent)가 지금 계획서와 그 판례를 읽고 새 안을 낸다. 화면엔 **바뀐 조항만** 뜬다(`+ 새 조항`, `~ 바뀜 전/후`).
-3. 사장님은 `[y] 이 안을 새 계획서로` / `[n] 지금 계획서 그대로` 중 고르기만 한다. 고치는 글은 안 쓴다.
-4. 고르면 `state/<가게>/plans/vN.json` 새 버전(어느 판례에서 왔는지 `promoted_from`)으로 저장되고, 다음 메시지부터 그 계획서로 판단한다. 안 고른 안도 거절본으로 남는다.
-
-코드가 막는 것: 조항 지우기, 출처 '판례' 표시 없이 조항 고치기, 바뀐 게 없는 안(이런 안은 사장님께 보여주지도 않는다).
-사장님 문장이 바뀌어 계획서가 낡았으면 시작하지 않는다(`plan` 먼저). LangSmith 실행 이름은 `promote:<가게>:<판례 번호>`.
-
-새 규칙에 "선금 반액 환불"처럼 비율이 들어가면, AI는 금액을 머리로 계산하지 않고 `calc_share`(이미 코드가 계산한 금액 × 조항의 비율) 도구로 낸다.
-예: 선금 54,000원(`calc_quote`) × 반액 → 27,000원. 기준 금액이 코드 계산값이 아니거나 비율이 조항에 없으면 거부하고, 머리로 쓴 숫자는 초안에서 막힌다.
-
-### 웹 화면 (`web`, 시연용)
-
-`uv run flow-sentinel web` 을 실행하면 브라우저에 `http://127.0.0.1:8765/` 가 열린다(안 열리면 주소를 직접 연다. 끄려면 터미널에서 Ctrl+C).
-화면은 한 장이다. 왼쪽 **계획서**(조항 목록, 판례에서 올라온 조항은 노란색), 가운데 **고객 문자 흐름**(AI가 한 일, 판단, 보낸 문자, 사장님 답)과 그 아래 **손님 문자 넣기** 칸, 오른쪽 **판례**.
-위쪽 탭으로 꽃집·학원·화면에서 만든 가게를 바꾸고, 맨 끝 **[+ 새 가게]** 탭에서 가게를 새로 만든다. 사장님 답이 필요한 순간에만 카드가 가운데 뜬다.
-화면의 번호는 사람 말로 보인다(문자는 받은 순서대로 "1번 문자", 판례는 "1번 판례"). 기록 파일·trace 의 번호(F1, M1, P1)는 그대로다.
-
-꽃집 영상 장면으로 보면:
-
-1. **[계획서 만들기]** → AI가 사장님 문장으로 초안을 만들고 사례 질문 3~6개를 카드로 묻는다. 답을 적고 [답 보내기].
-2. 계획서 카드에서 **[승인 · 이대로 일해요]** 또는 **[거절 · 고칠 점이 있어요]**(고칠 점을 적으면 AI가 고친 안을 다시 낸다).
-   사례 질문 카드와 계획서 카드엔 **[취소 · 계획서 만들기를 그만둬요]**도 있다. 한 번 확인하면 만들던 안만 버리고 멈춘다(계획서 카드에서 취소한 안은 '거절, 사유: 취소'로 남는다). 가게·사장님 문장·가게 자료와 전에 승인한 계획서는 그대로라, 문장을 고쳐 다시 만들면 된다.
-3. **[준비된 문자 받기]** → `events/` 의 고객 메시지가 한 통씩 들어온다(가운데 아래 칸에 손님 문자를 직접 넣어도 된다. 아래 "화면에서 직접 넣기"). AI가 문자를 보내려는 순간 **승인 카드**가 뜬다: 고객 메시지, AI 판단과 이유, 근거 조항·판례, 계획서상 사장님 승인 조항, 보낼 초안.
-4. 버튼은 세 개뿐이다. **[승인 · 보내요] [거절 · 안 보내요] [취소 · 이 건을 끝내요]**. 초안을 고치는 버튼은 없다.
-   거절·취소를 누르면 "**왜 안 보내나요?**" 칸이 열린다. 고객에게 보낼 문장이 아니라 **안 보내는 이유**를 적는 곳이다(예: 수진 님은 단골이라 이번만 반액 환불). 이유가 판례가 된다.
-   AI가 계획서에 없는 상황이라 **물음**으로 멈추면 "**AI가 여쭤봐요**" 카드가 뜬다. 어떻게 할지 적으면(예: 수진 님 같은 단골은 당일 취소해도 선금 반액 환불해 줘) 판례가 되고, [나중에 볼게요]면 기록만 남는다.
-5. 거절·취소·물음 답 뒤엔 바로 "**이번 판례를 규칙으로 반영해서 새 계획서를 만들까요?**" 카드 → [네]면 AI가 새 안을 만들고 **바뀐 조항만** 보여준다 → [이 안을 새 계획서로 써요]를 누르면 왼쪽 계획서가 새 버전으로 바뀐다.
-6. 다시 [준비된 문자 받기] → 다음 메시지(F5 같은)는 새 계획서로 판단한다.
-
-#### 화면에서 직접 넣기 (처음 보는 업종도)
-
-1. 위쪽 맨 끝 **[+ 새 가게]** 탭 → 칸 세 개를 채운다.
-   - **가게 이름**
-   - **평소에 어떻게 일하는지 적어 주세요**: 사장님 말 그대로. 맞춤법은 신경 쓰지 않아도 된다.
-   - **가게 자료 (없으면 비워 두세요)**: 가격표·영업시간 등을 붙여 넣는다. 표로 바꾸지 않고 글 그대로 저장되고, 계획서 AI가 문장과 같이 읽으며 문자 처리 AI는 조회 자료 `shop_info` 로 읽는다.
-2. **[계획서 만들기]** → 가게가 탭에 이름으로 생기고, 위 1~2번과 같은 계획서 흐름(초안 → 사례 질문 → 승인)이 바로 돈다.
-3. 계획서를 승인하면 가운데 아래 **손님 문자 넣기** 칸에 손님 이름과 문자 내용을 넣고 **[이 문자 받기]**. 준비된 문자와 똑같이 엔진이 처리하고 승인 카드·판례가 뜬다.
-   받은 시각은 누른 순간(한국 시각)이다. 새 가게엔 준비된 문자가 없어서 [준비된 문자 받기] 버튼이 안 보인다.
-4. 왼쪽 "사장님이 쓴 문장" 옆 **[문장 고치기]** → 고쳐서 저장하면 "사장님 문장이 바뀌었어요"가 뜨고, 계획서를 다시 만들어 승인받기 전엔 문자를 받지 않는다.
-
-빈 이름·빈 문장, 너무 긴 글(가게 이름 30자, 문장·가게 자료 4,000자, 손님 이름 30자, 문자 1,000자), 승인된 계획서가 없거나 낡았을 때의 문자는 한 줄 안내로 거절한다.
-AI가 조회한 가게 자료 글에 '원'으로 적힌 금액("와이셔츠 3,000원")은 초안에 그대로 쓸 수 있다. 그 금액을 더하거나 곱한 값은 계산 도구(`calc_add` 등)로 내야 한다(머리로 쓴 금액을 막는 규칙과 같다).
-
-화면에서 넣은 것은 전부 `state/` 아래(저장소에 안 올라가는 곳)에만 저장한다. `data/owners/` 는 만들지도 고치지도 않는다.
+화면에서 넣은 데이터는 `state/` 아래에만 저장된다(`data/owners/` 는 건드리지 않는다).
 
 | 넣은 것 | 저장 위치 |
 |---|---|
-| 새 가게 | `state/new_shops/new1/`(`owner.json`, `procedure.md`, 가게 자료가 있으면 `store.md`·`shop_info.json`). 가게 번호는 코드가 붙인다 |
-| 고친 사장님 문장 | `state/<가게>/procedure.md`. 원문 대신 이걸 읽고, `reset --owner <가게>` 하면 지워져 원문으로 돌아간다 |
-| 직접 넣은 손님 문자 | `state/<가게>/web_events.json`(번호 M1, M2 …). 화면을 껐다 켜도 남는다 |
-| 가게 공유 기록 | `state/_shops/<가게>/`(일정표 `schedules.json`, 장부 `ledger.json`, 인계 `handoffs.jsonl`). 같은 가게 AI 직원들이 함께 쓴다. `reset --shop <가게>` 로 지운다 |
+| 새 직원·가게 | `state/new_shops/new1/` (`owner.json`, `procedure.md`, `store.md`·`shop_info.json`) |
+| 고친 사장님 문장 | `state/<직원>/procedure.md` (`reset --owner <직원>` 으로 원복) |
+| 직접 넣은 손님 문자 | `state/<직원>/web_events.json` (M1, M2 …) |
+| 직원 설정 | `state/<직원>/settings.json` (변경 기록 `log` 포함) |
+| 가게 공유 기록 | `state/_shops/<가게>/` (`schedules.json`, `ledger.json`, `handoffs.jsonl`) |
 
-화면이 받는 요청(모두 JSON, 이 컴퓨터에서만): `POST /api/shops` `{name, procedure, store}`, `POST /api/procedure?owner=<가게>` `{procedure}`, `POST /api/message?owner=<가게>` `{customer, text}`.
+화면 API(모두 로컬 `127.0.0.1` 전용): `GET /api/state?owner=<직원>`, `GET /api/manual?owner=<직원>` / `?shop=<가게>`, `POST /api/shops`, `POST /api/procedure`, `POST /api/message`, `POST /api/plan`, `POST /api/plan/restore`, `POST /api/next`, `POST /api/answer`, `POST /api/settings`.
 
-엔진은 `run`·`plan` 과 같다. 터미널에서 `y/n/c` 를 받던 자리에 화면 버튼을 끼웠을 뿐이라, 판단·가드레일·판례·계획서 저장·LangSmith trace 가 명령줄과 똑같이 남는다
-(`run:<가게>:<이벤트>`, `plan:<가게>`, `promote:<가게>:<판례>`). 명령줄과 같은 `state/` 를 쓰므로 `run --until F3` 으로 앞부분을 돌려 두고 화면에서 이어가도 되고, 처음부터 하려면 `reset` 후 다시 연다.
-화면에 보이는 흐름은 `state/<가게>/web_log.json` 에도 남아서 화면을 껐다 켜도 이어서 보인다.
+</details>
 
-- 파이썬 기본 웹 서버와 HTML 한 장(`src/flow_sentinel/web.py`, `web_page.html`)이다. 새로 설치하는 패키지가 없다.
-- 이 컴퓨터에서만 열린다(`127.0.0.1`). 다른 사이트가 몰래 버튼을 누르지 못하게 주소 이름과 요청 형식을 확인한다.
-- 한 번에 한 가지 일만 돈다(메시지 처리 중엔 받기 버튼이 잠긴다). `ANTHROPIC_API_KEY` 가 없으면 `web` 명령이 화면을 열지 않고 안내만 하고 끝난다.
+<details>
+<summary><strong>평가 · 30명 시험 · 배움 실험 · LangSmith Trace</strong></summary>
 
-### 직원 설정 (말투 메모, 감사·후기 답장)
+- **판단 평가 (`uv run flow-sentinel eval`)**: `data/eval/judge_cases.json`(함정 문자 19개)을 고정 계획서(`data/eval/plans/`)로 3회씩 돌려 코드가 채점한다. `--suite staff` 는 `data/eval/staff_cases.json`(일정·정산 10개), `--suite plan` 은 계획서 사례 질문이 숨은 빈칸을 짚는지 잰다. 결과는 [`results/eval/README.md`](results/eval/README.md).
+- **처음 보는 사장님 30명 시험 (`scripts/testset_eval.py`)**: `data/testset/` 의 30명을 계획서 → 가짜 사장님 답 → 승인 → 문자 5통까지 돌린다([`data/testset/criteria.md`](data/testset/criteria.md), [`results/testset/REPORT-7.md`](results/testset/REPORT-7.md)).
+  ```bash
+  uv run python scripts/testset_eval.py --only G01,G02,G03
+  uv run python scripts/testset_eval.py
+  uv run python scripts/testset_eval.py --rescore results/testset/<시각>
+  uv run python scripts/testset_eval.py --quality results/testset/<시각>
+  ```
+- **배움 실험 (`scripts/learn_eval.py`)**: 같은 시험 문자를 `이번만` vs `한정`으로 돌려 사장님 손을 코드로 센다([`data/learn/README.md`](data/learn/README.md)).
+  ```bash
+  uv run python scripts/learn_eval.py --runs 3
+  uv run python scripts/learn_eval.py --runs 1 --scene academy
+  ```
+- **LangSmith**: 프로젝트 `flow-sentinel` 에서 `plan:<직원>`, `run:<직원>:<이벤트>`, `promote:<직원>:<판례>` 이름으로 조회한다. 제출용 공개 링크와 JSON 목록은 [`traces/README.md`](traces/README.md).
 
-직원마다 두 칸이 있다. `state/<직원>/settings.json` 에 저장되고, 바꾼 기록(언제, 무엇에서 무엇으로)도 같은 파일의 `log` 에 남는다. `reset` 하면 같이 지워진다.
+</details>
 
-| 칸 | 뜻 | 기본 |
-|---|---|---|
-| 말투 메모 (`tone_note`) | 손님 문자의 말투·호칭·길이·이모티콘에만 쓴다. 메모 속 숫자·할인·약속은 사실이 아니라 문자에 못 쓴다(코드가 숫자 검사로 막는다). 행동 판단·일정·장부엔 안 쓴다 | 빈 글 |
-| 감사·후기 답장 (`thanks_reply`) | 켜면 감사·잡담 문자에 숫자 없는 짧은 답장 초안을 쓰고 **늘 승인 카드**를 거친다. 초안에 숫자가 있으면 코드가 막고 침묵으로 끝낸다. 같은 문자가 또 오면 켜져 있어도 침묵 | 끔(침묵) |
-
-- 둘 다 기본값이면 판단 프롬프트에 아무것도 덧붙지 않는다(지금까지의 평가 결과가 그대로 유효하다). 손님 문자를 보내지 않는 직원(일정·장부)에게는 켜도 안 붙는다.
-- 화면: 계획서 탭의 **직원 설정** 칸(그 직원이 일하는 중이면 저장을 거절). 명령: 위 `settings`. 설정을 바꿔도 계획서를 다시 승인받지 않는다.
-- 승인 카드에는 **코드가 확인한 것**이 따로 뜬다. 승인 카드를 띄우기 전에 코드가 돌려서 통과한 검사만 적는다(계획서가 낡지 않음, 중복 발송 아님, 건이 열려 있음, 초안 숫자마다 출처, 일정 겹침 수, 장부 금액의 출처 등). 맨 끝 줄은 늘 "문장 표현과 말투는 코드가 확인하지 않아요. 읽고 정해 주세요."다.
-- 화면의 **[매뉴얼 내려받기]**(계획서 탭)는 `manual --shop <가게>` 와 같은 글을 파일로 받는다. 화면에서 만든 직원도 같은 가게면 같이 묶인다. 한정 판례의 기한이 만든 날 기준으로 지났으면 적용 범위 끝에 "(기한 지남)"이 붙는다.
-
-화면이 받는 요청(추가): `POST /api/settings?owner=<직원>` `{tone_note?, thanks_reply?}`, `GET /api/manual?owner=<직원>` 또는 `GET /api/manual?shop=<가게>`(마크다운 파일).
-
-### `eval` 이 하는 일 (판단 평가)
-
-`data/eval/judge_cases.json` 에 함정 메시지 19개가 있다. 표기만 다른 재전송, 정정처럼 보이는 새 주문,
-'취소' 단어만 든 감사·문의, 고객이 사장님 허락을 주장, 응급 예외, 계획서에 없는 배달비·환불 구간 같은 것들이다.
-메시지마다 기대 행동(처리 / 침묵 / 물음 / 승인 요청)과, 필요하면 이어져야 할 건·대야 할(대면 안 되는) 판례가 적혀 있다.
-
-1. 메시지 한 통마다 빈 임시 폴더를 만들고, 고정 계획서(`data/eval/plans/<가게>.json`, 사장님 문장만 옮긴 것)를 승인된 것으로 넣는다.
-   plan 결과에 따라 판단이 흔들리지 않게, 평가는 **판단 하나만** 잰다.
-2. 앞서 처리한 메시지(seed)와 판례를 이력에 넣는다. 앞 메시지 사실은 실제처럼 분류 AI가 뽑는다.
-3. `run` 과 똑같은 판단 에이전트가 메시지를 판단한다. 보내려는 초안은 사장님 대역이 받아 적기만 하고 보내지 않는다.
-4. 채점은 코드가 한다(AI 채점 없음). 행동이 기대에 있고, 건 연결과 판례 인용까지 맞아야 정답.
-5. 같은 메시지를 3번 돌려 **판단 정확도**와 **3회 일치율**(매번 같은 행동)을 낸다. 표는 `results/eval/judge-<시각>.md`, 원본은 같은 이름 `.json`.
-
-`LANGSMITH_API_KEY` 가 있으면 평가셋이 LangSmith 데이터셋(`flow-sentinel-judge-<내용 지문>`)으로 올라가고
-`evaluate(num_repetitions=3)` 실험이 된다. smith.langchain.com → Datasets & Experiments 에서 실행마다 trace 와 점수를 볼 수 있다.
-키가 없거나 `--local` 이면 같은 채점을 로컬에서만 한다. 평가셋을 고치면 지문이 바뀌어 새 데이터셋이 생긴다(옛 점수와 안 섞인다).
-
-`--suite plan` 은 계획서 에이전트를 사례 질문(3~6개)까지만 돌리고, 그 질문이 `hidden_gaps.json`(사장님 문장의 숨은 빈칸)을
-짚었는지 채점 AI(Claude 한 번, `FLOW_SENTINEL_EVAL_JUDGE_MODEL` 로 변경)가 판정한다. 숨은 빈칸은 채점 AI만 보고 계획서 에이전트는 못 본다.
-
-비용 감: 판단 평가 한 번(19개 × 3회)은 판단 에이전트 실행 57번이다. 먼저 `--only` 와 `--reps 1` 로 몇 개만 돌려 보고 전체를 돌리면 좋다.
-
-### 처음 보는 사장님 30명 시험 (`scripts/testset_eval.py`)
-
-`data/testset/` 에 다른 AI(Gemini·ChatGPT)가 만든 사장님 30명이 있다. 한 명마다 사장님 문장, 가게 자료, 숨은 빈틈, 사장님 머릿속 답,
-손님 문자 5통과 기대 행동이 들어 있다. 스크립트는 사장님마다 빈 가게를 만들어 계획서 → 가짜 사장님 답(머릿속 답만 봄) → 승인 →
-손님 문자 5통 판단까지 실제 Claude 로 돌리고, `data/testset/criteria.md` 기준으로 채점한다. 결과는 `results/testset/<시각>/`.
-
-```bash
-uv run python scripts/testset_eval.py --only G01,G02,G03        # 몇 명만 (키는 .env)
-uv run python scripts/testset_eval.py                           # 30명 전체 (약 $8, LangSmith 추정)
-uv run python scripts/testset_eval.py --judge-only results/testset/<시각> --only G01,G12 --reps 3   # 계획서 고정, 판단만 3회
-uv run python scripts/testset_eval.py --rescore results/testset/<시각>                            # 다시 돌리지 않고 채점만
-```
-
-`.env` 가 다른 폴더에 있으면 `--env <경로>`. 결과와 해석은 `results/testset/REPORT*.md`.
-
-### 배움 실험: 같은 문자, 가르치기 전과 후 (`scripts/learn_eval.py`)
-
-같은 시험 문자(학원 3통, 꽃집 6통. 꽃집 주문 3통은 집계에서 뺀다)를 두 조건으로 돌려 사장님 손을 센다. 조건 가는 가르칠 때 판례 범위를 '이번만',
-조건 나는 '한정'(학원: 모든 손님 · 이번 주까지, 꽃집: 수진 님만)으로 고른다. 조건마다 깨끗한 임시 상태에서 고정 계획서(`data/eval/plans`)로 돈다.
-시험 문자의 사장님 대역은 코드(낱말 규칙)이고, 숫자는 판단 기록에서 센다. 자료와 세는 법은 [`data/learn/README.md`](data/learn/README.md).
-
-```bash
-uv run python scripts/learn_eval.py --runs 3                   # 두 장면 × 두 조건 × 3번 (약 $4, 추정. 키는 .env)
-uv run python scripts/learn_eval.py --runs 1 --scene academy   # 한 장면만 빨리
-```
-
-결과는 `results/learn/<시각>/` 의 `summary.md`(무거운 손 / 가벼운 손 / 범위 밖 인용 / 승인 없이 나간 문자 표)와 `results.json`(문자별 기록).
-
-### 제출용 trace (`traces`)
-
-`run` 을 LangSmith trace 를 켠 채 돌린 뒤 실행한다. 이벤트마다 가장 최근 실행 기록을 찾아 공개 링크(로그인 없이 보는 주소)를 만들고,
-AI가 부른 도구 순서와 결과를 `traces/<가게>-<이벤트>.json` 에, 목록을 `traces/README.md` 에 남긴다.
-판단 종류는 실행 기록(`state/<가게>/history.json`)에서 읽는다. 승인돼 실제로 보낸 건은 "정상", 나머지는 침묵·물음·거절·취소 등 기록 그대로다. 대회 필수 다섯 가지가 다 있는지도 표에 표시된다.
-
-```bash
-uv run flow-sentinel traces --owner flower          --events F1,F2,F3,F4,F5,F6   # 정상·침묵·거절, F5·F6 은 물음 → 사장님 답 → 다시 판단(F5 는 한정 판례로 반액 27,000원 승인)
-uv run flow-sentinel traces --owner flower_schedule --events FS1,FS3,FS4,FS5     # 일정 반영 승인·침묵, FS3 은 꽉 찬 시각 물음 → 사장님 답이 규칙으로
-uv run flow-sentinel traces --owner flower_ledger   --events FL1,FL3,FL4,FL5     # 장부 기록 승인·침묵, FL1 은 문자에 금액이 없어 공유 기록 금액으로 매출
-uv run flow-sentinel traces --owner academy         --events A2,A3,A4            # 취소(한정 판례)·정상, A4 는 환불 안내 초안 승인
-uv run flow-sentinel traces --owner new4            --events M1                  # 물음. 웹 화면에서 만든 연습용 일정 직원(state/new_shops, 저장소에 없음)
-```
-
-공개 링크를 만들지 않고 JSON 만 받으려면 `--no-share`.
-
-### LangSmith 에서 보기
-
-smith.langchain.com → Tracing Projects → `flow-sentinel` → 실행 이름 `plan:flower` / `plan:academy`,
-이벤트 재생은 `run:flower:F4` 처럼 `run:<가게>:<이벤트 번호>`, 판례를 규칙으로 올린 건 `promote:<가게>:<판례 번호>`.
-사람 답을 기다릴 때마다 기록이 나뉘어 남고, 같은 thread 로 묶인다.
-
-## 대회 조건 대조
+<details>
+<summary><strong>대회 최소 구현 6가지 대조</strong></summary>
 
 | 대회 조건 | 이 저장소에서 |
 |---|---|
-| ① 사용자 정의 (대상·목표·선호) | 대상은 **소상공인·1인 사업자(사장님), 업종 불문**. 목표·선호는 사장님마다 자기 문장으로 정한다. 시연 예시 두 사장님은 `data/owners/<가게>/owner.json` 의 `user` 칸에 대상·목표·선호를 하나씩 적었다(아래 표). 내용은 사장님 원문 `procedure.md` 에서 뽑았고(꽃집 선호의 이별·사고 예외만 사례 질문 답 `answers.plan.json` 에서) 원문은 그대로다. `uv run flow-sentinel status` 로도 보인다 |
-| ② 이벤트 입력 | 채팅이 아니라 고객 메시지 도착. `data/owners/<가게>/events/` 를 `run` 이 순서대로 재생 |
-| ③ Deep Agents 판단 | `create_deep_agent` 판단 에이전트가 읽기 도구(`read_plan`·`read_history`·`read_precedents`·`lookup`)로 상태를 먼저 확인 |
-| ④ 바로 쓰는 결과 | 견적·선금 안내·보강 안내 회신 초안, 정정이면 바뀐 점 요약, 버전별 계획서 |
-| ⑤ 통제 (침묵 + 승인) | 중복·인사·끝난 건엔 침묵(사유 기록), 밖으로 나가는 문자는 전부 승인 화면(승인/거절/취소), 거절·취소는 판례로 남아 다음 판단에 반영 |
-| ⑥ 기록 | 판단마다 행동·사유·근거 조항·판례 번호가 `state/<가게>/history.json` 에, 사장님 거절·취소·물음 답은 판례로 `state/<가게>/precedents.json` 에 남는다. `LANGSMITH_TRACING=true` 와 `LANGSMITH_API_KEY` 가 있으면 입력·도구 호출·결과가 LangSmith 프로젝트 `flow-sentinel` 에 trace 로 남고(`run:<가게>:<이벤트>`), `traces` 명령이 그 기록을 `traces/<가게>-<이벤트>.json` 과 공개 링크로 정리한다 |
+| ① 사용자 (대상·목표·선호) | 소상공인·1인 사업자. 사장님이 자기 문장(`procedure.md`, `owner.json`)으로 목표·선호를 정한다(`uv run flow-sentinel status`) |
+| ② 이벤트 입력 | 손님 문자 도착. `data/owners/<직원>/events/` 순차 재생과 화면 직접 입력 |
+| ③ Deep Agents 판단 + 읽기 도구 | `create_deep_agent` 세 에이전트. `read_plan`·`read_history`·`read_precedents`·`lookup`·`read_shop_records` 등 읽기 도구와 계산 도구 4종 |
+| ④ 바로 쓰는 결과 | 근거 조항이 붙은 답장 초안, 정정 시 바뀐 점, 일정표·장부 반영안, 버전별 계획서, 가게 매뉴얼 한 장 |
+| ⑤ 통제 (침묵 + 승인) | 중복·인사·끝난 건 침묵(이유 기록). 문자·일정·장부는 전부 `interrupt_on` 승인 뒤 실행. 거절·취소는 재시도 없음 |
+| ⑥ 기록 | `state/<직원>/history.json`, `precedents.json`, LangSmith trace, [`traces/README.md`](traces/README.md) (18건 <!-- 2차 -->) |
 
-6가지 조건과 별개인 제출 요구: 로컬 재현은 위 "처음부터 재현하기". 외부 DB·절대경로 없음.
+</details>
 
-**제품의 사용자**: 직원 없이 손님 연락을 직접 받는 소상공인·1인 사업자. 꽃집·학원은 같은 엔진으로 업종이 달라도 돌아간다는 걸 보여주는 시연 예시다.
-
-| 시연 예시 | 대상 | 목표 | 선호 |
-|---|---|---|---|
-| 꽃집 (`flower`) | 동네 꽃집 사장님. 손님 문의·주문·취소 문자를 직접 받는다 | 꽃 문의에 사장님 규칙대로 견적·선금 안내 초안을 만들고, 재전송·인사엔 침묵, 돈이 걸린 답장은 승인 뒤에만 보낸다 | 15만 원 넘으면 선금 30%, 당일 취소는 원래 환불 불가지만 기분 안 상하게, 이별·사고처럼 어쩔 수 없는 예외 상황이면 사장님이 예외를 정함, 2시간 안 급한 주문은 꼭 사장님 확인, 연락처·리본 문구는 꼭 묻기 |
-| 학원 (`academy`) | 강사 두 명을 둔 동네 보습학원 원장님. 학부모 상담·결석·환불 연락을 직접 받는다 | 상담·보강·환불 문의를 원장님 기준대로 처리하고, 환불 금액·보강 시간처럼 예민한 건 원장님 확인 뒤에만 보낸다 | 학부모 연락은 부드럽게, 보강은 수업 24시간 전 연락만, 환불 처리는 꼭 원장님께, 보강 시간은 담당 쌤 먼저 확인 |
-
-선호를 바꾸는 방법은 `procedure.md` 문장을 고치는 것이다. 문장이 바뀌면 계획서가 낡음(stale)으로 표시되고, `plan` 으로 새 계획서를 승인받기 전까지 처리·발송이 막힌다.
-
-## 테스트
-
-Claude 를 부르지 않는다(키·네트워크 불필요). 대본대로 도구를 부르는 가짜 모델로 진짜 deepagents 흐름(멈춤·재개)을 돌린다.
-
-```bash
-uv run pytest
-```
-
-## 폴더
+<details>
+<summary><strong>폴더 구조</strong></summary>
 
 | 위치 | 내용 |
 |---|---|
-| `src/flow_sentinel/` | 코드. `plan_agent.py`(계획서 에이전트), `storage.py`(버전·해시), `review.py`(사장님 답 받기), `cli.py` |
-| | 2단계: `judge_agent.py`(이벤트 판단 에이전트와 도구), `calc.py`(금액·환불액·비율 금액·시간 계산), `numbers.py`(한국어 숫자 뽑기), `linking.py`(중복·정정 연결), `guardrails.py`(가드레일), `history.py`(이력·판례) |
-| | 3단계: `runner.py`(이벤트 재생, 승인 화면, 거절·취소 기록) |
-| | 판례를 규칙으로: `promote.py`(판례 반영안 만들기, 바뀐 조항 검사·화면) |
-| | 4단계: `evals.py`(판단·빈칸 평가와 채점, LangSmith 실험), `traces.py`(공개 trace 내보내기) |
-| | 4.5단계: `web.py`(시연용 웹 화면 서버, 화면 버튼을 '사장님 역할'로 엔진에 끼움), `web_page.html`(화면 한 장) |
-| `data/eval/` | 평가셋: 함정 메시지(`judge_cases.json`)와 평가용 고정 계획서(`plans/`) |
-| `results/eval/` | `eval` 결과 표(.md)와 원본(.json). 제출 근거로 남길 결과만 커밋한다 |
-| `data/testset/`, `scripts/testset_eval.py`, `results/testset/` | 처음 보는 사장님 30명 시험셋·채점 기준, 시험 스크립트, 결과와 보고서(`REPORT*.md`). 결과 폴더의 `work/`(임시 가게·상태)는 커밋하지 않는다 |
-| `data/learn/`, `scripts/learn_eval.py`, `results/learn/` | 배움 실험(같은 문자, 가르치기 전과 후)의 장면·시험 문자·대역 규칙, 실험 스크립트, 결과 ([설명](data/learn/README.md)) |
-| `traces/` | `traces` 가 만든 제출용 trace 목록과 JSON |
-| `data/owners/` | 두 사장님 예제 데이터 ([설명](data/README.md)) |
-| `tests/` | LLM 없이 도는 테스트 |
+| `src/flow_sentinel/` | `plan_agent.py`(계획서 에이전트), `judge_agent.py`(판단 에이전트), `promote.py`(판례 반영), `runner.py`(실행·승인 게이트), `scope.py`(배운 것·적용 범위), `calc.py`·`numbers.py`·`linking.py`·`guardrails.py`(코드 계산·검사), `storage.py`·`history.py`·`shop_store.py`·`settings.py`·`manual.py`(저장·공유 기록·매뉴얼), `evals.py`·`traces.py`·`fake_owner.py`(평가·기록), `web.py`·`web_page.html`(웹 화면), `cli.py` |
+| `data/` | `owners/`(꽃집·학원 시연, [`data/README.md`](data/README.md)), `eval/`(함정 평가셋), `testset/`(30명 시험셋), `learn/`(배움 실험, [`data/learn/README.md`](data/learn/README.md)) |
+| `results/` | `eval/`(판단·새 직원 평가), `learn/`(배움 실험), `testset/`(30명 시험 보고서), `manual/`(시연 가게 매뉴얼) |
+| `traces/` | 제출용 LangSmith 공개 링크 목록([`traces/README.md`](traces/README.md))과 실행 기록 JSON |
+| `docs/` | 10쪽 제출 설명서([`docs/SUBMISSION.md`](docs/SUBMISSION.md))와 화면 캡처(`docs/images/`) |
+| `tests/` | 키 없이 도는 테스트 503개 |
+| `plan/` | 목표·계획 문서([`plan/GOAL.md`](plan/GOAL.md), [`plan/PLAN.md`](plan/PLAN.md)) |
 | `spikes/hitl/` | 승인 대기 동작을 확인한 실험 (제품 코드 아님) |
-| `plan/` | 목표·계획 문서 |
+
+</details>
