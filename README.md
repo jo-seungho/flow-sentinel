@@ -304,7 +304,7 @@ AI가 부른 도구 순서와 결과를 `traces/<가게>-<이벤트>.json` 에, 
 판단 종류는 실행 기록(`state/<가게>/history.json`)에서 읽는다. 승인돼 실제로 보낸 건은 "정상", 나머지는 침묵·물음·거절·취소 등 기록 그대로다. 대회 필수 다섯 가지가 다 있는지도 표에 표시된다.
 
 ```bash
-uv run flow-sentinel traces --owner flower          --events F1,F2,F3,F4,F5,F6   # 정상·침묵·거절, F5·F6 은 물음 → 사장님 답 → 다시 판단(F5 는 한정 판례로 반액 27,000원 승인)
+uv run flow-sentinel traces --owner flower          --events F1,F2,F3,F4,F5,F6   # 정상·침묵·거절, F5·F6 은 물음 → 사장님 답 → 다시 판단(F5 는 한정 판례로 반액 27,000원 승인, F6 은 사장님 답이 규칙이 되어 침묵)
 uv run flow-sentinel traces --owner flower_schedule --events FS1,FS3,FS4,FS5     # 일정 반영 승인·침묵, FS3 은 꽉 찬 시각 물음 → 사장님 답이 규칙으로
 uv run flow-sentinel traces --owner flower_ledger   --events FL1,FL3,FL4,FL5     # 장부 기록 승인·침묵, FL1 은 문자에 금액이 없어 공유 기록 금액으로 매출
 uv run flow-sentinel traces --owner academy         --events A2,A3,A4            # 취소(한정 판례)·정상, A4 는 환불 안내 초안 승인
