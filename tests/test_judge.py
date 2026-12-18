@@ -361,6 +361,59 @@ def test_draft_may_mention_date_of_customers_existing_order(tmp_path):
     assert s.send_problems("12/16 주문 건은 선금 확인 뒤 안내드릴게요.", ["C2"], check_approval=False)
 
 
+def f6_after_f3(owner, state, ev, customer=None):
+    """민지 님 F1(꽃다발 4개) → F3 정정(꽃바구니 2개)을 처리해 두고, F6("확정 문자 보내주세요")을 판단 기록까지 마친 세션.
+    customer 를 주면 F6 을 그 손님이 보낸 것으로 바꾼다. F6 글에는 수량이 없고, 이번 판단에서 계산 도구도 부르지 않는다."""
+    handle_f1(owner, state, ev)
+    quote = {**F1_QUOTE, "items": [{"name": "꽃바구니", "qty": 2}]}
+    run(owner, state, ev["F3"], READ + [("calc_quote", quote),
+        ("record_decision", {"action": "처리", "reason": "품목 정정", "clause_ids": ["C1"]})])
+    f6 = ev["F6"] if customer is None else ev["F6"].model_copy(update={"customer": customer})
+    s, tools = session_and_tools(owner, state, f6)
+    for name in ("read_plan", "read_history", "read_precedents", "classify_message", "link_message"):
+        tools[name].invoke({})
+    tools["record_decision"].invoke({"action": "승인 요청", "reason": "확정 문자 요청", "clause_ids": ["C2"]})
+    return s
+
+
+F6_DRAFT = "민지 님, 꽃바구니 2개 주문 건은 사장님 확인 뒤 확정 안내드릴게요."
+
+
+def test_draft_may_mention_count_of_customers_existing_order(tmp_path):
+    """2026-12-18 실제 실행 F6: 같은 손님이 앞 문자(F3)에서 바꾼 '꽃바구니 2개'를 초안에 다시 쓰면
+    '코드가 계산하지 않은 값'으로 막혔다. 이 손님의 건 기록에 남은 수량은 다시 쓸 수 있다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s = f6_after_f3(owner, state, ev)
+    assert s.send_problems(F6_DRAFT, ["C2"], check_approval=False) == []
+    # 승인 카드의 '코드가 확인한 것'에는 이 수량의 출처가 사람 말로 보인다
+    checks = s.action_checks("send_message", {"text": F6_DRAFT, "clause_ids": ["C2"]})
+    assert any("2개" in c["detail"] and "이 손님의 이전 건 기록" in c["detail"] for c in checks), checks
+
+
+def test_count_of_other_customers_case_is_blocked(tmp_path):
+    """앞선 건이 다른 손님 것이면 그 수량은 근거가 아니다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s = f6_after_f3(owner, state, ev, customer="수진 님")
+    assert s.send_problems(F6_DRAFT, ["C2"], check_approval=False) == [
+        "초안의 2개 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요"]
+
+
+def test_count_in_no_case_is_blocked(tmp_path):
+    """어느 건에도 없는 수량은 여전히 막힌다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s = f6_after_f3(owner, state, ev)
+    assert s.send_problems(F6_DRAFT.replace("2개", "3개"), ["C2"], check_approval=False) == [
+        "초안의 3개 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요"]
+
+
+def test_amount_of_customers_existing_order_is_not_widened(tmp_path):
+    """수량만 넓혔다. 앞선 건(F3)에서 계산했지만 이번 판단에서 계산하지 않은 금액은 고치기 전과 똑같이 판정된다."""
+    owner, state, ev = setup_shop(tmp_path, "flower")
+    s = f6_after_f3(owner, state, ev)
+    assert s.send_problems("합계는 120,000원이에요.", ["C2"], check_approval=False) == [
+        "초안의 120,000원 은(는) 코드가 계산하거나 계획서에 있는 값이 아니에요"]
+
+
 # ---------------- codex 검토 반영 (12/14) ----------------
 
 
