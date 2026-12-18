@@ -12,8 +12,8 @@
     --card: #ffffff;
     --surface: #f7faff;
     --ink: #1e293b;
-    --ink-2: #475569;
-    --muted: #64748b;
+    --ink-2: #3b4a62;
+    --muted: #516178;
     --line: #e2ebf6;
     --line-strong: #cddcef;
 
@@ -141,7 +141,7 @@
     line-height: 1.2;
   }
   button.brand-btn[aria-pressed="true"] .brand-text h1 { color: var(--sky-ink); }
-  .brand-text p { margin: 2px 0 0; font-size: 12px; color: var(--muted); font-weight: 500; }
+  .brand-text p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); font-weight: 500; }
 
   .rail-scroll {
     flex: 1;
@@ -185,7 +185,7 @@
     text-overflow: ellipsis;
   }
   .shop-box-cnt {
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 800;
     background: #ffffff;
     border: 1px solid var(--sky-bd);
@@ -266,7 +266,7 @@
     text-overflow: ellipsis;
   }
   .emp-pill {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     padding: 1px 7px;
     border-radius: 999px;
@@ -377,13 +377,24 @@
   .status.busy::before {
     content: "";
     display: inline-block;
-    width: 8px;
-    height: 8px;
+    width: 11px;
+    height: 11px;
     border-radius: 50%;
-    background: var(--peach);
-    animation: blink 1s infinite;
+    border: 2px solid var(--peach-bd);
+    border-top-color: var(--peach);
+    animation: spin 1.1s linear infinite;
+    flex-shrink: 0;
   }
-  @keyframes blink { 50% { opacity: .25; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    .status.busy::before {
+      animation: none;
+      border: none;
+      width: 8px;
+      height: 8px;
+      background: var(--peach);
+    }
+  }
 
   .trust-pill {
     display: inline-flex;
@@ -546,7 +557,30 @@
     padding-top: 10px;
     border-top: 1px solid var(--line);
     display: flex;
-    justify-content: flex-end;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .demo-foot.is-end { justify-content: flex-end; }
+  .manual-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  button.btn-manual {
+    padding: 6px 11px;
+    font-size: 13px;
+    font-weight: 700;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--sky-bd);
+    color: var(--sky-ink);
+  }
+  button.btn-manual:hover:not(:disabled) {
+    background: var(--sky-bg);
+    border-color: var(--sky);
   }
   button.link-go {
     border: none;
@@ -645,7 +679,7 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(315px, 38%) minmax(440px, 62%);
+    grid-template-columns: minmax(300px, 38fr) minmax(0, 62fr);
     gap: 16px;
   }
   .card-panel {
@@ -656,6 +690,7 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
+    min-width: 0;
     overflow: hidden;
   }
 
@@ -733,7 +768,7 @@
   }
   button.filter-btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 
-  .inbox-list { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .inbox-list { flex: 1; min-height: 90px; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 
   /* 고객/거래처별 아코디언 그룹 */
   .cust-group {
@@ -780,7 +815,7 @@
     flex-shrink: 0;
   }
   .cust-head-name { font-size: 14px; font-weight: 800; color: var(--ink); line-height: 1.25; }
-  .cust-head-meta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .cust-head-meta { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .cust-head-right { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
   .chev { color: var(--muted); font-size: 12px; margin-left: 2px; }
   .cust-items { padding: 7px 8px; display: flex; flex-direction: column; gap: 6px; background: #ffffff; }
@@ -814,7 +849,7 @@
   }
   .msg-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .msg-row-meta { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 700; color: var(--ink); min-width: 0; }
-  .msg-row-time { font-size: 12px; color: var(--muted); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  .msg-row-time { font-size: 12.5px; color: var(--muted); flex-shrink: 0; font-variant-numeric: tabular-nums; }
   .msg-row-preview {
     font-size: 13.2px;
     color: var(--ink-2);
@@ -831,9 +866,9 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 11.8px;
+    font-size: 12.5px;
     font-weight: 700;
-    padding: 2px 8px;
+    padding: 2px 9px;
     border-radius: 999px;
     white-space: nowrap;
   }
@@ -847,9 +882,9 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 600;
-    padding: 2px 8px;
+    padding: 2px 9px;
     border-radius: 999px;
     border: 1px solid var(--line-strong);
     background: var(--surface);
@@ -899,11 +934,12 @@
     border-radius: 13px;
     background: var(--bg);
     border: 1px solid var(--line);
+    flex-wrap: wrap;
   }
   button.seg-btn {
     border: none;
     background: transparent;
-    padding: 6px 13px;
+    padding: 6px 12px;
     border-radius: 9px;
     font-size: 13.5px;
     font-weight: 600;
@@ -920,7 +956,7 @@
     box-shadow: 0 1px 4px rgba(30, 58, 138, 0.08);
   }
   .seg-cnt {
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 700;
     padding: 1px 7px;
     border-radius: 999px;
@@ -930,6 +966,7 @@
   }
   button.seg-btn[aria-selected="true"] .seg-cnt { background: var(--sky-bg); color: var(--sky-ink); }
   .seg-cnt.warn { background: var(--rose-bg); color: var(--rose-ink); }
+  .seg-cnt.on { background: var(--mint-bg); color: var(--mint-ink); }
 
   .right-body { flex: 1; overflow-y: auto; padding: 20px 22px 24px; }
 
@@ -984,7 +1021,7 @@
     margin-bottom: 16px;
     white-space: pre-wrap;
   }
-  .bubble-label { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 5px; display: flex; align-items: center; gap: 6px; }
+  .bubble-label { font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 5px; display: flex; align-items: center; gap: 6px; }
 
   .reason-card {
     background: var(--surface);
@@ -1048,19 +1085,27 @@
 
   details.trace-box {
     margin-top: 10px;
-    border: 1px solid var(--line);
+    border: 1px solid var(--line-strong);
     border-radius: 12px;
     background: var(--surface);
-    padding: 9px 14px;
+    padding: 10px 14px;
   }
   details.trace-box summary {
-    cursor: pointer; font-size: 13px; font-weight: 700; color: var(--muted);
+    cursor: pointer; font-size: 13.5px; font-weight: 700; color: var(--ink-2);
     list-style: none; display: flex; align-items: center; gap: 6px;
   }
   details.trace-box summary::-webkit-details-marker { display: none; }
+  details.trace-box summary::after {
+    content: "▾";
+    margin-left: auto;
+    font-size: 12.5px;
+    color: var(--muted);
+    transition: transform .15s ease;
+  }
+  details.trace-box[open] summary::after { transform: rotate(180deg); }
   .step-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-  .step-pill { font-size: 12.5px; padding: 3px 9px; border-radius: 8px; background: var(--card); border: 1px solid var(--line-strong); color: var(--ink-2); }
-  .trace-raw { margin-top: 8px; font-size: 12.5px; color: var(--muted); white-space: pre-wrap; line-height: 1.5; border-top: 1px dashed var(--line); padding-top: 8px; }
+  .step-pill { font-size: 13px; padding: 3px 9px; border-radius: 8px; background: var(--card); border: 1px solid var(--line-strong); color: var(--ink-2); }
+  .trace-raw { margin-top: 8px; font-size: 13px; color: var(--muted); white-space: pre-wrap; line-height: 1.55; border-top: 1px dashed var(--line); padding-top: 8px; }
 
   /* ---------- 계획서 탭 (상단 버전 전환·복원 + 조항 필터) ---------- */
   .stale-banner {
@@ -1180,32 +1225,122 @@
   }
   .flash-target { animation: flashRing 2.2s ease; }
 
-  /* ---------- 판례 탭 (원문 링크 + 원문 상황) ---------- */
-  .prec-list { display: flex; flex-direction: column; gap: 11px; }
+  /* ---------- 판례 탭 (사장님 원문 최우선 + 배운 것 + 예외 조항 + 적용 범위) ---------- */
+  .prec-list { display: flex; flex-direction: column; gap: 13px; }
   .precedent {
-    border: 1px solid var(--line);
+    border: 1.5px solid var(--line-strong);
     border-radius: var(--radius-md);
-    padding: 15px 17px;
+    padding: 16px 18px;
     background: var(--card);
     display: flex;
     flex-direction: column;
-    gap: 9px;
+    gap: 10px;
   }
   .precedent.promoted { background: var(--lilac-soft); border-color: var(--lilac-bd); }
+  .precedent.is-expired { background: #f8fafc; border-color: var(--slate-bd); }
   .prec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .prec-id { font-size: 12.5px; font-weight: 800; padding: 2px 9px; border-radius: 999px; background: var(--lilac-bg); color: var(--lilac-ink); }
-  .prec-reason { font-size: 15px; font-weight: 700; color: var(--ink); line-height: 1.55; }
-  .prec-sit {
-    font-size: 13px;
+  .prec-reason-wrap {
+    border-left: 3.5px solid var(--sky);
+    padding: 4px 0 4px 13px;
+  }
+  .precedent.promoted .prec-reason-wrap { border-left-color: var(--lilac); }
+  .precedent.is-expired .prec-reason-wrap { border-left-color: var(--muted); }
+  .prec-reason-lbl {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--muted);
+    margin-bottom: 3px;
+  }
+  .prec-reason { font-size: 16.5px; font-weight: 800; color: var(--ink); line-height: 1.52; letter-spacing: -0.01em; }
+  .prec-lesson {
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 11px;
+    padding: 10px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .prec-lesson-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .prec-lesson-title { font-size: 12.5px; font-weight: 800; color: var(--ink-2); }
+  .prec-lesson-text { font-size: 14px; color: var(--ink); line-height: 1.55; }
+  .prec-meta-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .scope-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12.8px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--slate-bg);
     color: var(--ink-2);
-    background: rgba(255, 255, 255, 0.78);
+  }
+  .scope-pill.is-rule { background: var(--lilac-bg); border-color: var(--lilac-bd); color: var(--lilac-ink); }
+  .scope-pill.is-limited { background: var(--mint-soft); border-color: var(--mint-bd); color: var(--mint-ink); }
+  .scope-pill.is-expired { background: var(--rose-soft); border-color: var(--rose-bd); color: var(--rose-ink); }
+  .prec-sit {
+    font-size: 13.5px;
+    color: var(--ink-2);
+    background: rgba(255, 255, 255, 0.85);
     border: 1px solid var(--line);
     border-radius: 10px;
-    padding: 8px 11px;
-    line-height: 1.5;
+    padding: 9px 12px;
+    line-height: 1.52;
   }
-  .prec-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
+  .prec-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 4px; border-top: 1px solid var(--line); }
   .prec-links { display: flex; gap: 7px; flex-wrap: wrap; }
+
+  /* ---------- 직원 설정 독립 탭 ---------- */
+  .settings-wrap { display: flex; flex-direction: column; gap: 14px; }
+  .settings-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .settings-head h3 { margin: 0 0 4px; font-size: 16.5px; font-weight: 800; color: var(--ink); }
+  .settings-head p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+  .setting-item {
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    padding: 15px 17px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .setting-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .setting-item-title { font-size: 14.5px; font-weight: 800; color: var(--ink); }
+  .setting-val {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 11px 13px;
+    font-size: 14.5px;
+    color: var(--ink);
+    white-space: pre-wrap;
+    line-height: 1.55;
+  }
+  .setting-val.is-empty { color: var(--muted); }
+  .setting-help { font-size: 13.5px; color: var(--muted); line-height: 1.52; }
+  .setting-count { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .setting-unused {
+    border: 1.5px dashed var(--line-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    padding: 22px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .setting-unused h4 { margin: 0; font-size: 15.5px; font-weight: 800; color: var(--ink); }
+  .setting-unused p { margin: 0; font-size: 14px; color: var(--ink-2); line-height: 1.58; }
 
   /* ---------- 가게 공유 기록 탭 ---------- */
   .shared-sec { margin-bottom: 22px; }
@@ -1288,7 +1423,7 @@
   .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .field { margin: 14px 0; }
   .field > label { display: block; font-weight: 700; font-size: 14px; margin-bottom: 6px; color: var(--ink); }
-  .field .help { font-size: 13px; color: var(--muted); margin-top: 5px; line-height: 1.45; }
+  .field .help { font-size: 13.5px; color: var(--muted); margin-top: 5px; line-height: 1.5; }
   input[type="text"], select, textarea {
     width: 100%;
     font: inherit;
@@ -1365,16 +1500,172 @@
   .modal h3 { margin: 0 0 5px; font-size: 19px; font-weight: 800; color: var(--ink); }
   .modal .sub { color: var(--muted); font-size: 13.5px; margin-bottom: 16px; }
   .modal .row { margin: 13px 0; }
-  .modal .label { font-size: 12.5px; font-weight: 700; color: var(--muted); margin-bottom: 5px; }
+  .modal .label { font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 5px; }
   .draft {
     border: 2px solid var(--sky); border-radius: 13px; padding: 14px 16px;
-    white-space: pre-wrap; background: #f5f9ff; font-size: 15px; line-height: 1.6; color: var(--ink);
+    white-space: pre-wrap; background: #ffffff; font-size: 15px; line-height: 1.6; color: var(--ink);
   }
-  .draft.t-record_schedule { border-color: var(--mint); background: var(--mint-soft); }
-  .draft.t-record_ledger { border-color: var(--lilac); background: var(--lilac-soft); }
+  .draft.t-record_schedule { border-color: var(--mint); background: #ffffff; }
+  .draft.t-record_ledger { border-color: var(--lilac); background: #ffffff; }
+
+  /* 승인 카드: AI가 쓴 내용 vs 코드가 확인한 것 시각 분리 */
+  .card-zone {
+    border-radius: 15px;
+    padding: 15px 17px;
+    margin: 14px 0;
+  }
+  .card-zone.ai-zone {
+    background: #f5f9ff;
+    border: 1.5px solid var(--sky-bd);
+  }
+  .card-zone.code-zone {
+    background: #f8fafc;
+    border: 1.5px solid #cbd5e1;
+  }
+  .zone-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .zone-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 800;
+    padding: 3px 10px;
+    border-radius: 999px;
+  }
+  .ai-zone .zone-badge { background: var(--sky-bg); color: var(--sky-ink); border: 1px solid var(--sky-bd); }
+  .code-zone .zone-badge { background: #e2e8f0; color: #1e293b; border: 1px solid #cbd5e1; }
+  .zone-sub { font-size: 13px; color: var(--muted); }
+  .ai-zone .row:first-of-type { margin-top: 0; }
+  .ai-zone .row:last-child { margin-bottom: 0; }
+  .checks-list { display: flex; flex-direction: column; gap: 7px; }
+  .check-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 8px 11px;
+    border-radius: 10px;
+    background: #ffffff;
+    border: 1px solid var(--line);
+    font-size: 13.8px;
+    line-height: 1.5;
+  }
+  .check-ico {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+    background: var(--mint-bg);
+    color: var(--mint-ink);
+  }
+  .check-body { flex: 1; min-width: 0; }
+  .check-label { font-weight: 800; color: var(--ink); margin-right: 6px; }
+  .check-detail { color: var(--ink-2); }
+  .check-row.is-unchecked {
+    margin-top: 4px;
+    background: var(--slate-bg);
+    border: 1.5px dashed #94a3b8;
+  }
+  .check-row.is-unchecked .check-ico {
+    background: #e2e8f0;
+    color: var(--ink-2);
+  }
+  .check-row.is-unchecked .check-label { color: var(--ink-2); }
+  .check-row.is-unchecked .check-detail { color: var(--muted); }
+
+  /* 범위 물음 카드 ("어디까지 적용할까요?") */
+  .scope-compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 12px 0;
+  }
+  .scope-box {
+    border-radius: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .scope-box.is-owner {
+    background: var(--butter-soft);
+    border-color: var(--butter-bd);
+  }
+  .scope-box-lbl { font-size: 12.5px; font-weight: 800; color: var(--muted); }
+  .scope-box.is-owner .scope-box-lbl { color: var(--butter-ink); }
+  .scope-box-txt { font-size: 14px; color: var(--ink); line-height: 1.55; white-space: pre-wrap; }
+  .scope-choices { display: flex; flex-direction: column; gap: 8px; }
+  .scope-opt {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 13px;
+    border: 1.5px solid var(--line-strong);
+    background: var(--card);
+    cursor: pointer;
+    transition: all .14s ease;
+  }
+  .scope-opt:hover { border-color: var(--sky); background: var(--surface); }
+  .scope-opt.is-picked { border-color: var(--sky); background: var(--sky-bg); box-shadow: 0 2px 8px rgba(59, 130, 246, 0.12); }
+  .scope-opt input[type="radio"] { margin-top: 3px; accent-color: var(--sky); width: 16px; height: 16px; flex-shrink: 0; }
+  .scope-opt-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .scope-opt-title { font-size: 14.5px; font-weight: 800; color: var(--ink); }
+  .scope-opt-desc { font-size: 13px; color: var(--ink-2); margin-top: 2px; line-height: 1.45; }
+  .ai-rec-pill {
+    font-size: 11.8px;
+    font-weight: 800;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--lilac-bg);
+    color: var(--lilac-ink);
+    border: 1px solid var(--lilac-bd);
+  }
+  .scope-limited {
+    margin-top: 10px;
+    padding: 14px 16px;
+    border-radius: 13px;
+    background: var(--surface);
+    border: 1px solid var(--sky-bd);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .pill-radios { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill-radio {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 11px;
+    border: 1.5px solid var(--line-strong);
+    background: var(--card);
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .pill-radio:hover { border-color: var(--sky); }
+  .pill-radio.is-picked { border-color: var(--sky); background: var(--sky-bg); color: var(--sky-ink); font-weight: 700; }
+  .pill-radio input[type="radio"] { accent-color: var(--sky); margin: 0; }
+
   .payload-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .payload-cell { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; }
-  .payload-k { font-size: 12px; font-weight: 700; color: var(--muted); }
+  .payload-k { font-size: 12.5px; font-weight: 700; color: var(--muted); }
   .payload-v { font-size: 14.5px; font-weight: 700; color: var(--ink); margin-top: 2px; font-variant-numeric: tabular-nums; }
   .payload-v.is-won { font-size: 16px; color: var(--lilac-ink); }
   .reason-box { margin-top: 14px; padding: 15px 16px; border-radius: 14px; background: var(--peach-soft); border: 1px solid var(--peach-bd); }
@@ -1384,13 +1675,15 @@
   .diff-old { background: var(--rose-soft); border: 1px solid var(--rose-bd); border-radius: 10px; padding: 10px 12px; margin: 6px 0; text-decoration: line-through; color: var(--rose-ink); font-size: 14px; }
   .case { margin: 14px 0; padding: 12px 14px; border-radius: 13px; background: var(--surface); border: 1px solid var(--line); }
   .case .q { font-weight: 700; font-size: 14.5px; color: var(--ink); }
-  .case .why { font-size: 13px; color: var(--muted); margin: 4px 0 8px; }
+  .case .why { font-size: 13.5px; color: var(--muted); margin: 4px 0 8px; }
 
   @media (max-width: 1120px) {
-    .split { grid-template-columns: 1fr; overflow-y: auto; }
-    .canvas-body { overflow-y: auto; }
-    .card-panel { overflow: visible; }
-    .inbox-list, .right-body { max-height: 520px; }
+    aside.rail { width: 236px; flex: 0 0 236px; }
+    .canvas-body { overflow-y: auto; padding: 14px 18px 24px; }
+    .split { display: flex; flex-direction: column; flex: none; overflow: visible; gap: 16px; }
+    .card-panel { flex: none; overflow: hidden; }
+    .inbox-list { max-height: 360px; overflow-y: auto; }
+    .right-body { max-height: none; overflow: visible; }
     .kpi-grid, .how-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .demo-grid { grid-template-columns: 1fr; }
   }
@@ -1399,7 +1692,7 @@
     aside.rail { width: 100%; flex: none; border-right: none; border-bottom: 1px solid var(--line-strong); }
     .rail-scroll { max-height: 240px; }
     .workspace { overflow: visible; }
-    .form-grid-2, .cap-grid, .payload-grid, .how-grid { grid-template-columns: 1fr; }
+    .form-grid-2, .cap-grid, .payload-grid, .how-grid, .scope-compare { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -1433,6 +1726,10 @@
         <span class="trust-pill safe" id="trust-pill" hidden></span>
         <span class="status" id="status"></span>
         <span class="done-pill" id="done-pill" hidden></span>
+        <span class="manual-group" id="manual-group" hidden>
+          <button id="btn-manual-owner" class="btn-manual" type="button"></button>
+          <button id="btn-manual-shop" class="btn-manual" type="button"></button>
+        </span>
         <button id="btn-plan" type="button" hidden>계획서 만들기</button>
         <button id="btn-next" class="primary" type="button" hidden>준비된 문자 받기</button>
       </div>
@@ -1588,7 +1885,7 @@ let actionFilter = "전체";
 let inboxView = "grouped"; // grouped(고객/거래처별 아코디언) | flat(시간순)
 let inboxQuery = "";
 let expandedCustomers = new Set();
-let rightTab = "detail"; // detail | plan | prec | shared
+let rightTab = "detail"; // detail | plan | prec | shared | settings
 let viewingPlanVer = null; // null 이면 현재 적용 안, 숫자면 지난 안 원문 미리보기
 let clauseFilter = "all"; // all | approval | precedent
 let directOpen = false;
@@ -1627,6 +1924,9 @@ const ICONS = {
   left: [["path", { d: "M15 6l-6 6 6 6" }]],
   right: [["path", { d: "M9 6l6 6-6 6" }]],
   history: [["path", { d: "M3 12a9 9 0 1 0 3-6.7L3 8" }], ["path", { d: "M3 3v5h5" }], ["path", { d: "M12 7v5l3 2" }]],
+  download: [["path", { d: "M12 4v11" }], ["path", { d: "M8 11l4 4 4-4" }], ["path", { d: "M4 19h16" }]],
+  info: [["circle", { cx: "12", cy: "12", r: "9" }], ["path", { d: "M12 11v5" }], ["path", { d: "M12 8h.01" }]],
+  sliders: [["path", { d: "M4 7h16M4 17h16" }], ["circle", { cx: "9", cy: "7", r: "2.5" }], ["circle", { cx: "15", cy: "17", r: "2.5" }]],
 };
 function icon(name, size = 16) {
   const s = document.createElementNS(SVG_NS, "svg");
@@ -1764,6 +2064,9 @@ function renderHeader(s) {
   const trust = document.getElementById("trust-pill");
   const st = document.getElementById("status");
   const donePill = document.getElementById("done-pill");
+  const manualGroup = document.getElementById("manual-group");
+  const manualOwnerBtn = document.getElementById("btn-manual-owner");
+  const manualShopBtn = document.getElementById("btn-manual-shop");
   const next = document.getElementById("btn-next");
   const plan = document.getElementById("btn-plan");
 
@@ -1775,6 +2078,7 @@ function renderHeader(s) {
     trust.hidden = true;
     st.hidden = true;
     donePill.hidden = true;
+    manualGroup.hidden = true;
     next.hidden = true;
     plan.hidden = true;
     return;
@@ -1788,6 +2092,7 @@ function renderHeader(s) {
     trust.hidden = true;
     st.hidden = true;
     donePill.hidden = true;
+    manualGroup.hidden = true;
     next.hidden = true;
     plan.hidden = true;
     return;
@@ -1828,6 +2133,20 @@ function renderHeader(s) {
 
   donePill.hidden = !(s.has_prepared && !hasWait && s.plan && !s.plan.stale);
   if (!donePill.hidden) donePill.replaceChildren(icon("check", 14), TEXT.preparedDone);
+
+  manualGroup.hidden = false;
+  if (manualOwnerBtn.dataset.owner !== s.owner.id) {
+    manualOwnerBtn.dataset.owner = s.owner.id;
+    manualOwnerBtn.replaceChildren(icon("download", 14), "이 직원 매뉴얼");
+    manualOwnerBtn.title = `${empDisplayName(s.owner)} 매뉴얼(.md) 내려받기`;
+    manualOwnerBtn.onclick = () => { location.href = "/api/manual?owner=" + encodeURIComponent(s.owner.id); };
+  }
+  if (manualShopBtn.dataset.shop !== s.owner.shop_id) {
+    manualShopBtn.dataset.shop = s.owner.shop_id;
+    manualShopBtn.replaceChildren(icon("download", 14), "가게 매뉴얼");
+    manualShopBtn.title = `${s.owner.shop_name || s.owner.shop_id} 전체 매뉴얼(.md) 내려받기`;
+    manualShopBtn.onclick = () => { location.href = "/api/manual?shop=" + encodeURIComponent(s.owner.shop_id); };
+  }
 }
 
 // ------------------------------------------------------------ 메인 홈 (홈 안 2 · 서비스 소개 오프닝 + 빠른 시작)
@@ -1876,6 +2195,11 @@ function renderHome(s) {
       el("div", { class: "demo-foot" },
         el("button", {
           type: "button",
+          class: "btn-manual",
+          onclick: () => { location.href = "/api/manual?shop=" + encodeURIComponent(g.shop_id); },
+        }, icon("download", 13), "가게 매뉴얼 내려받기"),
+        el("button", {
+          type: "button",
           class: "link-go",
           onclick: () => firstEmp && switchShop(firstEmp.id),
         }, `${g.shop_name} 열기 →`)));
@@ -1890,7 +2214,7 @@ function renderHome(s) {
       el("span", { class: "tag direct-tag" }, "손님 문자"),
       el("span", { class: "tag exec" }, "일정 관리"),
       el("span", { class: "tag lilac-tag" }, "장부 정산")),
-    el("div", { class: "demo-foot" },
+    el("div", { class: "demo-foot is-end" },
       el("button", { type: "button", class: "link-go", onclick: () => switchShop(null) }, "+ 새 AI 직원 뽑기 →"))));
 
   panel.replaceChildren(
@@ -2266,19 +2590,24 @@ function renderRightTabs(s) {
   const sh = s.shared || { schedules: [], ledger: { items: [] } };
   const sharedCount = (sh.schedules || []).length + ((sh.ledger && sh.ledger.items) || []).length;
   const planBadge = s.plan ? (s.plan.stale ? "낡음" : `v${s.plan.version}`) : "미승인";
+  const canSend = (s.owner.capabilities || []).includes("send_message");
+  const curSet = s.settings || { tone_note: "", thanks_reply: false };
+  const hasCustomSet = canSend && (!!curSet.tone_note || !!curSet.thanks_reply);
+  const setBadge = !canSend ? "미사용" : hasCustomSet ? "설정됨" : "기본";
   const items = [
-    ["detail", "요청 상세", s.events.length ? String(s.events.length) : null, false],
-    ["plan", "계획서", planBadge, !!(s.plan && s.plan.stale)],
-    ["prec", "판례", String(s.precedents.length), false],
-    ["shared", "가게 공유 기록", String(sharedCount), false],
+    ["detail", "요청 상세", s.events.length ? String(s.events.length) : null, ""],
+    ["plan", "계획서", planBadge, s.plan && s.plan.stale ? "warn" : ""],
+    ["prec", "판례", String(s.precedents.length), ""],
+    ["shared", "가게 공유 기록", String(sharedCount), ""],
+    ["settings", "직원 설정", setBadge, hasCustomSet ? "on" : ""],
   ];
-  tabs.replaceChildren(...items.map(([id, label, cnt, warn]) => el("button", {
+  tabs.replaceChildren(...items.map(([id, label, cnt, cls]) => el("button", {
     type: "button",
     role: "tab",
     class: "seg-btn",
     "aria-selected": String(rightTab === id),
     onclick: () => { rightTab = id; last.right = ""; renderRight(state); },
-  }, label, cnt !== null ? el("span", { class: "seg-cnt" + (warn ? " warn" : "") }, cnt) : null)));
+  }, label, cnt !== null ? el("span", { class: "seg-cnt" + (cls ? " " + cls : "") }, cnt) : null)));
 }
 
 function renderRight(s) {
@@ -2287,6 +2616,7 @@ function renderRight(s) {
   if (rightTab === "plan") renderPlanTab(s, body);
   else if (rightTab === "prec") renderPrecTab(s, body);
   else if (rightTab === "shared") renderSharedTab(s, body);
+  else if (rightTab === "settings") renderSettingsTab(s, body);
   else renderDetailTab(s, body);
 }
 
@@ -2467,7 +2797,6 @@ function renderPlanTab(s, body) {
   }
 
   body.append(procedureBox(s, !plan && !versions.length));
-  body.append(settingsBox(s));
 
   // 1) 현재 적용 계획서 요약 카드 (또는 미승인 안내)
   if (!plan) {
@@ -2636,51 +2965,125 @@ function procedureBox(s, open) {
       err));
 }
 
-// 직원 설정 (말투 메모 · 감사·후기 답장) 과 가게 매뉴얼 내려받기. 모양은 사장님 문장 칸과 같다
-function settingsBox(s) {
+// --- 탭 5: 직원 설정 (말투 메모 · 감사·후기 답장). 계획서 탭과 분리되어 승인 없이 바로 저장된다.
+function renderSettingsTab(s, body) {
+  body.replaceChildren();
+  const canSend = (s.owner.capabilities || []).includes("send_message");
   const cur = s.settings || { tone_note: "", thanks_reply: false };
-  const manualBtn = el("button", {
-    type: "button", class: "sm",
-    onclick: (ev) => { ev.preventDefault(); location.href = "/api/manual?shop=" + encodeURIComponent(s.owner.shop_id); },
-  }, "매뉴얼 내려받기");
-  if (setDraft === null) {
-    return el("div", { class: "proc-card" },
-      el("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:8px" },
-        el("span", { class: "proc-head" }, "직원 설정"),
-        el("span", { style: "display:flex;gap:6px" },
-          el("button", {
-            type: "button", class: "sm", disabled: !!s.busy,
-            onclick: (ev) => { ev.preventDefault(); setDraft = { ...cur }; last.right = ""; renderRight(state); },
-          }, icon("edit", 13), "설정 고치기"),
-          manualBtn)),
-      el("div", { class: "small", style: "margin-top:8px" }, "말투 메모: " + (cur.tone_note || "(비어 있음)")),
-      el("div", { class: "small" }, "감사·후기 답장: " + (cur.thanks_reply ? "켬 · 짧은 답장 초안을 승인받아 보내요" : "끔 · 답하지 않아요")));
+  const wrap = el("div", { class: "settings-wrap" });
+
+  if (!canSend) {
+    wrap.append(
+      el("div", { class: "settings-head" },
+        el("div", {},
+          el("h3", {}, "직원 설정"),
+          el("p", {}, `${empDisplayName(s.owner)}의 문자 말투·감사 답장 설정이에요.`))),
+      el("div", { class: "setting-unused" },
+        el("h4", {}, "이 직원에게는 쓰이지 않아요"),
+        el("p", {}, `${empDisplayName(s.owner)}은(는) 손님에게 문자를 보내지 않는 직원이라 말투 메모와 감사·후기 답장 설정이 판단에 쓰이지 않아요.`),
+        el("div", { class: "cap-chips" }, (s.owner.capabilities || []).map(c =>
+          el("span", { class: "cap-chip c-" + c }, ACTION_KO[c] || c)))));
+    body.append(wrap);
+    return;
   }
-  const area = el("textarea", { "aria-label": "말투 메모", maxlength: "300", oninput: () => { setDraft.tone_note = area.value; } });
+
+  if (setDraft === null) {
+    wrap.append(
+      el("div", { class: "settings-head" },
+        el("div", {},
+          el("h3", {}, "직원 설정"),
+          el("p", {}, "계획서를 다시 승인받지 않고 바로 바꿀 수 있어요. 둘 다 기본값이면 지금과 똑같이 일해요.")),
+        el("button", {
+          type: "button",
+          class: "primary sm",
+          disabled: !!s.busy,
+          onclick: () => { setDraft = { ...cur }; last.right = ""; renderRight(state); },
+        }, icon("edit", 14), "설정 고치기")),
+      el("div", { class: "setting-item" },
+        el("div", { class: "setting-item-head" },
+          el("span", { class: "setting-item-title" }, "말투 메모"),
+          el("span", { class: "setting-count" }, `${(cur.tone_note || "").length} / 300자`)),
+        el("div", { class: "setting-val" + (cur.tone_note ? "" : " is-empty") }, cur.tone_note || "(비어 있음)"),
+        el("div", { class: "setting-help" }, "손님 문자의 말투·호칭·길이·이모티콘에만 써요(300자까지). 메모 속 숫자·할인·약속은 문자에 넣지 않아요.")),
+      el("div", { class: "setting-item" },
+        el("div", { class: "setting-item-head" },
+          el("span", { class: "setting-item-title" }, "감사·후기 답장"),
+          el("span", { class: "badge " + (cur.thanks_reply ? "b-처리" : "b-침묵") }, cur.thanks_reply ? "켬" : "끔")),
+        el("div", { class: "setting-val" }, cur.thanks_reply
+          ? "감사·후기 문자에 짧은 답장 초안을 쓰고 사장님 승인을 받아요."
+          : "감사·후기 문자에는 답장 초안을 쓰지 않고 조용히 넘겨요."),
+        el("div", { class: "setting-help" }, "답장 초안은 늘 사장님 승인을 받아요. 숫자가 들어가면 보내지 않고, 같은 문자가 또 오면 답하지 않아요.")));
+    body.append(wrap);
+    return;
+  }
+
+  // 고치는 중(setDraft 유지): 1초 폴링(tick)이 와도 입력 중인 글이 지워지지 않는다
+  const countEl = el("span", { class: "setting-count" }, `${(setDraft.tone_note || "").length} / 300자`);
+  const area = el("textarea", {
+    id: "setting-tone-note",
+    "aria-label": "말투 메모",
+    maxlength: "300",
+    placeholder: "예: 존댓말, 이모티콘은 ^^ 하나만, 짧게",
+    oninput: () => {
+      setDraft.tone_note = area.value;
+      countEl.textContent = `${area.value.length} / 300자`;
+    },
+  });
   area.value = setDraft.tone_note || "";
-  const chk = el("input", { type: "checkbox", checked: !!setDraft.thanks_reply, "aria-label": "감사·후기 답장",
-    onchange: () => { setDraft.thanks_reply = chk.checked; } });
+
+  const chk = el("input", {
+    type: "checkbox",
+    id: "setting-thanks-reply",
+    checked: !!setDraft.thanks_reply,
+    "aria-label": "감사·후기 답장",
+  });
+  const chkCard = el("label", { class: "cap-opt" + (setDraft.thanks_reply ? " checked" : "") },
+    chk,
+    el("span", {},
+      el("span", { class: "cap-opt-title" }, "감사·후기 문자에 짧은 답장 초안 쓰기"),
+      el("span", { class: "cap-opt-desc" }, "답장 초안은 늘 사장님 승인을 받아요. 숫자가 들어가면 보내지 않고, 같은 문자가 또 오면 답하지 않아요.")));
+  chk.addEventListener("change", () => {
+    setDraft.thanks_reply = chk.checked;
+    chkCard.classList.toggle("checked", chk.checked);
+  });
+
   const err = el("div", { class: "formerr" });
-  const save = () => {
-    api("/api/settings", { tone_note: area.value, thanks_reply: chk.checked })
-      .then(() => { setDraft = null; last.right = ""; tick(); })
-      .catch(e => { err.textContent = e.message; });
-  };
-  return el("div", { class: "proc-card" },
-    el("div", { class: "field", style: "margin:0" },
-      el("label", {}, "말투 메모"),
+  const saveBtn = el("button", {
+    type: "button",
+    class: "primary",
+    disabled: !!s.busy,
+    onclick: () => {
+      err.textContent = "";
+      saveBtn.disabled = true;
+      api("/api/settings", { tone_note: area.value, thanks_reply: chk.checked })
+        .then(() => { setDraft = null; last.right = ""; tick(); })
+        .catch(e => { err.textContent = e.message; saveBtn.disabled = false; });
+    },
+  }, "설정 저장");
+
+  wrap.append(
+    el("div", { class: "settings-head" },
+      el("div", {},
+        el("h3", {}, "직원 설정 고치기"),
+        el("p", {}, "저장하면 계획서를 다시 승인받지 않고 다음 문자부터 바로 반영돼요."))),
+    el("div", { class: "setting-item" },
+      el("div", { class: "setting-item-head" },
+        el("label", { for: "setting-tone-note", class: "setting-item-title" }, "말투 메모"),
+        countEl),
       area,
-      el("div", { class: "help" }, "손님 문자의 말투·호칭·길이·이모티콘에만 써요(300자까지). 메모 속 숫자·할인·약속은 문자에 넣지 않아요. 예: 존댓말, 이모티콘은 ^^ 하나만, 짧게"),
-      el("label", { class: "cap-opt" + (setDraft.thanks_reply ? " checked" : ""), style: "margin-top:10px" },
-        chk, el("span", {}, el("span", { class: "cap-opt-title" }, "감사·후기 문자에 짧은 답장"),
-          el("span", { class: "cap-opt-desc" }, "답장 초안은 늘 사장님 승인을 받아요. 숫자가 들어가면 보내지 않고, 같은 문자가 또 오면 답하지 않아요."))),
-      el("div", { class: "actions", style: "margin-top:10px" },
-        el("button", { type: "button", class: "primary", disabled: !!s.busy, onclick: save }, "설정 저장"),
-        el("button", { type: "button", onclick: () => { setDraft = null; last.right = ""; renderRight(state); } }, TEXT.cancelEdit)),
-      err));
+      el("div", { class: "setting-help" }, "손님 문자의 말투·호칭·길이·이모티콘에만 써요(300자까지). 메모 속 숫자·할인·약속은 문자에 넣지 않아요. 예: 존댓말, 이모티콘은 ^^ 하나만, 짧게")),
+    el("div", { class: "setting-item" },
+      el("div", { class: "setting-item-head" },
+        el("span", { class: "setting-item-title" }, "감사·후기 답장")),
+      chkCard),
+    el("div", { class: "actions", style: "margin-top:4px" },
+      saveBtn,
+      el("button", { type: "button", onclick: () => { setDraft = null; last.right = ""; renderRight(state); } }, TEXT.cancelEdit)),
+    err);
+  body.append(wrap);
 }
 
-// --- 탭 3: 판례 (원문 문자 보기 + 승격 조항 보기 링크)
+// --- 탭 3: 판례 (사장님 말 원문 최우선 + 배운 것 + 예외 조항 + 적용 범위 딱지)
 function renderPrecTab(s, body) {
   body.replaceChildren();
   if (!s.precedents.length) {
@@ -2693,9 +3096,10 @@ function renderPrecTab(s, body) {
   const wrap = el("div", { class: "prec-list" });
   for (const x of s.precedents) {
     const pr = x.promotion || {};
+    const sc = x.scope || { kind: "once" };
     let up = "규칙으로 올릴지 아직 안 물었어요";
     let isPromoted = false;
-    if (pr.answer === "아니요") up = x.scope && x.scope.kind === "limited" ? "한정해서 적용 (판례로만 유지)" : "이번 한 번만 적용 (판례로만 유지)";
+    if (pr.answer === "아니요") up = sc.kind === "limited" ? "한정해서 적용 (판례로만 유지)" : "이번 한 번만 적용 (판례로만 유지)";
     else if (pr.result === "승인") { up = `규칙으로 승격 완료 → 계획서 ${pr.plan_version}안`; isPromoted = true; }
     else if (pr.result) up = `규칙 승격 시도 후 ${pr.result} (기존 계획서 유지)`;
     else if (pr.answer === "네") up = "규칙으로 올리는 중이에요";
@@ -2722,8 +3126,15 @@ function renderPrecTab(s, body) {
     }
 
     const sitShort = x.situation ? String(x.situation).split(" / ")[0] : "";
+    const scopeCls = x.expired ? "is-expired"
+      : (sc.kind === "rule" && pr.result === "승인") ? "is-rule"
+        : sc.kind === "limited" ? "is-limited" : "";
+    const clauseIds = x.clause_ids || [];
 
-    wrap.append(el("div", { id: "prec-" + x.id, class: "precedent" + (isPromoted ? " promoted" : "") },
+    wrap.append(el("div", {
+      id: "prec-" + x.id,
+      class: "precedent" + (isPromoted ? " promoted" : "") + (x.expired ? " is-expired" : ""),
+    },
       el("div", { class: "prec-head" },
         el("div", { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" },
           el("span", { class: "prec-id" }, lab(x.id)),
@@ -2732,11 +3143,28 @@ function renderPrecTab(s, body) {
             : x.case_id ? el("span", { class: "small muted" }, caseText(x.case_id)) : null),
         el("span", { class: "tag" + (x.decision === "답" ? " direct-tag" : " approval") },
           `사장님 ${withGloss(x.decision, !String(x.situation || "").includes("하려던 일:"))}`)),
-      el("div", { class: "prec-reason" }, x.reason),
-      x.lesson ? el("div", { class: "small" }, `배운 것: ${x.lesson}` + (x.lesson_by === "owner" ? " (사장님이 고쳐 씀)" : " (AI가 이해한 것)")) : null,
+      // 1) 사장님 말 원문: 가장 먼저, 가장 크게
+      el("div", { class: "prec-reason-wrap" },
+        el("div", { class: "prec-reason-lbl" }, "사장님 말 원문"),
+        el("div", { class: "prec-reason" }, x.reason)),
+      // 2) 배운 것 (있을 때만): 원문 아래, 누가 썼는지 표시
+      x.lesson ? el("div", { class: "prec-lesson" },
+        el("div", { class: "prec-lesson-head" },
+          el("span", { class: "prec-lesson-title" }, "배운 것"),
+          el("span", { class: "tag" + (x.lesson_by === "owner" ? " exec" : " lilac-tag") },
+            x.lesson_by === "owner" ? "사장님이 고쳐 씀" : "AI가 이해한 것")),
+        el("div", { class: "prec-lesson-text" }, x.lesson)) : null,
+      // 3) 적용 범위 딱지 + 어느 조항의 예외인지
+      el("div", { class: "prec-meta-row" },
+        el("span", { class: "scope-pill " + scopeCls }, `적용 범위: ${scopeLabel(x)}`),
+        clauseIds.length ? clauseIds.map(cid => el("button", {
+          type: "button",
+          class: "ev-chip",
+          title: "눌러서 계획서 조항 보기",
+          onclick: () => jumpToEvidence("plan", "clause-" + cid),
+        }, `예외 조항 ${cid}`)) : null),
       sitShort ? el("div", { class: "prec-sit" }, sitShort) : null,
       el("div", { class: "prec-foot" },
-        el("span", { class: "tag" + (x.expired ? " blocked" : "") }, `적용 범위: ${scopeLabel(x)}`),
         isPromoted ? el("span", { class: "tag from-p" }, icon("spark", 12), up) : el("span", { class: "small muted" }, up),
         links.length ? el("div", { class: "prec-links" }, links) : null)));
   }
@@ -2803,7 +3231,7 @@ function renderSharedTab(s, body) {
           el("span", {}, x.title)),
         el("div", { class: "shared-item-sub" },
           `${when(x.scheduled_at) || x.scheduled_at} · ${x.customer}` + (x.detail ? ` · ${x.detail}` : ""))),
-      x.source_employee ? el("span", { class: "tag" }, x.source_role || x.source_employee) : null))));
+      (x.source_role || x.source_employee) ? el("span", { class: "tag" }, x.source_role || x.source_employee) : null))));
   }
   body.append(schedSec);
 
@@ -2926,12 +3354,13 @@ function sendCard(c, modal) {
   const T = TOOL_CARD[tool] || TOOL_CARD.send_message;
   const pEntries = tool === "send_message" ? [] : Object.entries(c.payload || {})
     .filter(([, v]) => v !== null && v !== "" && !(Array.isArray(v) && !v.length));
+  const checks = c.checks || [];
 
-  put(modal,
-    el("span", { class: "modal-top-pill t-" + tool }, icon(tool === "record_schedule" ? "cal" : tool === "record_ledger" ? "ledger" : "msg", 14), T.pill),
-    el("h3", {}, T.title),
-    el("div", { class: "sub" }, `${lab(c.event.id)} · ${c.event.customer} · ${caseText(c.case_id, c.version)}`),
-    row("손님 요청", el("div", { class: "bubble-in", style: "margin-bottom:0" }, c.event.text)),
+  // 1) AI가 쓴 내용 구역 (판단 이유·근거·초안)
+  const aiZone = el("div", { class: "card-zone ai-zone" },
+    el("div", { class: "zone-head" },
+      el("span", { class: "zone-badge" }, icon("spark", 14), "AI가 쓴 내용"),
+      el("span", { class: "zone-sub" }, "초안과 판단 이유는 AI가 작성했어요")),
     row("AI 판단", el("div", { style: "display:flex;align-items:flex-start;gap:8px" }, badge(c.action), el("span", {}, c.reason))),
     c.clause_lines.length ? row("근거 조항", ...c.clause_lines.map(x => el("div", { class: "small" }, x))) : null,
     c.precedents.length ? row("근거 판례", ...c.precedents.map(x =>
@@ -2939,13 +3368,33 @@ function sendCard(c, modal) {
     row("계획서상 사장님 승인 조항", el("div", { class: "small muted" },
       c.approval_clauses.length ? c.approval_clauses.join(", ") : T.noApproval)),
     row(T.body, el("div", { class: "draft t-" + tool }, c.draft)),
-    (c.checks || []).length ? row("코드가 확인한 것", ...c.checks.map(x =>
-      el("div", { class: "small" }, el("strong", {}, x.label), " · ", x.detail))) : null,
     pEntries.length ? row("반영될 세부 내용", el("div", { class: "payload-grid" },
       pEntries.map(([k, v]) => el("div", { class: "payload-cell" },
         el("div", { class: "payload-k" }, PAYLOAD_KO[k] || k),
         el("div", { class: "payload-v" + (k === "amount" ? " is-won" : "") },
           k === "amount" ? won(v) : k === "op" ? (OP_KO[v] || String(v)) : Array.isArray(v) ? v.join(", ") : String(v)))))) : null);
+
+  // 2) 코드가 확인한 것 구역 (서버가 준 줄을 순서·문구 그대로 표시. 마지막 '문장·말투'는 통과 체크 없이 별도 안내)
+  const codeZone = checks.length ? el("div", { class: "card-zone code-zone" },
+    el("div", { class: "zone-head" },
+      el("span", { class: "zone-badge" }, icon("shield", 14), "코드가 확인한 것"),
+      el("span", { class: "zone-sub" }, "이 화면을 띄우기 전에 코드가 직접 돌려 확인한 줄이에요")),
+    el("div", { class: "checks-list" }, checks.map(x => {
+      const unchecked = x.label === "문장·말투";
+      return el("div", { class: "check-row" + (unchecked ? " is-unchecked" : "") },
+        el("span", { class: "check-ico", "aria-hidden": "true" }, icon(unchecked ? "info" : "check", 12)),
+        el("div", { class: "check-body" },
+          el("span", { class: "check-label" }, x.label),
+          el("span", { class: "check-detail" }, x.detail)));
+    }))) : null;
+
+  put(modal,
+    el("span", { class: "modal-top-pill t-" + tool }, icon(tool === "record_schedule" ? "cal" : tool === "record_ledger" ? "ledger" : "msg", 14), T.pill),
+    el("h3", {}, T.title),
+    el("div", { class: "sub" }, `${lab(c.event.id)} · ${c.event.customer} · ${caseText(c.case_id, c.version)}`),
+    row("손님 요청", el("div", { class: "bubble-in", style: "margin-bottom:0" }, c.event.text)),
+    aiZone,
+    codeZone);
 
   const box = el("div", { class: "reason-box", hidden: true });
   const area = el("textarea", { id: "reason" });
@@ -2978,7 +3427,9 @@ function questionCard(c, modal) {
     el("div", { class: "sub" }, `${lab(c.event.id)} · ${c.event.customer}` + (c.case_id ? ` · ${caseText(c.case_id)}` : "")),
     row("손님 요청", el("div", { class: "bubble-in", style: "margin-bottom:0" }, c.event.text)),
     row("AI 물음", el("div", { style: "display:flex;align-items:flex-start;gap:8px" }, badge("물음"), el("strong", {}, c.question))),
-    c.detail ? el("details", { class: "trace-box" }, el("summary", {}, "왜 묻나요"), el("div", { class: "small", style: "margin-top:6px" }, c.detail)) : null,
+    c.detail ? el("details", { class: "trace-box", open: true },
+      el("summary", {}, "왜 묻나요"),
+      el("div", { class: "small", style: "margin-top:8px;line-height:1.58;color:var(--ink)" }, c.detail)) : null,
     c.clause_lines.length ? row("근거 조항", ...c.clause_lines.map(x => el("div", { class: "small" }, x))) : null,
     c.precedents.length ? row("근거 판례", ...c.precedents.map(x =>
       el("div", { class: "small" }, `${lab(x.id)} ${x.customer} · 사장님 ${x.decision}: ${x.reason}`))) : null);
@@ -3020,39 +3471,127 @@ function scopeCard(c, modal) {
   const o = c.scope_options, sg = c.suggested || {};
   const od = c.owner_decision || {};
   const isSend = !c.tool_name || c.tool_name === "send_message";
-  const rec = (yes) => yes ? " · AI 추천" : "";
-  const lesson = el("textarea", { id: "lesson", "aria-label": "AI가 이해한 것",
-    placeholder: "AI가 한 줄로 정리하지 못했어요. 배운 것을 적어 주세요 (비워 둬도 돼요)" });
+  const kindDesc = {
+    once: "이 일에만 적용하고, 다음 요청에는 새로 판단해요",
+    limited: "정해 둔 대상과 기한 안에서만 같은 판단을 써요",
+    rule: "계획서에 새 규칙으로 올려 새 계획서 안을 보여드려요",
+  };
+  const lesson = el("textarea", {
+    id: "lesson",
+    "aria-label": "AI가 이해한 것",
+    placeholder: "AI가 한 줄로 정리하지 못했어요. 배운 것을 적어 주세요 (비워 둬도 돼요)",
+  });
   lesson.value = c.lesson || "";
-  const kind = el("select", { "aria-label": "적용 범위" },
-    o.kinds.map(k => el("option", { value: k.value, selected: k.value === o.default },
-      (k.value === "once" ? "이번만 (기본) · 이 일에만" : k.value === "limited" ? "한정 · 대상과 기한을 골라요"
-        : "앞으로 계속 · 규칙으로 올려 새 계획서 안을 만들어요") + rec(sg.kind === k.value))));
-  const who = el("select", { "aria-label": "대상" },
-    o.who.map(w => el("option", { value: w.value, selected: w.value === (sg.who || "customer") }, w.label + rec(sg.who === w.value))));
-  const until = el("select", { "aria-label": "기한" },
-    o.until.map(u => el("option", { value: u.value, selected: u.value === (sg.until || "this_week") }, u.label + rec(sg.until === u.value))));
-  const day = el("input", { type: "text", "aria-label": "기한 날짜", placeholder: `YYYY-MM-DD (${o.received_date} 이후)`, hidden: true });
-  const limitedBox = el("div", { hidden: true }, row("대상", who), row("기한", until, day));
-  const sync = () => { limitedBox.hidden = kind.value !== "limited"; day.hidden = until.value !== "date"; };
-  kind.addEventListener("change", sync);
-  until.addEventListener("change", sync);
+
+  // 기본 선택은 늘 가장 좁은 '이번만'(scope_options.default). AI 추천은 표시만 하고 미리 골라 두지 않는다.
+  let pickedKind = o.default || "once";
+  let pickedWho = (o.who[0] && o.who[0].value) || "customer";
+  let pickedUntil = (o.until[0] && o.until[0].value) || "this_week";
+
+  const day = el("input", {
+    type: "text",
+    "aria-label": "기한 날짜",
+    placeholder: `YYYY-MM-DD (${o.received_date} 이후)`,
+    hidden: true,
+    style: "margin-top:8px",
+  });
+
+  const kindCards = [];
+  const whoCards = [];
+  const untilCards = [];
+
+  const sync = () => {
+    limitedBox.hidden = pickedKind !== "limited";
+    day.hidden = pickedUntil !== "date";
+    kindCards.forEach(({ card, val }) => card.classList.toggle("is-picked", val === pickedKind));
+    whoCards.forEach(({ card, val }) => card.classList.toggle("is-picked", val === pickedWho));
+    untilCards.forEach(({ card, val }) => card.classList.toggle("is-picked", val === pickedUntil));
+  };
+
+  const kindList = el("div", { class: "scope-choices", role: "radiogroup", "aria-label": "적용 범위" },
+    o.kinds.map(k => {
+      const inp = el("input", {
+        type: "radio",
+        name: "scope-kind",
+        value: k.value,
+        checked: k.value === pickedKind,
+        onchange: () => { pickedKind = k.value; sync(); },
+      });
+      const card = el("label", { class: "scope-opt" + (k.value === pickedKind ? " is-picked" : "") },
+        inp,
+        el("span", {},
+          el("span", { class: "scope-opt-head" },
+            el("span", { class: "scope-opt-title" }, k.label),
+            k.value === (o.default || "once") ? el("span", { class: "tag" }, "기본") : null,
+            sg.kind === k.value ? el("span", { class: "ai-rec-pill" }, "AI 추천") : null),
+          el("div", { class: "scope-opt-desc" }, kindDesc[k.value] || "")));
+      kindCards.push({ card, val: k.value });
+      return card;
+    }));
+
+  const whoList = el("div", { class: "pill-radios", role: "radiogroup", "aria-label": "대상" },
+    o.who.map(w => {
+      const inp = el("input", {
+        type: "radio",
+        name: "scope-who",
+        value: w.value,
+        checked: w.value === pickedWho,
+        onchange: () => { pickedWho = w.value; sync(); },
+      });
+      const card = el("label", { class: "pill-radio" + (w.value === pickedWho ? " is-picked" : "") },
+        inp,
+        el("span", {}, w.label),
+        sg.who === w.value ? el("span", { class: "ai-rec-pill" }, "AI 추천") : null);
+      whoCards.push({ card, val: w.value });
+      return card;
+    }));
+
+  const untilList = el("div", { class: "pill-radios", role: "radiogroup", "aria-label": "기한" },
+    o.until.map(u => {
+      const inp = el("input", {
+        type: "radio",
+        name: "scope-until",
+        value: u.value,
+        checked: u.value === pickedUntil,
+        onchange: () => { pickedUntil = u.value; sync(); if (u.value === "date") day.focus(); },
+      });
+      const card = el("label", { class: "pill-radio" + (u.value === pickedUntil ? " is-picked" : "") },
+        inp,
+        el("span", {}, u.label),
+        sg.until === u.value ? el("span", { class: "ai-rec-pill" }, "AI 추천") : null);
+      untilCards.push({ card, val: u.value });
+      return card;
+    }));
+
+  const limitedBox = el("div", { class: "scope-limited", hidden: true },
+    el("div", {}, el("div", { class: "label" }, "대상"), whoList),
+    el("div", {}, el("div", { class: "label" }, "기한"), untilList, day));
+
   put(modal,
     el("span", { class: "modal-top-pill t-question" }, icon("spark", 14), "판례 적용 범위"),
     el("h3", {}, c.scope_question),
     el("div", { class: "sub" }, `${lab(c.event.id)} · ${c.event.customer}에서 생긴 ${lab(c.precedent_id)}예요`),
-    row("AI가 하려던 일", el("div", { class: "small" }, c.attempt)),
-    row(`사장님 ${withGloss(od.decision, isSend)}`, el("div", { class: "small" }, od.reason)),
-    row("AI가 이해한 것", lesson, c.lesson ? el("div", { class: "small muted" }, "고쳐 쓰면 사장님 문장으로 남아요.")
-      : el("div", { class: "small muted" }, c.lesson_note || "")),
-    row("어디까지", kind),
-    limitedBox,
-    el("p", { class: "small muted" }, "기본은 가장 좁은 '이번만'이에요. AI 추천은 참고만 하세요. 고르는 건 사장님이에요."),
+    el("div", { class: "scope-compare" },
+      el("div", { class: "scope-box" },
+        el("div", { class: "scope-box-lbl" }, "AI가 하려던 일"),
+        el("div", { class: "scope-box-txt" }, c.attempt || "")),
+      el("div", { class: "scope-box is-owner" },
+        el("div", { class: "scope-box-lbl" }, `사장님 ${withGloss(od.decision, isSend)}`),
+        el("div", { class: "scope-box-txt" }, od.reason || ""))),
+    row("AI가 이해한 것 (배운 것)", lesson, c.lesson
+      ? el("div", { class: "small muted", style: "margin-top:5px" }, "고쳐 쓰면 사장님 문장으로 남아요. 그대로 두면 AI가 이해한 문장으로 남아요.")
+      : el("div", { class: "small muted", style: "margin-top:5px" }, c.lesson_note || "")),
+    row("어디까지 적용할까요?", kindList, limitedBox),
+    el("p", { class: "small muted", style: "margin:8px 0 0" }, "처음에는 가장 좁은 '이번만'이 골라져 있어요. AI 추천은 참고만 하시고, 범위는 사장님이 직접 골라 주세요."),
     el("div", { class: "actions" },
-      el("button", { type: "button", class: "primary", onclick: () => answer(kind.value === "limited"
-        ? { decision: "limited", who: who.value, until: until.value === "date" ? (day.value.trim() || "date") : until.value,
-            lesson: lesson.value }
-        : { decision: kind.value, lesson: lesson.value }, modal) }, "이렇게 적용해요")));
+      el("button", {
+        type: "button",
+        class: "primary",
+        onclick: () => answer(pickedKind === "limited"
+          ? { decision: "limited", who: pickedWho, until: pickedUntil === "date" ? (day.value.trim() || "date") : pickedUntil,
+              lesson: lesson.value }
+          : { decision: pickedKind, lesson: lesson.value }, modal),
+      }, "이렇게 적용해요")));
   sync();
 }
 

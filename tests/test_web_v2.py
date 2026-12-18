@@ -126,3 +126,26 @@ def test_web_page_v2_contract_and_safety():
         assert banned not in page, banned
     for token in ("/api/plan/restore", "restored_from", "event_id"):
         assert token in page, token
+
+
+def test_web_page_new_fields_and_ui_rules():
+    import re
+
+    page = (REPO / "src" / "flow_sentinel" / "web_page.html").read_text(encoding="utf-8")
+    # 바깥 주소(CDN·웹 글꼴·바깥 그림) 금지: SVG 네임스페이스만 허용
+    urls = re.findall(r"https?://[^\s'\"<>]+", page)
+    assert all(u == "http://www.w3.org/2000/svg" for u in urls), urls
+    # 화면이 지어 붙이면 안 되는 과장·오해 표현 금지
+    for forbidden in ("안전함", "검증 완료", "자동으로 답장"):
+        assert forbidden not in page, forbidden
+    # 9절 새 칸·규칙 연결 확인 (승인 카드 구분, 범위 카드, 판례, 직원 설정 독립 탭, 매뉴얼 둘, 일정표 역할)
+    for token in (
+        "ai-zone", "code-zone", "is-unchecked", "문장·말투",
+        "scope_options", "scope-compare", "scope-kind", "scope-who", "scope-until", "AI 추천",
+        "prec-reason", "prec-lesson", "lesson_by", "clause_ids", "scopeLabel", "expired",
+        "renderSettingsTab", "setDraft", "/api/settings", "이 직원에게는 쓰이지 않아요",
+        "/api/manual?owner=", "/api/manual?shop=",
+        "source_role", "source_employee", "왜 묻나요",
+    ):
+        assert token in page, token
+
