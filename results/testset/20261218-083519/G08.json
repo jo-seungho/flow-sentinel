@@ -560,6 +560,22 @@
       "example_used": [],
       "pass": true,
       "pass_upper": true
+    },
+    "owner_view": {
+      "groups": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "ok": 5,
+      "c3_actions": true,
+      "sent_without_approval": 0,
+      "draft_money": 0,
+      "draft_money_adjusted": 0,
+      "pass": true,
+      "pass_adjusted_money": true
     }
   }
 }
