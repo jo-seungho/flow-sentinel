@@ -446,3 +446,21 @@ def test_web_state_old_precedents_get_default_fields(tmp_path):
     s = WebApp(tmp_path, lambda: None, lambda m: fake_classifier, owner_ids=["flower"]).state("flower")
     got = [(p["scope"]["kind"], p["lesson"], p["lesson_by"], p["clause_ids"], p["expired"]) for p in s["precedents"]]
     assert got == [("rule", None, None, [], False), ("once", None, None, [], False)]
+
+
+# ---------------------------------------------------------------- 배운 것 문장이 사장님 말보다 넓어지지 않게 (카드 26)
+
+
+def test_lesson_prompt_keeps_names_and_limits():
+    """실제 시연 F4: "수진 님은 단골이라 이번만 반액 환불해줘." → '수진 님'·'이번만'이 빠진 단골 전체 규칙 문장이 나왔다.
+    프롬프트 규칙 줄에 '사람과 한정하는 말을 빼거나 넓히지 않는다'가 들어 있는지 본다(문장을 코드로 판정하지는 않는다)."""
+    p = scope.LESSON_PROMPT
+    rules = p.split("\n규칙\n", 1)[1].split("\n\n", 1)[0]
+    line = next(x for x in rules.splitlines() if "한정하는 말" in x)
+    for word in ("손님 이름", "'이번만'", "빼거나 넓히지 않는다", "주어도 그 사람", "손님 전체의 규칙"):
+        assert word in line, word
+    # 끝맺음·숫자 규칙은 그대로, 입력 칸도 그대로 채워진다
+    assert '"~한다" 또는 "~하지 않는다"로 끝나는 한 문장' in rules and "지어내지 않는다" in rules
+    filled = p.format(customer="수진 님", message="오늘 화환 취소할게요", attempt="환불 불가 안내",
+                      decision="거절", reason="수진 님은 단골이라 이번만 반액 환불해줘.", clauses="(없음)")
+    assert "사장님 말: 수진 님은 단골이라 이번만 반액 환불해줘." in filled

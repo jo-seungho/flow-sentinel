@@ -731,17 +731,30 @@ class JudgeSession:
         return (f"장부 {args.get('entry_type', '')}: {won} · {args.get('counterparty', '')} · "
                 f"{args.get('occurred_at', '')} · {args.get('summary', '')}{ref}")
 
+    def approved_now(self, key: str | None, check_approval: bool) -> bool:
+        """실행 단계(check_approval=True)에서, 사장님이 승인 화면에서 승인한 바로 그 행동인가.
+
+        AI 가 쓰기 도구 여럿을 한 메시지에 같이 부르면 deepagents 는 카드 답을 전부 받은 뒤 재개 한 번에 승인된 도구를
+        실행한다(spikes/hitl/NOTES.md 의 Command(resume=...) 한 번). 그래서 일정 카드를 승인하고 답장 카드를 보류·거절·취소하면
+        일정 도구가 실행될 때는 이미 '이번 입력에서 멈춤(owner_stopped)'이 적혀 있다. 보류·거절은 사장님이 다른 카드에 한
+        답이라, 승인한 행동에는 걸지 않는다(2026-12-18 시연 FS5: 승인한 일정이 답장 보류에 묶여 반영되지 않았다).
+        '취소'는 다르다: 같은 묶음에서 취소가 나오면 runner 가 승인한 일을 실행 전에 되돌린다(취소가 이긴다). 그래서 여기서
+        멈춤을 비켜 가는 건 보류·거절뿐이고, 건 취소(case 상태) 검사는 승인한 행동에도 그대로 건다.
+        승인 화면 앞 검사(check_approval=False)와 승인받지 않은 행동은 그대로 막는다."""
+        return check_approval and key is not None and key in self.owner_approved
+
     def _write_common(self, tool: str, args: dict, check_approval: bool) -> dict[str, Any]:
         """일정·장부 검사가 같이 쓰는 값."""
         assert self.shop is not None
         cc = self.current_case()
         key = self.action_key(tool, args) or ""
+        mine = self.approved_now(key, check_approval)  # 승인한 그 행동이면 같은 묶음의 다른 카드 답(보류·거절 멈춤)을 걸지 않는다
         return dict(
             plan_read=self.plan_read, history_read=self.history_read, shop_records_read=self.shop_records_read,
             decision_action=(self.decision or {}).get("action"), plan_record=self.plan_record(),
             current_hash=self.owner.current_hash(), clause_ids=list(args.get("clause_ids") or []),
             approved_by_owner=(key in self.owner_approved) or not check_approval,
-            key=key, owner_stopped=self.owner_stopped,
+            key=key, owner_stopped=None if mine and self.owner_stopped != "취소" else self.owner_stopped,
             case_status=cc[1]["status"] if cc else None, case_id=cc[0] if cc else None,
         )
 
