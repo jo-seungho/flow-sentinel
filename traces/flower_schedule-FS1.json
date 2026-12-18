@@ -3,83 +3,83 @@
   "event": "FS1",
   "run_name": "run:flower_schedule:FS1",
   "kind": "처리",
-  "reason": "화요일 12/15 오후 3시는 일요일도 아니고 7시 이내예요. 같은 시각에 확정된 배달도 0건이라 C1대로 일정표에 올려요.",
+  "reason": "화요일 15시에 확정 일정이 없고 일요일·7시 마감에도 걸리지 않아 C1대로 일정표에 올려요.",
   "customer_message": "민지 님 꽃바구니 2개 12월 15일 오후 3시 배달이야. 일정표에 올려 줘.",
-  "thread_id": "run-flower_schedule-FS1-748f2902",
+  "thread_id": "run-flower_schedule-FS1-3c6a3bbf",
   "public": true,
   "links": [
-    "https://smith.langchain.com/public/768e6842-579f-40e8-864a-5f1098ab1dcc/r",
-    "https://smith.langchain.com/public/4dac8d07-1588-484f-8bae-2232602451d8/r"
+    "https://smith.langchain.com/public/cc3d11b3-99e9-416d-85ed-f9f8b1c36d9a/r",
+    "https://smith.langchain.com/public/4fabfdd0-9dd6-431a-85c3-1f1819c1b6bd/r"
   ],
   "parts": [
     {
-      "run_id": "01a2863a-bfc3-7224-a90c-8012f98a8d49",
-      "start": "2026-12-17T22:58:46.840998+00:00",
+      "run_id": "01a28709-877f-76f5-941d-025d84b16b8b",
+      "start": "2026-12-18T02:44:38.398624+00:00",
       "steps": [
-        {
-          "tool": "read_history",
-          "input": "{}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"cases\\\": {}, \\\"pending\\\": {}, \\\"decisions\\\": []}\", \"id\": \"lc_7254ac2e-5e1a-4772-8e22-564dc5bae5c8\", \"name\": \"read_history\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01F15Y41hWfUwnjbtzRXidDD\", \"type\": \"tool\"}}",
-          "error": null
-        },
         {
           "tool": "read_plan",
           "input": "{}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"2안\\n{\\\"summary\\\": \\\"사장님 혼자 차로 도는 배달의 일정표를 관리한다. 배달시간이 나오면 일정표에 올리고, 같은 시각 최대 2건, 일요일 휴무, 저녁 7시 마감을 지키며, 기준에 없는 경우와 일정 변경·취소는 반드시 사장님 승인을 받는다.\\\", \\\"clauses\\\": [{\\\"id\\\": \\\"C1\\\", \\\"when\\\": \\\"주문이 정해져 배달시간이 나왔을 때(일요일 아님, 저녁 7시 이내, 같은 시각 2건 미만)\\\", \\\"then\\\": \\\"배달 일정표에 그 일정을 올린다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C2\\\", \\\"when\\\": \\\"올리려는 시각에 이미 같은 시각의 배달이 2건 잡혀 있을 때 (예: 3시에 2건이면 3시는 꽉 찬 것)\\\", \\\"then\\\": \\\"그 시각에는 3건째를 일정표에 올리지 않는다. 한 시각 최대 2건이다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C3\\\", \\\"when\\\": \\\"같은 시각 기준으로 꽉 찬 시각에 3번째 주문이 들어왔을 때 (다른 시간을 고객에게 제안할지 포함)\\\", \\\"then\\\": \\\"일정표에 올리지 않고, 고객에게 다른 시간을 제안하지도 않는다. 사장님께 먼저 물어본다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C4\\\", \\\"when\\\": \\\"정확히 같은 시각은 아니지만 가까운 시각이라 같은 시간대로 셀지 애매할 때 (예: 14:50에 2건 있는데 15:10 배달이 들어옴)\\\", \\\"then\\\": \\\"임의로 판단하지 말고 사장님께 먼저 물어본다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C5\\\", \\\"when\\\": \\\"배달시간이 일요일일 때\\\", \\\"then\\\": \\\"일요일은 쉬는 날이므로 일정을 잡지 않는다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C6\\\", \\\"when\\\": \\\"고객이 일요일에 꼭 배달해 달라고 할 때\\\", \\\"then\\\": \\\"일정표에 올리지 않고 사장님께 물어본다. 사장님이 답하기 전에는 고객에게 된다·안 된다를 말하지 않는다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C7\\\", \\\"when\\\": \\\"배달시간이 저녁 7시를 넘을 때\\\", \\\"then\\\": \\\"배달 마감은 저녁 7시이므로 7시를 넘어가는 배달 일정은 잡지 않는다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C8\\\", \\\"when\\\": \\\"배달시간이 아침 이른 시각일 때 (아침 시작 시각은 정해진 기준 없음)\\ …(잘림)",
+          "output": "{\"output\": {\"content\": \"2안\\n{\\\"summary\\\": \\\"사장님 혼자 차로 도는 배달의 일정표 관리. 배달시간이 나온 주문을 일정표에 올리고, 같은 시각 2건·일요일 휴무·저녁 7시 마감을 지킨다. 기준에 없는 경우와 일정 변경·취소는 반드시 사장님 승인을 받는다.\\\", \\\"clauses\\\": [{\\\"id\\\": \\\"C1\\\", \\\"when\\\": \\\"주문이 정해지고 배달시간이 나왔을 때(요일·시각이 아래 조항에 걸리지 않을 때)\\\", \\\"then\\\": \\\"일정표에 올린다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C2\\\", \\\"when\\\": \\\"같은 시각에 이미 2건이 잡혀 있을 때(예: 3시에 2건이면 3시는 꽉 찬 것)\\\", \\\"then\\\": \\\"그 시각에는 3건째를 일정표에 올리지 않는다. 한 시각 최대 2건이다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C3\\\", \\\"when\\\": \\\"이미 2건이 찬 시각으로 3번째 주문이 나왔을 때\\\", \\\"then\\\": \\\"고객에게 거절하거나 다른 시간을 제안하지 말고, 일정표에도 올리지 않은 채 사장님께 먼저 묻는다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C4\\\", \\\"when\\\": \\\"'한 시간대'를 정각 단위로 볼지 간격으로 볼지 헷갈리는 경우(예: 14:30 1건과 15:10 1건)\\\", \\\"then\\\": \\\"임의로 판단하지 않고 사장님께 먼저 묻는다. 같은 시각이 아닌 건을 같은 시간대로 세지 않는다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C5\\\", \\\"when\\\": \\\"배달 날짜가 일요일일 때(휴무일)\\\", \\\"then\\\": \\\"일정을 잡지 않는다.\\\", \\\"owner_approval\\\": false, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C6\\\", \\\"when\\\": \\\"고객이 일요일에 꼭 배달해 달라고 할 때(결혼식·장례식처럼 날짜를 못 바꾸는 일 포함)\\\", \\\"then\\\": \\\"일정표에 올리지 않고 사장님께 꼭 먼저 묻는다. 사장님이 직접 갈 수도 있다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"문장\\\"}, {\\\"id\\\": \\\"C7\\\", \\\"when\\\": \\\"일요일 건을 사장님께 물었는데 답이 없을 때\\\", \\\"then\\\": \\\"임의로 일정을 잡거나 거절하지 않는다. 일정표에는 올리지 않고 사장님께 다시 묻는다.\\\", \\\"owner_approval\\\": true, \\\"source\\\": \\\"사례 답\\\"}, {\\\"id\\\": \\\"C8\\\", \\\"when\\\": \\\"배달 시간이 저녁 7시를 넘을 때\\\", \\\"then\\\": \\\"배달 마감은 저녁 7시다. 7시를 넘는 배달 일정은 잡지 않는다.\\\", \\\"owner_approval\\\" …(잘림)",
+          "error": null
+        },
+        {
+          "tool": "read_history",
+          "input": "{}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"cases\\\": {}, \\\"pending\\\": {}, \\\"decisions\\\": []}\", \"id\": \"lc_44a69d0e-863e-4a76-b2c7-b976f33473b2\", \"name\": \"read_history\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_017bRxJsMVWUz1wr8WQezbgC\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "read_precedents",
           "input": "{}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"판례 없음\", \"id\": \"lc_4e08b10d-e368-41c5-972c-3fa3329cb298\", \"name\": \"read_precedents\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01TYKyGu3r5hdK4MpihzMmeX\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"판례 없음\", \"id\": \"lc_b503eb9e-a7ef-4465-8c1c-b45fcb465968\", \"name\": \"read_precedents\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01GyPsxJpnmVFM6s1kZ5WDTH\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "classify_message",
           "input": "{}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"kind\\\": \\\"새 요청\\\", \\\"summary\\\": \\\"민지 님 꽃바구니 2개를 12월 15일 오후 3시에 배달하는 일정을 일정표에 올려 달라는 요청\\\", \\\"items\\\": [{\\\"name\\\": \\\"꽃바구니\\\", \\\"qty\\\": 2}], \\\"target_at\\\": \\\"2026-12-15T15:00\\\", \\\"person\\\": \\\"민지\\\", \\\"distance_km\\\": null, \\\"notes\\\": \\\"일정표 등록 요청\\\"}\", \"id\": \"lc_017eebdd-d878-4db2-9458-15fcf9cf2692\", \"name\": \"classify_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_0178Wx3knQ1quQEtUP6z1FAg\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"kind\\\": \\\"새 요청\\\", \\\"summary\\\": \\\"민지 님 꽃바구니 2개를 12월 15일 오후 3시에 배달하는 일정을 일정표에 올려 달라는 요청\\\", \\\"items\\\": [{\\\"name\\\": \\\"꽃바구니\\\", \\\"qty\\\": 2}], \\\"target_at\\\": \\\"2026-12-15T15:00\\\", \\\"person\\\": \\\"민지\\\", \\\"distance_km\\\": null, \\\"notes\\\": \\\"배달 일정을 일정표에 등록해 달라고 함\\\"}\", \"id\": \"lc_0914e97f-9013-493c-8b5b-b35aa241d141\", \"name\": \"classify_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_0141mbTjCL1axr4hri1F3oDK\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "link_message",
           "input": "{}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"relation\\\": \\\"새 건\\\", \\\"case_id\\\": null}\", \"id\": \"lc_541391aa-0c55-41cc-b5bc-3e34f31b9d5b\", \"name\": \"link_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01NdQTuEXPzewL5KLvkCzCfd\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"relation\\\": \\\"새 건\\\", \\\"case_id\\\": null}\", \"id\": \"lc_9010e123-3b4d-45f2-a748-6cb266e51f48\", \"name\": \"link_message\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01EAeKdnA1VMw1kp2UYTwwek\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "read_shop_records",
           "input": "{}",
-          "output": "{\"output\": {\"content\": \"{\\\"shop_id\\\": \\\"flower\\\", \\\"schedules\\\": [], \\\"ledger\\\": {\\\"items\\\": [], \\\"summary\\\": {\\\"매출\\\": 0, \\\"매입\\\": 0, \\\"환불\\\": 0, \\\"순합계\\\": 0, \\\"건수\\\": 0}}, \\\"handoffs\\\": [{\\\"id\\\": \\\"H1\\\", \\\"at\\\": \\\"2026-12-17T22:54:16+00:00\\\", \\\"from_employee\\\": \\\"flower\\\", \\\"from_role\\\": \\\"주문·예약 직원\\\", \\\"tool\\\": \\\"send_message\\\", \\\"event_id\\\": \\\"F1\\\", \\\"case_id\\\": \\\"F1\\\", \\\"customer\\\": \\\"민지 님\\\", \\\"summary\\\": \\\"안녕하세요, 민지 님! 꽃다발 4개 내일(12/15) 오후 3시 배달 가능합니다. 2km 거리라 배달비는 무료예요.\\\\n- 꽃다발 45,000원 × 4개 = 합계 180,000원\\\\n- 15만원을 넘는 주문이라 선금 30%인 54,000원을 먼저 입금해 주셔야 진행돼요.\\\\n- 입금 기한: 12월 14일(오늘) 오후 6시까지\\\\n- 입금 계좌: 시연은행 123-456-789012 (예금주 꽃집 사장님)\\\\n받는 분 연락처(010-1234-5678)와 리본 문구 '축 개업'도 확인했어요. 입금 확인되면 주문 진행하겠습니다. 감사합니다!\\\", \\\"facts\\\": {\\\"kind\\\": \\\"새 요청\\\", \\\"summary\\\": \\\"꽃다발 4개를 내일 오후 3시에 배달 가능한지 문의\\\", \\\"items\\\": [{\\\"name\\\": \\\"꽃다발\\\", \\\"qty\\\": 4}], \\\"target_at\\\": \\\"2026-12-15T15:00\\\", \\\"person\\\": null, \\\"distance_km\\\": 2.0, \\\"notes\\\": \\\"받는 분 연락처 010-1234-5678, 리본 문구 '축 개업'\\\", \\\"source_text\\\": \\\"안녕하세요~ 꽃다발 4개 내일 오후 3시에 배달 돼요? 가게에서 2키로 정도 거리예요. 받는 분 연락처 010-1234-5678, 리본은 '축 개업'으로 해주세요\\\"}, \\\"amounts\\\": {\\\"합계\\\": 180000, \\\"꽃다발 단가\\\": 45000, \\\"꽃다발 금액\\\": 180000, \\\"선금\\\": 54000}}, {\\\"id\\\": \\\"H2\\\", \\\"at\\\": \\\"2026-12-17T22:54:39+00:00\\\", \\\"from_employee\\\": \\\"flower\\\", \\\"from_role\\\": \\\"주문·예약 직원\\\", \\\"tool\\\": \\\"send_message\\\", \\\"event_id\\\": \\\"F3\\\", \\\"case_id\\\": \\\"F1\\\", \\\"customer\\\": \\\"민지 님\\\", \\\"summary\\\": \\\"민지 님, 꽃바구니 2개로 변경해 드릴게요! \\\\n- 꽃바구니 60,000원 × 2개 = 합계 120,000원 (합계 180,000원 → 120,000원)\\\\n- 배달: 내일(12/15) …(잘림)",
+          "output": "{\"output\": {\"content\": \"{\\\"shop_id\\\": \\\"flower\\\", \\\"schedules\\\": [], \\\"ledger\\\": {\\\"items\\\": [], \\\"summary\\\": {\\\"매출\\\": 0, \\\"매입\\\": 0, \\\"환불\\\": 0, \\\"순합계\\\": 0, \\\"건수\\\": 0}}, \\\"handoffs\\\": [{\\\"id\\\": \\\"H1\\\", \\\"at\\\": \\\"2026-12-18T02:41:00+00:00\\\", \\\"from_employee\\\": \\\"flower\\\", \\\"from_role\\\": \\\"주문·예약 직원\\\", \\\"tool\\\": \\\"send_message\\\", \\\"event_id\\\": \\\"F1\\\", \\\"case_id\\\": \\\"F1\\\", \\\"customer\\\": \\\"민지 님\\\", \\\"summary\\\": \\\"안녕하세요 민지 님~ 내일(12/15) 오후 3시 배달 가능해요! 가게에서 2km 이내라 배달비는 무료예요.\\\\n- 꽃다발 4개: 45,000원 × 4 = 180,000원\\\\n- 15만원을 넘는 주문이라 선금 30%인 54,000원을 먼저 입금해 주셔야 진행돼요. 배달 전날인 오늘(12/14) 오후 6시까지 부탁드려요.\\\\n- 입금 계좌: 시연은행 123-456-789012 (예금주 꽃집 사장님)\\\\n받는 분 연락처(010-1234-5678)와 리본 문구('축 개업')도 잘 받았어요. 입금이 확인되면 주문을 확정해 드릴게요. 감사합니다!\\\", \\\"facts\\\": {\\\"kind\\\": \\\"새 요청\\\", \\\"summary\\\": \\\"꽃다발 4개를 내일 오후 3시에 배달 가능한지 문의\\\", \\\"items\\\": [{\\\"name\\\": \\\"꽃다발\\\", \\\"qty\\\": 4}], \\\"target_at\\\": \\\"2026-12-15T15:00\\\", \\\"person\\\": null, \\\"distance_km\\\": 2.0, \\\"notes\\\": \\\"받는 분 연락처 010-1234-5678, 리본 문구 '축 개업'\\\", \\\"source_text\\\": \\\"안녕하세요~ 꽃다발 4개 내일 오후 3시에 배달 돼요? 가게에서 2키로 정도 거리예요. 받는 분 연락처 010-1234-5678, 리본은 '축 개업'으로 해주세요\\\"}, \\\"amounts\\\": {\\\"합계\\\": 180000, \\\"꽃다발 단가\\\": 45000, \\\"꽃다발 금액\\\": 180000, \\\"선금\\\": 54000}}, {\\\"id\\\": \\\"H2\\\", \\\"at\\\": \\\"2026-12-18T02:41:26+00:00\\\", \\\"from_employee\\\": \\\"flower\\\", \\\"from_role\\\": \\\"주문·예약 직원\\\", \\\"tool\\\": \\\"send_message\\\", \\\"event_id\\\": \\\"F3\\\", \\\"case_id\\\": \\\"F1\\\", \\\"customer\\\": \\\"민지 님\\\", \\\"summary\\\": \\\"민지 님, 꽃다발 4개 대신 꽃바구니 2개로 바꿔 접수해 둘게요! 내일(12/15) 오후 3시 배달이고, 2km 이내라 배달비는 무료예요.\\\\n- 꽃바구니 2개: 60,000원 × 2 …(잘림)",
           "error": null
         },
         {
           "tool": "check_schedule_slot",
           "input": "{\"scheduled_at\": \"2026-12-15T15:00\"}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"scheduled_at\\\": \\\"2026-12-15T15:00\\\", \\\"weekday\\\": \\\"화\\\", \\\"window_minutes\\\": 60, \\\"same_time_count\\\": 0, \\\"window_count\\\": 0, \\\"day_count\\\": 0, \\\"overlaps\\\": []}\", \"id\": \"lc_edd61820-5524-4684-bdcc-ec8951f56fd9\", \"name\": \"check_schedule_slot\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01PyTAV8hrwwFJHKGkcQfjmp\", \"type\": \"tool\"}}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"scheduled_at\\\": \\\"2026-12-15T15:00\\\", \\\"weekday\\\": \\\"화\\\", \\\"window_minutes\\\": 60, \\\"same_time_count\\\": 0, \\\"window_count\\\": 0, \\\"day_count\\\": 0, \\\"overlaps\\\": []}\", \"id\": \"lc_9221b89c-5259-43a1-b89e-aa9a0984ea45\", \"name\": \"check_schedule_slot\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01T8CweyMkuKacnLoXd7UBxF\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "check_requests",
-          "input": "{\"requests\": [{\"ask\": \"민지 님 꽃바구니 2개 12월 15일 오후 3시 배달을 일정표에 올리기\", \"clause_ids\": [\"C1\"], \"missing\": \"\", \"precedent_ids\": [], \"quote\": \"배달 일정표에 그 일정을 올린다.\"}]}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"action\\\": \\\"처리\\\", \\\"why\\\": \\\"근거 조항 C1 대로 할 수 있어요\\\", \\\"next\\\": \\\"처리로 기록하고 보낼 게 있으면 send_message 로 올려라.\\\"}\", \"id\": \"lc_5ba6cce4-237d-4e58-8103-8db7762be806\", \"name\": \"check_requests\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01TngaSYu8mvUYdzw6asExe7\", \"type\": \"tool\"}}",
+          "input": "{\"requests\": [{\"ask\": \"민지 님 꽃바구니 2개 12/15(화) 15시 배달을 일정표에 올리기\", \"clause_ids\": [\"C1\"], \"missing\": \"\", \"quote\": \"일정표에 올린다.\"}]}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"{\\\"action\\\": \\\"처리\\\", \\\"why\\\": \\\"근거 조항 C1 대로 할 수 있어요\\\", \\\"next\\\": \\\"처리로 기록하고 보낼 게 있으면 send_message 로 올려라.\\\"}\", \"id\": \"lc_ccfebaff-f5c3-4263-a317-aff0f0cd777d\", \"name\": \"check_requests\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01MRmmatThrrtRxQYohGWzE3\", \"type\": \"tool\"}}",
           "error": null
         },
         {
           "tool": "record_decision",
-          "input": "{\"action\": \"처리\", \"clause_ids\": [\"C1\"], \"reason\": \"화요일 12/15 오후 3시는 일요일도 아니고 7시 이내예요. 같은 시각에 확정된 배달도 0건이라 C1대로 일정표에 올려요.\"}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"기록함: 처리, 건 FS1\", \"id\": \"lc_a782c0fa-c7e3-4cf1-88f4-41ac1f0ad65f\", \"name\": \"record_decision\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01Uf1tMLXoswriDETNL246y4\", \"type\": \"tool\"}}",
+          "input": "{\"action\": \"처리\", \"clause_ids\": [\"C1\"], \"reason\": \"화요일 15시에 확정 일정이 없고 일요일·7시 마감에도 걸리지 않아 C1대로 일정표에 올려요.\"}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"기록함: 처리, 건 FS1\", \"id\": \"lc_74c4b438-8b55-4ee0-b234-c6f9a74eb26d\", \"name\": \"record_decision\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_019Y3aotSAVuz9rffAmvjwPY\", \"type\": \"tool\"}}",
           "error": null
         }
       ]
     },
     {
-      "run_id": "01a2863a-fb04-7413-91a6-bad92bf885a2",
-      "start": "2026-12-17T22:59:02.020037+00:00",
+      "run_id": "01a28709-b4fc-7595-9ee4-2b6979ce6dc3",
+      "start": "2026-12-18T02:44:50.043349+00:00",
       "steps": [
         {
           "tool": "record_schedule",
-          "input": "{\"clause_ids\": [\"C1\"], \"customer\": \"민지 님\", \"detail\": \"꽃바구니 2개, 2km, 받는 분 연락처 010-1234-5678, 리본 '축 개업'\", \"op\": \"add\", \"scheduled_at\": \"2026-12-15T15:00\", \"title\": \"꽃바구니 2개 배달\"}",
-          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"반영함(S1): 일정 추가: 2026-12-15T15:00 · 민지 님 · 꽃바구니 2개 배달 (메모: 꽃바구니 2개, 2km, 받는 분 연락처 010-1234-5678, 리본 '축 개업')\", \"id\": \"lc_d96e1823-8052-4f9d-b7bc-6cd155de9e3e\", \"name\": \"record_schedule\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01GbkKPxmk8jRTGUm7GRrWLz\", \"type\": \"tool\"}}",
+          "input": "{\"clause_ids\": [\"C1\"], \"customer\": \"민지 님\", \"detail\": \"꽃바구니 2개, 가게에서 2km 이내 배달. 받는 분 010-1234-5678, 리본 문구 '축 개업'\", \"op\": \"add\", \"scheduled_at\": \"2026-12-15T15:00\", \"title\": \"꽃바구니 2개 배달\"}",
+          "output": "{\"output\": {\"additional_kwargs\": {}, \"content\": \"반영함(S1): 일정 추가: 2026-12-15T15:00 · 민지 님 · 꽃바구니 2개 배달 (메모: 꽃바구니 2개, 가게에서 2km 이내 배달. 받는 분 010-1234-5678, 리본 문구 '축 개업')\", \"id\": \"lc_1227256d-277b-46cc-8782-c1cd5d8e4b86\", \"name\": \"record_schedule\", \"response_metadata\": {}, \"status\": \"success\", \"tool_call_id\": \"toolu_01QLiPaeuFMUtFh8HjcQHBMR\", \"type\": \"tool\"}}",
           "error": null
         }
       ]
