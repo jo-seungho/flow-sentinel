@@ -13,9 +13,14 @@
 from __future__ import annotations
 
 import json
+import threading
 from datetime import datetime, timezone
+from functools import wraps
 from pathlib import Path
 from typing import Any
+
+_LOCKS: dict[Path, threading.RLock] = {}  # 파일 경로마다 잠금 하나 (저장소를 새로 만들어도 같은 잠금을 쓴다)
+_LOCKS_GUARD = threading.Lock()
 
 
 def _now() -> str:
@@ -26,15 +31,28 @@ class _JsonFile:
     def __init__(self, path: Path, empty: Any):
         self.path = path
         self.empty = empty
+        with _LOCKS_GUARD:
+            self.lock = _LOCKS.setdefault(path.resolve(), threading.RLock())
 
     def load(self) -> Any:
-        if not self.path.exists():
-            return json.loads(json.dumps(self.empty))
-        return json.loads(self.path.read_text(encoding="utf-8"))
+        with self.lock:  # 다른 스레드가 쓰는 중이면 다 쓸 때까지 기다렸다 읽는다
+            if not self.path.exists():
+                return json.loads(json.dumps(self.empty))
+            return json.loads(self.path.read_text(encoding="utf-8"))
 
     def save(self, data: Any) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        with self.lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _locked(method):
+    """읽고-고치고-쓰는 메서드 하나를 잠금 안에서 돌린다. 그 사이 다른 스레드의 쓰기가 끼어들어 변경이 사라지지 않게."""
+    @wraps(method)
+    def run(self, *args, **kwargs):
+        with self.file.lock:
+            return method(self, *args, **kwargs)
+    return run
 
 
 class HistoryStore:
@@ -45,6 +63,7 @@ class HistoryStore:
         return self.file.load()
 
     # --- 건 ---
+    @_locked
     def open_case(self, case_id: str, customer: str, facts: dict, event_id: str) -> None:
         h = self.load()
         if case_id in h["cases"]:
@@ -59,6 +78,7 @@ class HistoryStore:
         }
         self.file.save(h)
 
+    @_locked
     def revise_case(self, case_id: str, facts: dict, event_id: str) -> int:
         """정정·취소: 사실을 바꾸고(취소면 그대로) 버전을 올린다. 새 버전 번호를 돌려준다."""
         h = self.load()
@@ -70,6 +90,7 @@ class HistoryStore:
         self.file.save(h)
         return c["version"]
 
+    @_locked
     def set_status(self, case_id: str, status: str) -> None:
         h = self.load()
         h["cases"][case_id]["status"] = status
@@ -81,6 +102,7 @@ class HistoryStore:
     # --- 진행 예정 (사장님 답을 기다리는 물음) ---
     WAITING = "사장님 답 기다림"
 
+    @_locked
     def add_pending(self, pending_id: str, customer: str, facts: dict, event_id: str, question: str,
                     case_id: str | None = None) -> None:
         h = self.load()
@@ -93,6 +115,7 @@ class HistoryStore:
     def pending(self, pending_id: str) -> dict | None:
         return self.load().get("pending", {}).get(pending_id)
 
+    @_locked
     def close_pending(self, pending_id: str, status: str, answer: str | None = None,
                       precedent_id: str | None = None) -> None:
         """진행 예정을 닫는다. 사장님이 답했으면 그 답과 판례 번호도 적는다(끊긴 뒤 다시 돌릴 때 다시 묻지 않으려고)."""
@@ -105,6 +128,7 @@ class HistoryStore:
             item["precedent_id"] = precedent_id
         self.file.save(h)
 
+    @_locked
     def reopen_pending(self, pending_id: str, question: str) -> None:
         """사장님 답으로 다시 판단했는데도 사장님이 정할 게 남았다. 진행 예정을 다시 '답 기다림'으로 둔다.
         앞서 받은 답은 지우지 않고 earlier 칸으로 옮긴다."""
@@ -120,11 +144,13 @@ class HistoryStore:
         self.file.save(h)
 
     # --- 판단 기록 ---
+    @_locked
     def add_decision(self, record: dict) -> None:
         h = self.load()
         h["decisions"].append({**record, "at": _now()})
         self.file.save(h)
 
+    @_locked
     def retire_attempt(self, event_id: str) -> None:
         """끊긴 1차 시도의 판단 기록을 decisions 에서 retried 칸으로 옮긴다(지우지 않음). 다시 돌리기 전에 부른다.
         판단 기록을 읽는 쪽(평가·화면·trace 내보내기)이 이벤트마다 마지막 시도의 한 줄만 보게 하려는 것이다.
@@ -141,6 +167,7 @@ class HistoryStore:
     def processed(self) -> list[str]:
         return self.load().get("processed", [])
 
+    @_locked
     def mark_processed(self, event_id: str) -> None:
         h = self.load()
         done = h.setdefault("processed", [])
@@ -152,6 +179,7 @@ class HistoryStore:
     def was_sent(self, key: str) -> bool:
         return key in self.load()["sent"]
 
+    @_locked
     def mark_sent(self, key: str) -> None:
         h = self.load()
         h["sent"].append(key)
@@ -165,6 +193,7 @@ class PrecedentStore:
     def all(self) -> list[dict]:
         return self.file.load()
 
+    @_locked
     def add(self, *, customer: str, case_id: str, situation: str, decision: str, reason: str) -> str:
         """사장님 판정 하나를 판례로 남긴다 (runner.py: 승인 화면에서 거절·취소를 누르거나, AI 물음에 답하면 부른다)."""
         items = self.all()
@@ -179,6 +208,7 @@ class PrecedentStore:
     def get(self, pid: str) -> dict | None:
         return next((p for p in self.all() if p["id"] == pid), None)
 
+    @_locked
     def update(self, pid: str, **fields: Any) -> None:
         """판례에 기록을 덧붙인다. '규칙으로 올릴까요?' 답(promotion)과 적용 범위 칸(scope, lesson, lesson_by,
         clause_ids. scope.py)이 여기로 들어온다. 판정 자체(decision·reason)는 사람이 내린 것이라 고치지 않는다."""
