@@ -406,7 +406,9 @@ def test_web_send_card_carries_checks_with_screen_numbers(tmp_path):
     # 화면에선 엔진 글의 '코드'를 '프로그램'으로 보인다 (저장·AI 쪽 글은 그대로, 카드 35 후속)
     assert card["kind"] == "send" and card["checks"][-1] == {**NOT_CHECKED, "detail": NOT_CHECKED["detail"].replace("코드가", "프로그램이")}
     dup = next(c for c in card["checks"] if c["label"] == "중복 발송")
-    assert "번 문자에서 시작한 일" in dup["detail"]
+    assert dup["detail"] == "이 건의 지금 내용으로 보낸 문자가 아직 없어요"
+    case_line = next(c for c in card["checks"] if c["label"] == "건 상태")
+    assert "번 문자에서 시작한 일" in case_line["detail"]
     assert not any("F4a" in c["detail"] for c in card["checks"])
     app.answer("flower", {"id": card["id"], "decision": "approve"})
     wait(app)

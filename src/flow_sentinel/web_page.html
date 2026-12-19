@@ -3808,7 +3808,7 @@ function scopeCard(c, modal) {
     el("div", {}, el("div", { class: "label" }, "기한"), untilList, day));
 
   put(modal,
-    el("span", { class: "modal-top-pill t-question" }, icon("spark", 14), "이번 결정을 어디까지 쓸까요?"),
+    el("span", { class: "modal-top-pill t-question" }, icon("spark", 14), "이번 결정의 적용 범위"),
     el("h3", {}, c.scope_question),
     el("div", { class: "sub" }, `${lab(c.event.id)} · ${c.event.customer}에서 생긴 ${lab(c.precedent_id)}이에요`),
     el("div", { class: "scope-compare" },
@@ -3821,7 +3821,7 @@ function scopeCard(c, modal) {
     row("AI가 이해한 것 (배운 것)", lesson, c.lesson
       ? el("div", { class: "small muted", style: "margin-top:5px" }, "고쳐 쓰면 사장님 문장으로 남아요. 그대로 두면 AI가 이해한 문장으로 남아요.")
       : el("div", { class: "small muted", style: "margin-top:5px" }, c.lesson_note || "")),
-    row("어디까지 쓸까요?", kindList, limitedBox),
+    row("적용 범위", kindList, limitedBox),
     el("p", { class: "small muted", style: "margin:8px 0 0" }, "처음에는 가장 좁은 '이번만'이 골라져 있어요. AI 추천은 참고만 하시고, 범위는 사장님이 직접 골라 주세요."),
     el("div", { class: "actions" },
       el("button", {
@@ -3831,7 +3831,7 @@ function scopeCard(c, modal) {
           ? { decision: "limited", who: pickedWho, until: pickedUntil === "date" ? (day.value.trim() || "date") : pickedUntil,
               lesson: lesson.value }
           : { decision: pickedKind, lesson: lesson.value }, modal),
-      }, "이렇게 쓸게요")));
+      }, "이렇게 적용해요")));
   sync();
 }
 

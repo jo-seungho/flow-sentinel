@@ -590,7 +590,7 @@ class JudgeSession:
         cid, case = cc if cc else (None, {})
         if tool == "send_message":
             text = str(args.get("text", ""))
-            out.append({"label": "중복 발송", "detail": f"건 {cid} v{case.get('version')} 로 보낸 문자가 없어요"})
+            out.append({"label": "중복 발송", "detail": "이 건의 지금 내용으로 보낸 문자가 아직 없어요"})
             out.append({"label": "건 상태", "detail": f"건 {cid} 이(가) 열려 있어요(사장님이 끝낸 건 아님)"})
             stripped = guardrails.strip_known_ids(text, self.known_ids())
             nums = guardrails.explain_numbers(stripped, self.draft_sources(clause_ids), self.before)
