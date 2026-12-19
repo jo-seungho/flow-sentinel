@@ -9,6 +9,7 @@
 | 작품명 | flow-sentinel |
 | 팀명 | 내말대로 |
 | 대회 | 2026 LangChain Personal Agent Hackathon |
+| 데모 영상 (3분) | https://youtu.be/GpQM7ZMCSCU |
 | 저장소 | https://github.com/jo-seungho/flow-sentinel (제출 태그 `submission-final`) |
 | 실행 기록 | 저장소 `traces/README.md`. 이벤트 JSON 18건, LangSmith 공개 링크 37개 |
 
@@ -289,6 +290,7 @@ uv run flow-sentinel web      # (선택) 같은 과정을 브라우저 화면에
 | README 와 실행 방법 | 저장소 `README.md` |
 | 예제 데이터 | `data/owners/` (꽃집 주문, 일정, 장부 직원과 학원의 사장님 원문, 가게 자료, 손님 문자, 재현용 답 파일) |
 | 실행 기록 | `traces/README.md`. 이벤트 JSON 18건, LangSmith 공개 링크 37개 |
+| 데모 영상 (3분) | https://youtu.be/GpQM7ZMCSCU |
 
 실행 기록 가운데 대표 여섯 건입니다.
 
