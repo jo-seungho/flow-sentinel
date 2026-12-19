@@ -51,7 +51,7 @@ from langchain_core.language_models import BaseChatModel
 from .guardrails import LEDGER_KEY_PREFIX, SCHEDULE_KEY_PREFIX
 from .history import HistoryStore, PrecedentStore
 from .judge_agent import Classifier, Event, load_events
-from .labels import GONE, clause_labels, name_clauses
+from .labels import GONE, clause_labels, name_clauses, particle, plain_words
 from .workflow import work_flow
 from .plan_agent import PlanCancelled, run_plan
 from . import scope as scope_mod
@@ -126,25 +126,28 @@ def promotion_card(v: PromotionView) -> dict:
 # 엔진은 터미널·기록에 영어 도구 이름(read_plan 등)을 남긴다. LangSmith trace·평가(evals.py)가 그 이름을 쓴다.
 # 사장님 화면에서만 한글로 바꿔 보여준다. web_log.json 에는 원래 줄을 그대로 둔다.
 TOOL_KO = {
-    "read_plan": "계획서 확인", "read_history": "이력 확인", "read_precedents": "판례 확인",
+    "read_plan": "계획서 확인", "read_history": "지난 기록 확인", "read_precedents": "사장님 결정 확인",
     "calc_quote": "견적 계산", "calc_refund": "환불 계산", "calc_share": "비율 계산", "calc_add": "금액 더하기",
     "shift_date": "날짜 계산", "next_time": "다음 수업 시각 계산", "check_time_gap": "시간 간격 확인",
-    "lookup": "가게 자료 확인", "classify_message": "메시지 종류 확인", "link_message": "이어진 건 확인",
+    "lookup": "가게 자료 확인", "classify_message": "문자 종류 확인", "link_message": "앞 문자와 이어지는지 확인",
     "record_decision": "판단 기록", "send_message": "보내기 요청",
     "read_procedure": "사장님 문장 확인", "read_approved_plan": "지난 계획서 확인",
-    "ask_owner_cases": "사례 질문", "submit_plan": "계획서 제출",
-    "read_shop_records": "가게 공유 기록 확인", "check_schedule_slot": "예약 시간 충돌 확인",
-    "record_schedule": "스케줄 반영 요청", "record_ledger": "매입·매출 기록 요청",
+    "ask_owner_cases": "AI 질문", "submit_plan": "계획서 제출",
+    "read_shop_records": "가게 공유 기록 확인", "check_schedule_slot": "일정 겹침 확인",
+    "record_schedule": "일정 넣기 요청", "record_ledger": "장부 적기 요청",
 }
+# 저장되는 행동 값(침묵·물음)은 그대로 두고, 화면에 보일 때만 사장님 말로 (화면 web_page.html 의 ACTION_SHOW 와 같다)
+ACTION_SHOW = {"침묵": "답 안 함", "물음": "AI 질문"}
 FACT_KO = {"stock": "재고", "students": "학생 명단", "timetable": "시간표", SHOP_INFO: "가게 자료"}
 # "AI 도구:" 줄에 찍히는 '이름:값' 꼴
 STEP_KO = {
     "lookup": lambda v: f"{FACT_KO.get(v, v)} 확인",
-    "classify": lambda v: f"메시지 종류: {v}",
-    "link": lambda v: f"이어진 건: {v}",
+    "classify": lambda v: f"문자 종류: {v}",
+    "link": lambda v: f"앞 문자와 관계: {v}",
+    "table": lambda v: f"프로그램이 정한 길: {ACTION_SHOW.get(v, v)}",
     "time_gap": lambda v: "시간 간격 " + {"ok": "충분", "short": "부족"}.get(v, v),
-    "decision": lambda v: f"판단: {v}",
-    "send": lambda v: {"ok": "보냄", "refused": "보내기 막힘(코드 검사)"}.get(v, v),
+    "decision": lambda v: f"AI 판단: {ACTION_SHOW.get(v, v)}",
+    "send": lambda v: {"ok": "보냄", "refused": "보내기 막힘(프로그램 확인)"}.get(v, v),
 }
 _TOOL_RE = re.compile(r"\b(" + "|".join(sorted(TOOL_KO, key=len, reverse=True)) + r")\b( ?(?:으로|로))?")
 
@@ -178,35 +181,36 @@ def korean_line(line: str) -> str:
 
 # ---------------------------------------------------------------- 번호를 사람 말로
 
-# 엔진 번호(F1, M2, P1)는 기록·trace·평가가 쓰므로 그대로 둔다. 화면에서만 '1번 문자', '1번 판례'로 바꿔 보여준다.
-# 문자 번호는 이 가게에서 받은 순서, 판례 번호는 P 뒤 숫자다.
-# 바꾼 말('…문자', '…판례')은 받침이 없어서, 바로 뒤 조사를 받침 없는 꼴로 맞춘다 (F1은 → 1번 문자는).
-_AFTER_VOWEL = {"이에요": "예요", "으로": "로", "이라": "라", "이고": "고", "이랑": "랑", "은": "는", "을": "를", "과": "와", "이": "가"}
-_PARTICLE = r"(이에요|으로|이라|이고|이랑|은|을|과|이(?![가-힣]))?"
+# 엔진 번호(F1, M2, P1)는 기록·trace·평가가 쓰므로 그대로 둔다. 화면에서만 '1번 문자', '1번 결정'으로 바꿔 보여준다.
+# 문자 번호는 이 가게에서 받은 순서, 판례(화면 이름 '사장님 결정') 번호는 P 뒤 숫자다.
+# 바로 뒤 조사는 바꾼 말의 끝 받침에 맞춘다 (F1은 → 1번 문자는, P1는 → 1번 결정은).
+_PARTICLE = r"(이에요|예요|으로|로|이라|이고|이랑|(?:은|는|을|를|과|와|이|가|라|고|랑)(?![가-힣]))?"
 
 
 def number_labels(received: list[str], precedent_ids: list[str]) -> dict[str, str]:
     labels = {eid: f"{i}번 문자" for i, eid in enumerate(received, 1)}
     for pid in precedent_ids:
         if re.fullmatch(r"P\d+", pid):
-            labels[pid] = f"{pid[1:]}번 판례"
+            labels[pid] = f"{pid[1:]}번 결정"
     return labels
 
 
 def relabel(text: str | None, labels: dict[str, str]) -> str | None:
-    """화면용 글 속 엔진 번호를 사람 말로: '건 F4 종료' → '4번 문자에서 시작한 일 종료', '판례 P1은' → '1번 판례는'."""
+    """화면용 글 속 엔진 번호를 사람 말로: '건 F4 종료' → '4번 문자에서 시작한 일 종료', '판례 P1은' → '1번 결정은'."""
     if not text or not labels:
         return text
     ids = "|".join(re.escape(x) for x in sorted(labels, key=len, reverse=True))
+    text = re.sub(r"판례\s*\((" + ids + r")\)", r"\1", text)  # '판례(P1)를' → 'P1를' (아래에서 '1번 결정을')
     pat = re.compile(r"(건 |판례 )?(?<![A-Za-z0-9])(" + ids + r")(?![A-Za-z0-9])" + _PARTICLE)
 
     def sub(m: re.Match) -> str:
         head, eid, p = m.group(1) or "", m.group(2), m.group(3) or ""
-        if head == "건 ":  # '…에서 시작한 일'은 ㄹ받침이라 '으로'만 '로'로 바꾼다
-            return f"{labels[eid]}에서 시작한 일" + ("로" if p == "으로" else p)
-        if labels[eid].endswith("판례"):
-            head = ""  # '판례 1번 판례'처럼 겹치지 않게
-        return head + labels[eid] + _AFTER_VOWEL.get(p, p)
+        if head == "건 ":
+            name = f"{labels[eid]}에서 시작한 일"
+            return name + particle(name, p)
+        if labels[eid].endswith("결정"):
+            head = ""  # '판례 1번 결정'처럼 겹치지 않게
+        return head + labels[eid] + particle(labels[eid], p)
 
     return pat.sub(sub, text)
 
@@ -215,8 +219,8 @@ def _clause_line(line: str, clabels: dict[str, str]) -> str:
     """엔진이 만든 근거 조항 줄 'C4. 언제 → 무엇' 을 '당일 취소 · 언제 → 무엇' 으로."""
     m = re.match(r"(C\d+)\. (.*)", line, re.S)
     if m:
-        return f"{clabels.get(m.group(1), GONE)} · {name_clauses(m.group(2), clabels)}"
-    return name_clauses(line, clabels) or ""
+        return f"{clabels.get(m.group(1), GONE)} · {plain_words(name_clauses(m.group(2), clabels))}"
+    return plain_words(name_clauses(line, clabels)) or ""
 
 
 # ---------------------------------------------------------------- 프로그램이 되돌린 초안 (카드 35)
@@ -456,7 +460,7 @@ def _check_answer(kind: str, pending: dict, body: dict) -> dict:
             raise UserError("승인·거절·취소 중 하나를 골라 주세요.")
         reason = str(body.get("reason", "")).strip()
         if d != "approve" and not reason:
-            raise UserError("왜 안 보내는지 이유를 적어 주세요. 다음 건의 판례가 돼요.")
+            raise UserError("왜 안 보내는지 이유를 적어 주세요. 사장님 결정으로 남아 다음 문자부터 근거가 돼요.")
         return {"decision": d, "reason": reason if d != "approve" else ""}
     if kind == "question":
         if body.get("skip") is True:
@@ -491,7 +495,7 @@ def _check_answer(kind: str, pending: dict, body: dict) -> dict:
         answers = body.get("answers")
         n = len(pending["cases"])
         if not isinstance(answers, list) or len(answers) != n or not all(str(a).strip() for a in answers):
-            raise UserError(f"사례 질문 {n}개에 모두 답해 주세요.")
+            raise UserError(f"AI 질문 {n}개에 모두 답해 주세요.")
         return {"answers": [str(a).strip() for a in answers]}
     if kind == "plan_review":
         d = body.get("decision")
@@ -741,10 +745,10 @@ class WebApp:
             store = PlanStore(self.state_dir, shop.owner.id)
             target = next((v for v in store.versions() if v.get("version") == ver), None)
             if target is None:
-                raise UserError(f"계획서 {ver}안을 찾지 못했어요.")
+                raise UserError(f"{ver}번째 계획서를 찾지 못했어요.")
             latest = store.latest_approved()
             if latest is not None and latest.get("version") == ver:
-                raise UserError(f"지금 이미 {ver}안으로 일하고 있어요.")
+                raise UserError(f"지금 이미 {ver}번째 계획서로 일하고 있어요.")
             new_ver = store.save(
                 target["plan"],
                 status="approved",
@@ -798,7 +802,7 @@ class WebApp:
         clabels = clause_labels(latest["plan"]) if latest else {}
 
         def shown(text: str | None) -> str | None:
-            return name_clauses(relabel(text, labels), clabels)
+            return plain_words(name_clauses(relabel(text, labels), clabels))
 
         executed = _executed_actions(hist, shop.outbox())
         received = []
@@ -826,7 +830,8 @@ class WebApp:
                 if isinstance(pending.get(k), str):
                     pending[k] = shown(pending[k])
             if pending.get("checks"):  # 코드가 확인한 것도 화면 번호로 ('건 F4a' → '5번 문자에서 시작한 일')
-                pending["checks"] = [{**c, "detail": shown(c.get("detail"))} for c in pending["checks"]]
+                pending["checks"] = [{**c, "label": shown(c.get("label")), "detail": shown(c.get("detail"))}
+                                     for c in pending["checks"]]
             # 근거 조항 줄과 승인 조항도 이름으로 (카드 35). 엔진이 준 원래 칸은 그대로 두고 새 칸을 더한다
             if "clause_lines" in pending:
                 pending["clause_lines_label"] = [_clause_line(x, clabels) for x in pending["clause_lines"]]

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 
-GONE = "지금 계획서에 없는 조항"  # 판례·판단이 댄 번호가 지금 계획서에 없을 때
+GONE = "지금 계획서에 없는 규칙"  # 사장님 결정·판단이 댄 번호가 지금 계획서에 없을 때
 
 
 def _number(cid: str) -> int | None:
@@ -50,8 +50,8 @@ def clause_label(plan: dict | None, clause_id: str) -> str:
 
 
 def precedent_label(pid: str) -> str:
-    """판례 번호를 사람 말로: P3 → '3번 판례'. 꼴이 다르면 그대로."""
-    return f"{pid[1:]}번 판례" if re.fullmatch(r"P\d+", pid or "") else pid
+    """판례 번호를 사람 말로: P3 → '3번 결정'(화면 이름 '사장님 결정'). 꼴이 다르면 그대로."""
+    return f"{pid[1:]}번 결정" if re.fullmatch(r"P\d+", pid or "") else pid
 
 
 # ---------------------------------------------------------------- 글 속 번호를 이름으로
@@ -104,3 +104,34 @@ def name_clauses(text: str | None, labels: dict[str, str]) -> str | None:
         return f"‘{name}’" + _particle(name, m.group(2) or "")
 
     return pat.sub(sub, text)
+
+
+# ---------------------------------------------------------------- 글 속 낱말을 사장님 말로 (카드 35 후속)
+
+# 엔진·AI 가 쓴 글에 남는 만든 사람의 말 → 화면 낱말. 저장된 기록과 AI 에게 가는 글은 그대로 두고 보여 줄 때만 바꾼다.
+WORDS = {"판례": "사장님 결정", "조항": "규칙", "고객": "손님", "코드": "프로그램"}
+_WORD_RE = re.compile(r"(?<![가-힣])(" + "|".join(WORDS) + r")" + _PARTICLE)
+_PLAN_N = re.compile(r"(?:계획서 )?(?<![0-9])(\d+)안(?![가-힣])" + _PARTICLE)
+
+
+def particle(name: str, p: str) -> str:
+    """이름 끝 받침에 맞춘 조사 (은/는, 이/가, 을/를, 과/와, 으로/로 …)."""
+    return _particle(name, p or "")
+
+
+def plain_words(text: str | None) -> str | None:
+    """'판례 P1은'·'조항'·'고객'·'코드'·'계획서 2안' 같은 말을 보여 줄 때만 사장님 말로 바꾼다.
+    번호(F1·P1·C1)는 먼저 다른 함수가 바꾼 뒤에 부른다. '조항 ‘당일 취소’' 처럼 이름 앞에 붙은 '조항'은 뺀다."""
+    if not text:
+        return text
+    text = re.sub(r"(?<![가-힣])(?:조항|규칙) (?=‘)", "", text)
+
+    def word(m: re.Match) -> str:
+        new = WORDS[m.group(1)]
+        return new + _particle(new, m.group(2) or "")
+
+    def plan(m: re.Match) -> str:
+        new = f"{m.group(1)}번째 계획서"
+        return new + _particle(new, m.group(2) or "")
+
+    return _PLAN_N.sub(plan, _WORD_RE.sub(word, text))

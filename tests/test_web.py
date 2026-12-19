@@ -70,7 +70,7 @@ def test_video_scene_reject_promote_then_next_message_uses_new_rule(tmp_path):
     assert f4a["id"] == "F4a" and f4a["sent"] and f4a["outcome"]["owner"] == ["승인"]
     # 화면엔 영어 도구 이름 대신 한글로 보인다 (기록 파일엔 원래 이름 그대로)
     trace = "\n".join(f4a["lines"])
-    assert "AI가 한 일: 계획서 확인 → 이력 확인 → 판례 확인" in trace and "read_plan" not in trace
+    assert "AI가 한 일: 계획서 확인 → 지난 기록 확인 → 사장님 결정 확인" in trace and "read_plan" not in trace
     assert "AI 도구: read_plan" in (tmp_path / "state" / "flower" / "web_log.json").read_text(encoding="utf-8")
 
     # F4: 거절 카드엔 근거 조항과 초안이 코드가 채운 그대로 뜬다
@@ -99,7 +99,7 @@ def test_video_scene_reject_promote_then_next_message_uses_new_rule(tmp_path):
     assert s["plan"]["version"] == 2 and s["plan"]["promoted_from"] == "P1"
     assert s["plan"]["clauses"][-1] == RULE
     f4 = s["events"][-1]
-    assert f4["sent"] == [] and f4["outcome"]["promotions"] == ["1번 판례 → 계획서 2안"]  # 화면에선 판례 번호를 사람 말로
+    assert f4["sent"] == [] and f4["outcome"]["promotions"] == ["1번 결정 → 2번째 계획서"]  # 화면에선 판례 번호를 사람 말로
     assert f4["outcome"]["owner"] == ["거절: 단골은 당일 취소해도 반액 환불해줘"]
 
     # 다음 메시지는 새 계획서(C6)로 판단한다
@@ -113,7 +113,7 @@ def test_video_scene_reject_promote_then_next_message_uses_new_rule(tmp_path):
     # 서버를 껐다 켜도 흐름이 남는다 (state/flower/web_log.json)
     again = WebApp(tmp_path, lambda: None, lambda m: fake_classifier, owner_ids=["flower"]).state("flower")
     assert [e["id"] for e in again["events"]][-4:] == ["F4a", "F4", "F5a", "F5"]
-    assert again["events"][-3]["outcome"]["promotions"] == ["1번 판례 → 계획서 2안"]  # 화면에선 판례 번호를 사람 말로
+    assert again["events"][-3]["outcome"]["promotions"] == ["1번 결정 → 2번째 계획서"]  # 화면에선 판례 번호를 사람 말로
 
 
 def test_cancel_closes_case(tmp_path):
@@ -277,9 +277,9 @@ def test_question_card_later(tmp_path):
 
 def test_tool_names_in_korean_on_screen():
     assert korean_line("  AI 도구: read_plan → lookup:stock → classify:새 요청 → time_gap:short → calc_share → decision:물음") == (
-        "  AI가 한 일: 계획서 확인 → 재고 확인 → 메시지 종류: 새 요청 → 시간 간격 부족 → 비율 계산 → 판단: 물음")
-    assert korean_line("  AI 도구: send:refused") == "  AI가 한 일: 보내기 막힘(코드 검사)"
+        "  AI가 한 일: 계획서 확인 → 재고 확인 → 문자 종류: 새 요청 → 시간 간격 부족 → 비율 계산 → AI 판단: AI 질문")
+    assert korean_line("  AI 도구: send:refused") == "  AI가 한 일: 보내기 막힘(프로그램 확인)"
     # 코드 안내 문장 속 도구 이름도 한글로, 조사도 받침에 맞게
-    assert korean_line("이번 실행에서 read_history 로 이력을 읽지 않았어요") == "이번 실행에서 '이력 확인'으로 이력을 읽지 않았어요"
+    assert korean_line("이번 실행에서 read_history 로 이력을 읽지 않았어요") == "이번 실행에서 '지난 기록 확인'으로 이력을 읽지 않았어요"
     assert korean_line("send_message 로 보내요") == "'보내기 요청'으로 보내요"
     assert korean_line("손님이 read_planner 라고 씀") == "손님이 read_planner 라고 씀"  # 단어 일부는 안 바꾼다

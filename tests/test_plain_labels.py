@@ -53,7 +53,7 @@ def test_numbers_in_ai_text_become_names_with_matching_particles():
     assert name_clauses("조항 C1에 따라 C2를 보고 C1은 빼요", names) == "조항 ‘선금 받기’에 따라 ‘환불 기준’을 보고 ‘선금 받기’는 빼요"
     assert name_clauses("C3은 C4은 C2 이(가) 있어요", names) == "‘규칙 3’은 ‘규칙 2’는 ‘환불 기준’이 있어요"
     assert name_clauses("C9로 F4a P1 ABC1", names) == f"‘{GONE}’으로 F4a P1 ABC1"
-    assert precedent_label("P3") == "3번 판례"
+    assert precedent_label("P3") == "3번 결정"
 
 
 def test_terminal_plan_view_shows_names():
@@ -129,6 +129,6 @@ def test_unknown_block_reason_is_shown_as_recorded(tmp_path):
                     "draft": "초안"})
     h.mark_processed("F1")
     s = WebApp(tmp_path, lambda: None, lambda m: fake_classifier, owner_ids=["flower"]).state("flower")
-    assert s["blocked"][0]["reasons"] == ["금액 30,000원은 조항 ‘규칙 3’에 있어요",
+    assert s["blocked"][0]["reasons"] == ["금액 30,000원은 ‘규칙 3’에 있어요",  # 이름 앞 '조항'은 뺀다
                                           "사장님이 이 문자에서 이미 거절하셔서 다시 올리지 않았어요."]
     assert s["blocked"][0]["after"] == "none"

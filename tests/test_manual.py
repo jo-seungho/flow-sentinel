@@ -97,7 +97,7 @@ def owner_doc(root: Path) -> str:
 
 
 def section(doc: str, title: str) -> str:
-    """'## 4. 예외와 판례' 같은 제목부터 다음 같은 급 제목 전까지."""
+    """'## 4. 사장님 결정' 같은 제목부터 다음 같은 급 제목 전까지."""
     start = doc.index(title)
     level = title.split(" ")[0]
     rest = doc[start + len(title):]
@@ -106,7 +106,7 @@ def section(doc: str, title: str) -> str:
 
 
 def precedent(doc: str, pid: str) -> str:
-    start = doc.index(f"### {pid[1:]}번 판례 ")  # 매뉴얼엔 P1 대신 '1번 판례' (카드 35)
+    start = doc.index(f"### {pid[1:]}번 결정 ")  # 매뉴얼엔 P1 대신 '1번 결정' (카드 35, 화면 이름 '사장님 결정')
     end = doc.find("\n### ", start + 1)
     sec_end = doc.find("\n## ", start)
     stop = min(x for x in (end, sec_end, len(doc)) if x != -1)
@@ -120,7 +120,7 @@ def test_owner_manual_procedure_rules_and_sources(root):
     assert doc.startswith("# 동네 꽃집 · 주문·예약 직원 매뉴얼")
     assert "- 할 수 있는 일: 손님 문자 보내기" in doc
     assert "- 만든 때: 2026-12-17 15:00" in doc
-    assert "- 기준: 계획서 3안, 판례 3건" in doc
+    assert "- 기준: 3번째 계획서, 사장님 결정 3건" in doc
     # 사장님 원문은 글자 그대로, 주석 줄은 빠진다
     raw = (root / "data" / "owners" / "flower" / "procedure.md").read_text(encoding="utf-8")
     body = [ln for ln in raw.splitlines() if not ln.startswith("<!--")]
@@ -128,7 +128,7 @@ def test_owner_manual_procedure_rules_and_sources(root):
     assert owner.read_procedure() in doc
     assert "<!--" not in doc and "맞춤법·띄어쓰기 틀린 것도 의도라" not in doc
     # 규칙: 조항 수가 계획서와 같고, 승인 필요 표시와 출처가 맞다
-    rules = section(doc, "## 2. 규칙 (계획서 3안)")
+    rules = section(doc, "## 2. 규칙 (3번째 계획서)")
     lines = [ln for ln in rules.splitlines() if ln.startswith("- **")]
     plan = PlanStore(root / "state", "flower").latest_approved()["plan"]
     assert len(lines) == len(plan["clauses"]) == 6
@@ -138,7 +138,7 @@ def test_owner_manual_procedure_rules_and_sources(root):
         assert f"{c['when']} → {c['then']}" in line
         assert ("(사장님 승인 필요)" in line) is c["owner_approval"]
     assert "- **규칙 1:** 꽃다발·화환 가격 문의 → 단가표로 견적을 보내고 받는 사람 연락처와 리본 문구를 묻는다\n  - 출처: 사장님 문장" in rules
-    assert "- **규칙 6:** 단골 손님이 당일 취소하면 → 선금의 반을 환불해 준다 **(사장님 승인 필요)**\n  - 출처: 1번 판례에서 올라옴" in rules
+    assert "- **규칙 6:** 단골 손님이 당일 취소하면 → 선금의 반을 환불해 준다 **(사장님 승인 필요)**\n  - 출처: 1번 결정에서 올라옴" in rules
     # 아직 정하지 않은 것
     assert f"- {OPEN_Q}" in section(doc, "## 5. 아직 정하지 않은 것")
 
@@ -149,11 +149,11 @@ def test_rules_are_in_clause_number_order(root):
     v["clauses"] = list(reversed(v["clauses"])) + [{**RULE, "id": "C10", "source": "사례 답"}]
     owner = load_owner(root / "data", "flower", root / "state")
     plans.save(v, status="approved", procedure_hash=owner.current_hash())
-    rules = section(owner_doc(root), "## 2. 규칙 (계획서 4안)")
+    rules = section(owner_doc(root), "## 2. 규칙 (4번째 계획서)")
     names = re.findall(r"^- \*\*(.+?):\*\*", rules, re.M)
     # 조항 번호 순서로 적고, 이름 없는 조항의 '규칙 N'도 번호 순서로 센다 (계획서 안 순서를 뒤집어도 같다)
     assert names == ["규칙 1", "규칙 2", "규칙 3", "규칙 4", "규칙 5", "규칙 6", "규칙 7"]
-    assert "출처: 사례 질문의 답" in rules
+    assert "출처: AI 질문에 사장님이 한 답" in rules
 
 
 def test_three_precedents_scope_words_and_owner_words(root):
@@ -161,34 +161,34 @@ def test_three_precedents_scope_words_and_owner_words(root):
     p1, p2, p3 = (precedent(doc, p) for p in ("P1", "P2", "P3"))
     # 규칙이 된 것 (새 칸 없음, 예전 기록으로 판단)
     assert f"- 상황(손님 문자): {F4}" in p1
-    assert "- AI 가 보내려던 답장: 수진 님, 당일 취소는 생화라 환불이 어려워요" in p1
-    assert "- 사장님 결정: 이 초안은 보내지 않음" in p1
+    assert "- AI가 보내려던 답장: 수진 님, 당일 취소는 생화라 환불이 어려워요" in p1
+    assert "- 사장님이 고른 것: 이 초안은 보내지 않음" in p1
     assert f"- 사장님 말: {P1_SAID}" in p1
-    assert "- 적용 범위: 규칙이 됨 → 계획서 3안" in p1
+    assert "- 어디까지: 규칙이 됨 → 3번째 계획서" in p1
     assert "배운 것" not in p1 and "예외" not in p1
     # 이번만 (새 칸 없음)
-    assert "- AI 가 물은 것: 사장님이 확정 문자를 보내라고 하신 적 있나요?" in p2
-    assert "- 사장님 결정: AI 물음에 답함" in p2
+    assert "- AI가 물은 것: 사장님이 확정 문자를 보내라고 하신 적 있나요?" in p2
+    assert "- 사장님이 고른 것: AI 질문에 답함" in p2
     assert f"- 사장님 말: {P2_SAID}" in p2
-    assert "- 적용 범위: 이번만" in p2
+    assert "- 어디까지: 이번만" in p2
     assert "배운 것" not in p2
     # 새 칸이 있는 한정
-    assert "- 사장님 결정: 이 건을 끝냄" in p3
+    assert "- 사장님이 고른 것: 이 문자 일을 끝냄" in p3
     assert f"- 사장님 말: {P3_SAID}" in p3
     assert "- 배운 것: 단골 손님 당일 취소는 이번 달까지 받아 준다" in p3
-    assert "- 적용 범위: 이 손님만, 2026-12-31 까지" in p3
+    assert "- 어디까지: 이 손님만, 2026-12-31 까지" in p3
     assert "- 이 규칙의 예외: 규칙 4" in p3
 
 
 @pytest.mark.parametrize("p, want", [
     ({}, "이번만"),
-    ({"promotion": {"answer": "네", "result": "승인", "plan_version": 3}}, "규칙이 됨 → 계획서 3안"),
+    ({"promotion": {"answer": "네", "result": "승인", "plan_version": 3}}, "규칙이 됨 → 3번째 계획서"),
     ({"promotion": {"answer": "네", "result": "낡은 계획서", "plan_version": None}}, "이번만"),
     ({"scope": {"kind": "once", "who": "customer", "until": None}}, "이번만"),
     ({"scope": {"kind": "limited", "who": "everyone", "until": None}}, "모든 손님, 기한 없음"),
     ({"scope": {"kind": "limited", "who": "customer", "until": "2026-12-20"}}, "이 손님만, 2026-12-20 까지"),
     ({"scope": {"kind": "rule", "who": "everyone", "until": None},
-      "promotion": {"result": "승인", "plan_version": 3}}, "규칙이 됨 → 계획서 3안"),
+      "promotion": {"result": "승인", "plan_version": 3}}, "규칙이 됨 → 3번째 계획서"),
     ({"scope": {"kind": "rule", "who": "everyone", "until": None}}, "규칙으로 올리기로 함 (아직 계획서에 들어가지 않음)"),
 ])
 def test_scope_words(p, want):
@@ -200,9 +200,9 @@ def test_change_log_and_numbers(root):
     log = section(doc, "## 6. 바뀐 기록")
     rows = [ln for ln in log.splitlines() if ln.startswith("- ")]
     assert len(rows) == 3
-    assert rows[0].startswith("- 1안 · ") and rows[0].endswith(f" · 거절 · 거절 사유: {REJECT_SAID}")
-    assert rows[1].startswith("- 2안 · ") and rows[1].endswith(" · 승인")
-    assert rows[2].endswith(" · 승인 · 1번 판례에서 올라옴")
+    assert rows[0].startswith("- 1번째 계획서 · ") and rows[0].endswith(f" · 거절 · 고쳐 달라고 한 말: {REJECT_SAID}")
+    assert rows[1].startswith("- 2번째 계획서 · ") and rows[1].endswith(" · 승인")
+    assert rows[2].endswith(" · 승인 · 1번 결정에서 올라옴")
     nums = section(doc, "## 7. 숫자")
     assert "- 받은 문자: 9통" in nums
     assert "- 사장님이 승인한 횟수: 2번" in nums
@@ -217,7 +217,7 @@ def test_restored_version_says_where_from(root):
     plans.save(FLOWER_PLAN, status="approved", procedure_hash=owner.current_hash(), reason="2안에서 되돌림",
                restored_from=2)
     log = section(owner_doc(root), "## 6. 바뀐 기록")
-    assert re.search(r"^- 4안 · .* · 승인 · 2안에서 되돌림$", log, re.M)
+    assert re.search(r"^- 4번째 계획서 · .* · 승인 · 2번째 계획서에서 되돌림$", log, re.M)
 
 
 def test_stale_plan_gets_a_warning(root):
@@ -237,11 +237,11 @@ def test_shop_manual_has_all_three_and_skips_missing_plan(root):
     assert doc.count("아직 승인된 계획서가 없어요.") == 1
     ledger = section(doc, "## 동네 꽃집 · 매입·매출 정산 직원 매뉴얼")
     assert "### 1. 사장님이 쓴 원문" not in ledger
-    assert "- 할 수 있는 일: 장부 기록" in ledger
+    assert "- 할 수 있는 일: 장부 적기" in ledger
     sched = section(doc, "## 동네 꽃집 · 예약 스케줄 직원 매뉴얼")
-    assert "- 할 수 있는 일: 일정 반영, 손님 문자 보내기" in sched
-    assert "- 기준: 계획서 1안, 판례 0건" in sched
-    assert "아직 판례가 없어요." in sched
+    assert "- 할 수 있는 일: 일정 넣기, 손님 문자 보내기" in sched
+    assert "- 기준: 1번째 계획서, 사장님 결정 0건" in sched
+    assert "아직 사장님 결정이 없어요." in sched
 
 
 def test_no_internal_words(root):
@@ -263,7 +263,7 @@ def test_manual_uses_clause_titles_and_names_ai_text(root):
     plans.save(v, status="approved", procedure_hash=owner.current_hash(), promoted_from="P1")
     PrecedentStore(root / "state", "flower").update("P3", lesson="C4는 이번 달까지 예외")
     doc = owner_doc(root)
-    rules = section(doc, "## 2. 규칙 (계획서 4안)")
+    rules = section(doc, "## 2. 규칙 (4번째 계획서)")
     assert "- **당일 취소:** " in rules and "- **당일 취소 2:** 단골 손님이 당일 취소하면" in rules  # 겹친 이름은 숫자로 가른다
     p3 = precedent(doc, "P3")
     assert "- 배운 것: ‘당일 취소’는 이번 달까지 예외" in p3
@@ -296,9 +296,9 @@ def test_precedent_other_shapes():
         {"id": "P1", "customer": "민지 님", "decision": "거절", "reason": "그 시간은 안돼",
          "situation": "고객: 내일 3시 배달 / 하려던 일: 12/18 15:00 배달 일정 올리기"}, "###"))
     assert "- 상황(손님 문자): 내일 3시 배달" in job
-    assert "- AI 가 하려던 일: 12/18 15:00 배달 일정 올리기" in job
-    assert "- 사장님 결정: 이 일은 하지 않음" in job
+    assert "- AI가 하려던 일: 12/18 15:00 배달 일정 올리기" in job
+    assert "- 사장님이 고른 것: 이 일은 하지 않음" in job
     # 모르는 꼴의 상황 글은 통째로 상황 칸에
     odd = "\n".join(manual._precedent_block(
         {"id": "P2", "customer": "수진 님", "decision": "거절", "reason": "반액", "situation": "당일 취소"}, "###"))
-    assert "- 상황(손님 문자): 당일 취소" in odd and "AI 가" not in odd
+    assert "- 상황(손님 문자): 당일 취소" in odd and "AI가" not in odd

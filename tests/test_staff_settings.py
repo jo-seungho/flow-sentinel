@@ -394,7 +394,7 @@ def test_expired_limited_precedent_is_marked(tmp_path):
     ps.update("P1", scope=p["scope"])
     doc = manual.render_owner_manual(tmp_path / "data", state, "flower",
                                      now=datetime.fromisoformat("2026-12-22T10:00:00+09:00"))
-    assert "- 적용 범위: 이 손님만, 2026-12-20 까지 (기한 지남)" in doc
+    assert "- 어디까지: 이 손님만, 2026-12-20 까지 (기한 지남)" in doc
 
 
 def test_web_send_card_carries_checks_with_screen_numbers(tmp_path):
@@ -403,7 +403,8 @@ def test_web_send_card_carries_checks_with_screen_numbers(tmp_path):
     app = web_shop(tmp_path, script(F4A), skip=("F1", "F2", "F3", "F6"))
     app.next_event("flower")
     card = wait(app)["pending"]
-    assert card["kind"] == "send" and card["checks"][-1] == NOT_CHECKED
+    # 화면에선 엔진 글의 '코드'를 '프로그램'으로 보인다 (저장·AI 쪽 글은 그대로, 카드 35 후속)
+    assert card["kind"] == "send" and card["checks"][-1] == {**NOT_CHECKED, "detail": NOT_CHECKED["detail"].replace("코드가", "프로그램이")}
     dup = next(c for c in card["checks"] if c["label"] == "중복 발송")
     assert "번 문자에서 시작한 일" in dup["detail"]
     assert not any("F4a" in c["detail"] for c in card["checks"])

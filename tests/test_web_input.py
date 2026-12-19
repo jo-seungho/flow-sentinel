@@ -191,13 +191,14 @@ def test_direct_message_numbers_do_not_clash_with_prepared(tmp_path):
 
 def test_relabel_reads_like_people_talk():
     labels = number_labels(["F1", "F4a", "M1"], ["P1", "P12"])
-    assert labels == {"F1": "1번 문자", "F4a": "2번 문자", "M1": "3번 문자", "P1": "1번 판례", "P12": "12번 판례"}
+    assert labels == {"F1": "1번 문자", "F4a": "2번 문자", "M1": "3번 문자", "P1": "1번 결정", "P12": "12번 결정"}
     assert relabel("F1과 같은 문의라 답하지 않았어요.", labels) == "1번 문자와 같은 문의라 답하지 않았어요."
-    assert relabel("계획서엔 환불 불가인데 판례 P1은 반액이라 여쭤봐요.", labels) == "계획서엔 환불 불가인데 1번 판례는 반액이라 여쭤봐요."
-    assert relabel("[사장님 거절 → 판례 P12로 기록, 건 F4a 종료]", labels) == "[사장님 거절 → 12번 판례로 기록, 2번 문자에서 시작한 일 종료]"
-    assert relabel("P1이 있어서 M1을 F4a으로 묶어요", labels) == "1번 판례가 있어서 3번 문자를 2번 문자로 묶어요"
-    assert relabel("P1이에요", labels) == "1번 판례예요"
-    assert relabel("P1 → 계획서 2안", labels) == "1번 판례 → 계획서 2안"
+    assert relabel("계획서엔 환불 불가인데 판례 P1은 반액이라 여쭤봐요.", labels) == "계획서엔 환불 불가인데 1번 결정은 반액이라 여쭤봐요."
+    assert relabel("[사장님 거절 → 판례 P12로 기록, 건 F4a 종료]", labels) == "[사장님 거절 → 12번 결정으로 기록, 2번 문자에서 시작한 일 종료]"
+    assert relabel("P1이 있어서 M1을 F4a으로 묶어요", labels) == "1번 결정이 있어서 3번 문자를 2번 문자로 묶어요"
+    assert relabel("P1이에요", labels) == "1번 결정이에요"
+    assert relabel("P1 → 계획서 2안", labels) == "1번 결정 → 계획서 2안"
+    assert relabel("이번 판례(P1)를 규칙으로", labels) == "이번 1번 결정을 규칙으로"
     assert relabel("F10, AF1, F1x 는 다른 글자", labels) == "F10, AF1, F1x 는 다른 글자"  # 번호 일부는 안 바꾼다
     assert relabel(None, labels) is None
 
@@ -228,7 +229,7 @@ def test_http_new_routes(tmp_path, data_dir):
 def test_page_has_new_inputs_and_keeps_text_safe():
     page = (REPO / "src" / "flow_sentinel" / "web_page.html").read_text(encoding="utf-8")
     for words in ("평소에 어떻게 일하는지 적어 주세요", "맞춤법은 신경 쓰지 않아도 돼요. 적은 그대로 계획서의 바탕이 돼요.",
-                  "가게 자료 (없으면 비워 두세요)", "이 문자 받기", "문장 고치기", "준비된 문자 받기", "/api/shops", "/api/message",
+                  "가게 자료 (없으면 비워 두세요)", "이 문자 받기", "문장 고치기", "시연 문자 받기", "/api/shops", "/api/message",
                   "/api/procedure"):
         assert words in page, words
     assert "innerHTML" not in page  # 넣은 글은 textContent 로만 그린다

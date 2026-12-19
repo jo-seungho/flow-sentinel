@@ -40,7 +40,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from .history import PrecedentStore
-from .labels import clause_labels
+from .labels import clause_labels, precedent_label
 from .schemas import Plan
 from .storage import Owner, PlanStore, plan_status
 
@@ -131,17 +131,17 @@ def render_promotion(v: PromotionView) -> str:
     p = v.precedent
     lines = [
         "",
-        f"┌─ 판례를 규칙으로 · {p['id']} · {p['customer']}",
+        f"┌─ 사장님 결정을 규칙으로 · {precedent_label(p['id'])} · {p['customer']}",
         f"│ 사장님 {p['decision']}: {p['reason']}",
-        f"│ 지금 계획서 {v.base_version}안에서 바뀌는 조항만 보여드려요.",
+        f"│ 지금 {v.base_version}번째 계획서에서 바뀌는 규칙만 보여드려요.",
     ]
     for c in v.added:
-        lines.append(f"│ + 새 조항  {_clause(c, v.labels)}")
+        lines.append(f"│ + 새 규칙  {_clause(c, v.labels)}")
     for old, new in v.changed:
         lines.append(f"│ ~ 바뀜  전: {_clause(old, v.base_labels)}")
         lines.append(f"│         후: {_clause(new, v.labels)}")
-    lines.append("│ 나머지 조항은 그대로예요.")
-    lines.append("└─ [y] 이 안을 새 계획서로 써요  [n] 지금 계획서 그대로 둬요(판례로만 남아요)")
+    lines.append("│ 나머지 규칙은 그대로예요.")
+    lines.append("└─ [y] 이 안을 새 계획서로 써요  [n] 지금 계획서 그대로 둬요(사장님 결정으로만 남아요)")
     return "\n".join(lines)
 
 

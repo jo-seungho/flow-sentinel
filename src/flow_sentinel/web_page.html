@@ -1771,7 +1771,7 @@
           <button id="btn-manual-shop" class="btn-manual" type="button"></button>
         </span>
         <button id="btn-plan" type="button" hidden>계획서 만들기</button>
-        <button id="btn-next" class="primary" type="button" hidden>준비된 문자 받기</button>
+        <button id="btn-next" class="primary" type="button" hidden>시연 문자 받기</button>
       </div>
     </header>
 
@@ -1820,7 +1820,7 @@ const TEXT = {
   name: "직원(가게) 이름",
   namePh: "예: 골목 세탁소 접수 직원",
   role: "역할 이름 (비우면 위 이름을 써요)",
-  rolePh: "예: 픽업·배달 스케줄 직원",
+  rolePh: "예: 픽업·배달 일정 직원",
   shopName: "새 가게 이름 (비우면 위 이름을 써요)",
   shopNamePh: "예: 골목 세탁소",
   procedure: "평소에 어떻게 일하는지 적어 주세요",
@@ -1842,8 +1842,8 @@ const TEXT = {
   needMessage: "문자 내용을 적어 주세요.",
   noPlan: "승인된 계획서가 있어야 문자를 받아요. 먼저 [계획서 만들기]를 눌러 주세요.",
   stalePlan: "사장님 문장이 바뀌어 계획서가 낡았어요. 계획서를 다시 만들어 승인받으면 문자를 받아요.",
-  prepared: "준비된 문자 받기",
-  preparedDone: "준비된 문자 모두 처리됨",
+  prepared: "시연 문자 받기",
+  preparedDone: "시연 문자 다 처리했어요",
   retry: "멈춘 문자 다시 처리",
   editProcedure: "문장 고치기",
   saveProcedure: "고친 문장 저장",
@@ -1854,17 +1854,17 @@ const TEXT = {
   shopPick: "소속 가게",
   shopNew: "새 가게 (이 직원이 첫 직원)",
   sharedTitle: "가게 공유 기록",
-  schedules: "공유 예약 · 일정표",
-  ledger: "공유 매입 · 매출 장부",
-  handoffs: "직원 간 인계 기록 (최근 20건)",
+  schedules: "가게 일정표",
+  ledger: "가게 장부 (매입·매출)",
+  handoffs: "직원끼리 넘긴 일 (최근 20개)",
   none: "아직 기록이 없어요.",
-  done: "실행 완료",
+  done: "했어요",
 };
 
 const CAPS = [
   ["send_message", "손님 문자 보내기", "문의·견적·취소 답장을 쓰고 승인 후 보내요"],
-  ["record_schedule", "일정 반영", "시간 충돌을 확인해 가게 일정표에 반영해요"],
-  ["record_ledger", "장부 기록", "매출·매입·환불을 계산해 가게 장부에 적어요"],
+  ["record_schedule", "일정 넣기", "시간이 겹치는지 확인해 가게 일정표에 넣어요"],
+  ["record_ledger", "장부 적기", "매출·매입·환불을 계산해 가게 장부에 적어요"],
 ];
 const ACTION_KO = Object.fromEntries(CAPS.map(([k, v]) => [k, v]));
 
@@ -1877,17 +1877,17 @@ const TOOL_CARD = {
     reject: "거절 · 안 보내요",
     why: "왜 안 보내나요?",
     noApproval: "없음 (그래도 밖으로 나가는 문자라 확인받아요)",
-    help: "고객에게 보낼 문장이 아니라, 안 보내는 이유를 적어 주세요. 다음 건의 판례가 돼요. 예: 단골이라 이번만 반액 환불",
+    help: "손님에게 보낼 문장이 아니라, 안 보내는 이유를 적어 주세요. 사장님 결정으로 남아 다음 문자부터 근거가 돼요. 예: 단골이라 이번만 반액 환불",
   },
   record_schedule: {
-    pill: "일정 반영 승인 요청",
+    pill: "일정 넣기 승인 요청",
     title: "일정에 넣기 전에 확인해 주세요",
-    body: "스케줄 반영 요약",
-    approve: "승인 · 반영해요",
+    body: "넣을 일정 요약",
+    approve: "승인 · 넣어요",
     reject: "거절 · 안 해요",
     why: "왜 안 하나요?",
     noApproval: "없음 (그래도 가게 일정표를 바꾸는 일이라 확인받아요)",
-    help: "안 하는 이유를 적어 주세요. 다음 건의 판례가 돼요.",
+    help: "안 하는 이유를 적어 주세요. 사장님 결정으로 남아 다음 문자부터 근거가 돼요.",
   },
   record_ledger: {
     pill: "장부 기록 승인 요청",
@@ -1897,14 +1897,14 @@ const TOOL_CARD = {
     reject: "거절 · 안 해요",
     why: "왜 안 하나요?",
     noApproval: "없음 (그래도 가게 장부를 바꾸는 일이라 확인받아요)",
-    help: "안 하는 이유를 적어 주세요. 다음 건의 판례가 돼요.",
+    help: "안 하는 이유를 적어 주세요. 사장님 결정으로 남아 다음 문자부터 근거가 돼요.",
   },
 };
 
 const PAYLOAD_KO = {
   op: "할 일", title: "제목", scheduled_at: "일시", customer: "손님", detail: "메모", schedule_id: "일정 번호",
   entry_type: "구분", amount: "금액", counterparty: "거래처 · 손님", occurred_at: "날짜", summary: "내용",
-  ref_id: "참고 번호", clause_ids: "근거 조항",
+  ref_id: "참고 번호", clause_ids: "근거 규칙",
 };
 const OP_KO = { add: "새 일정 추가", update: "기존 일정 변경", cancel: "일정 취소" };
 
@@ -1934,7 +1934,7 @@ let blockedOpen = false; // 화면 위 '프로그램이 되돌린 초안' 목록
 
 const lab = (id) => (state && state.labels && state.labels[id]) || id;
 // 조항 번호(C4) → 사람이 읽는 이름 (카드 35). map 을 안 주면 지금 계획서 기준. 모르는 번호도 번호 대신 말로 보인다
-const clauseName = (cid, map) => ((map || (state && state.clause_labels) || {})[cid]) || "지금 계획서에 없는 조항";
+const clauseName = (cid, map) => ((map || (state && state.clause_labels) || {})[cid]) || "지금 계획서에 없는 규칙";
 // 가게 공유 기록 번호(S3 일정, L2 장부, H1 전달)를 사람 말로. 그 밖의 번호는 문자·판례 이름(lab)으로
 const RECORD_KO = { S: "일정", L: "장부 기록", H: "전달" };
 const recordName = (id) => {
@@ -1948,7 +1948,13 @@ const payloadText = (k, v) => k === "amount" ? won(v) : k === "op" ? (OP_KO[v] |
   : Array.isArray(v) ? v.join(", ") : String(v);
 const caseText = (cid, v) => `${lab(cid)}에서 시작한 일` + (v > 1 ? ` · 정정 ${v - 1}번 반영` : "");
 const when = (iso) => iso ? iso.slice(5, 16).replace("-", "/").replace("T", " ") : "";
-const badge = (a) => el("span", { class: "badge b-" + String(a).replace(/\s+/g, "") }, a);
+// 저장되는 행동 값(침묵·물음)은 그대로 두고 보일 때만 사장님 말로 (web.py 의 ACTION_SHOW 와 같다)
+const ACTION_SHOW = { "침묵": "답 안 함", "물음": "AI 질문" };
+const actionText = (a) => ACTION_SHOW[a] || a;
+const badge = (a) => el("span", { class: "badge b-" + String(a).replace(/\s+/g, "") }, actionText(a));
+// 규칙이 어디서 왔나(저장 값) → 사장님 말
+const SOURCE_SHOW = { "문장": "내가 쓴 문장에서", "가게 자료": "가게 자료에서", "사례 답": "AI 질문에 답해서",
+  "거절 사유": "고쳐 달라고 해서", "판례": "내 결정이 규칙이 됨" };
 
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -2086,10 +2092,10 @@ function renderRail(s) {
     const list = el("div", { class: "shop-box-list" });
     for (const emp of g.employees) {
       const [icoName, icoCls] = empIconKind(emp.capabilities);
-      let pillText = "대기", pillCls = "none";
+      let pillText = "계획서 없음", pillCls = "none";
       if (emp.busy) { pillText = "처리 중"; pillCls = "busy"; }
-      else if (emp.stale) { pillText = "낡음"; pillCls = "stale"; }
-      else if (emp.plan_version) { pillText = `${emp.plan_version}안`; pillCls = "ok"; }
+      else if (emp.stale) { pillText = "다시 만들기"; pillCls = "stale"; }
+      else if (emp.plan_version) { pillText = "일하는 중"; pillCls = "ok"; }
       list.append(el("button", {
         type: "button",
         class: "emp-btn",
@@ -2164,7 +2170,7 @@ function renderHeader(s) {
   trust.hidden = false;
   trust.className = "trust-pill " + (unauth === 0 ? "safe" : "warn");
   trust.replaceChildren(icon(unauth === 0 ? "shield" : "warn", 14),
-    unauth === 0 ? "승인 없는 실행 0건" : `확인 필요 ${unauth}건`);
+    unauth === 0 ? "사장님 승인 없이 나간 것 0건" : `사장님 승인 없이 나간 것 ${unauth}건`);
 
   st.hidden = false;
   let stCls = "status";
@@ -2173,7 +2179,7 @@ function renderHeader(s) {
   else if (s.plan) stCls += " ok";
   st.className = stCls;
   st.textContent = s.busy ? (s.pending ? "사장님 답을 기다리고 있어요" : s.busy)
-    : !s.plan ? "계획서 미승인" : s.plan.stale ? "계획서 갱신 필요" : `계획서 ${s.plan.version}안 가동 중`;
+    : !s.plan ? "계획서를 아직 승인 안 했어요" : s.plan.stale ? "문장이 바뀌어 계획서를 다시 만들어야 해요" : `${s.plan.version}번째 계획서대로 일하는 중`;
 
   const hasWait = s.waiting.length > 0;
   const needPlan = !s.plan || !!s.plan.stale;
@@ -2213,10 +2219,10 @@ function renderHome(s) {
   const primaryTarget = flowerGroup && flowerGroup.employees[0] ? flowerGroup.employees[0].id : null;
 
   const howSteps = [
-    ["h1", "STEP 1", "말로 업무 쓰기", "맞춤법 신경 쓰지 않고 평소 일하는 방식을 몇 줄로 적어요."],
-    ["h2", "STEP 2", "빈틈 질문 → 계획서 승인", "AI가 애매한 함정 사례를 물어보고 조항 계획서로 정리해요."],
-    ["h3", "STEP 3", "코드 계산 + 승인 게이트", "금액·충돌은 코드가 계산하고, 실행 전 반드시 사장님께 물어요."],
-    ["h4", "STEP 4", "판례가 규칙으로 진화", "사장님 거절·답변이 판례로 쌓이고 원할 때 새 계획서로 올라가요."],
+    ["h1", "1단계", "말로 일 적기", "맞춤법 신경 쓰지 않고 평소 일하는 방식을 몇 줄로 적어요."],
+    ["h2", "2단계", "AI 질문에 답하고 계획서 승인", "문장만으로 애매한 상황을 AI가 물어보고, 답을 규칙으로 정리해요."],
+    ["h3", "3단계", "계산은 프로그램이, 보내기 전엔 사장님께", "금액·겹치는 일정은 프로그램이 계산하고, 무엇이든 하기 전에 꼭 사장님께 물어요."],
+    ["h4", "4단계", "사장님 결정이 쌓여 규칙이 돼요", "사장님이 거절하거나 답한 것이 사장님 결정으로 남고, 원하면 새 계획서의 규칙이 돼요."],
   ];
 
   // 바로 시작하기 카드: 주요 가게(꽃집 우선) + 우리 가게 직원 뽑기
@@ -2238,15 +2244,15 @@ function renderHome(s) {
       el("div", { class: "demo-head" },
         el("span", { class: "demo-title" }, g.shop_name),
         el("span", { class: "badge " + (activeCount ? "b-처리" : "b-침묵") },
-          g.employees.length > 1 ? `AI 직원 ${g.employees.length}인 팀` : activeCount ? `계획서 ${firstEmp.plan_version}안` : "계획서 대기")),
+          g.employees.length > 1 ? `AI 직원 ${g.employees.length}명` : activeCount ? `${firstEmp.plan_version}번째 계획서` : "계획서 없음")),
       el("p", { class: "demo-desc" }, desc),
       el("div", { class: "demo-emps" },
         g.employees.map(emp => el("button", {
           type: "button",
           class: "demo-emp-chip",
           onclick: () => switchShop(emp.id),
-        }, empDisplayName(emp) + (emp.plan_version ? ` ${emp.plan_version}안` : ""))),
-        totalEvents ? el("span", { class: "tag" }, `처리 ${totalEvents}건`) : null),
+        }, empDisplayName(emp))),
+        totalEvents ? el("span", { class: "tag" }, `직원들이 처리한 일 ${totalEvents}건`) : null),
       el("div", { class: "demo-foot" },
         el("button", {
           type: "button",
@@ -2263,8 +2269,8 @@ function renderHome(s) {
   demoCards.push(el("div", { class: "demo-card d-new" },
     el("div", { class: "demo-head" },
       el("span", { class: "demo-title" }, "우리 가게 직원 뽑기"),
-      el("span", { class: "badge b-진행중" }, "업종 무관")),
-    el("p", { class: "demo-desc" }, "세탁소·네일숍·1인 공장 등 어떤 업종이든 말로 규칙을 써서 바로 AI 직원을 만들어요."),
+      el("span", { class: "badge b-진행중" }, "어떤 가게든")),
+    el("p", { class: "demo-desc" }, "세탁소·네일숍·1인 공장 등 어떤 가게든 말로 규칙을 써서 바로 AI 직원을 만들어요."),
     el("div", { class: "demo-emps" },
       el("span", { class: "tag direct-tag" }, "손님 문자"),
       el("span", { class: "tag exec" }, "일정 관리"),
@@ -2274,9 +2280,9 @@ function renderHome(s) {
 
   panel.replaceChildren(
     el("section", { class: "hero" },
-      el("span", { class: "hero-eyebrow" }, icon("shield", 14), "1인 사업자 · 소상공인 AI 직원 플랫폼"),
+      el("span", { class: "hero-eyebrow" }, icon("shield", 14), "1인 사업자 · 소상공인 AI 직원 서비스"),
       el("h2", {}, "직원 없는 사장님에게,", el("br"), "말로 뽑는 AI 직원들"),
-      el("p", {}, "평소 일하는 방식을 말로 적으면 AI가 계획서를 만들고, 사장님이 승인한 기준대로만 움직여요. 문자 발송·일정 반영·장부 기록까지 모든 외부 행동은 코드가 검증하고 사장님 승인 후에만 실행돼요."),
+      el("p", {}, "평소 일하는 방식을 말로 적으면 AI가 계획서를 만들고, 사장님이 승인한 기준대로만 움직여요. 문자·일정·장부는 프로그램이 숫자를 확인하고, 사장님이 승인해야만 나가요."),
       el("div", { class: "hero-btns" },
         primaryTarget ? el("button", {
           type: "button", class: "primary",
@@ -2302,10 +2308,10 @@ function renderStageBar(s) {
   const m = s.metrics || {};
   const stage = Number(m.workflow_stage || 1);
   const steps = [
-    { n: 1, title: "1. 말로 업무 쓰기", sub: s.procedure ? "완료" : "작성 전", tab: "plan" },
-    { n: 2, title: "2. 계획서 승인", sub: s.plan ? (s.plan.stale ? "갱신 필요" : `${s.plan.version}안`) : "대기", tab: "plan" },
-    { n: 3, title: "3. AI 직원 실행", sub: `${m.processed_count ?? s.events.length}건`, tab: "detail" },
-    { n: 4, title: "4. 판례→규칙 진화", sub: m.promoted_count ? `${m.promoted_count}건 승격` : `판례 ${m.precedent_count ?? s.precedents.length}건`, tab: "prec" },
+    { n: 1, title: "1. 말로 일 적기", sub: s.procedure ? "다 씀" : "쓰기 전", tab: "plan" },
+    { n: 2, title: "2. 계획서 승인", sub: s.plan ? (s.plan.stale ? "다시 만들어야 함" : `${s.plan.version}번째`) : "아직 없음", tab: "plan" },
+    { n: 3, title: "3. AI 직원이 일함", sub: `문자 ${m.processed_count ?? s.events.length}통`, tab: "detail" },
+    { n: 4, title: "4. 사장님 결정이 규칙이 됨", sub: m.promoted_count ? `${m.promoted_count}번` : `사장님 결정 ${m.precedent_count ?? s.precedents.length}건`, tab: "prec" },
   ];
   bar.replaceChildren();
   steps.forEach((st, idx) => {
@@ -2404,8 +2410,8 @@ function renderInboxHead(s) {
       type: "text",
       id: "inbox-search",
       class: "search-input",
-      placeholder: "고객·거래처 이름이나 문자 내용 검색...",
-      "aria-label": "고객·거래처 또는 문자 검색",
+      placeholder: "손님·거래처 이름이나 문자 내용으로 찾기",
+      "aria-label": "손님·거래처 또는 문자 찾기",
       oninput: () => { inboxQuery = searchIn.value; renderInboxList(state); },
     });
   }
@@ -2413,18 +2419,18 @@ function renderInboxHead(s) {
 
   const titleRow = el("div", { class: "inbox-title-row" },
     el("h2", {}, "들어온 요청",
-      el("span", { class: "count-pill" }, `${s.events.length}건 · 고객 ${custSet.size}명`)),
+      el("span", { class: "count-pill" }, `문자 ${s.events.length}통 · 손님 ${custSet.size}명`)),
     el("div", { style: "display:flex;align-items:center;gap:6px" },
-      s.waiting.length ? el("span", { class: "remain-pill" }, `남음 ${s.waiting.length}`) : null,
+      s.waiting.length ? el("span", { class: "remain-pill" }, `아직 안 받은 문자 ${s.waiting.length}통`) : null,
       el("div", { class: "view-toggle" },
         el("button", {
           type: "button", class: "vt-btn", "aria-pressed": String(inboxView === "grouped"),
           onclick: () => { inboxView = "grouped"; renderInbox(state); renderRight(state); },
-        }, "고객별"),
+        }, "손님별"),
         el("button", {
           type: "button", class: "vt-btn", "aria-pressed": String(inboxView === "flat"),
           onclick: () => { inboxView = "flat"; renderInbox(state); renderRight(state); },
-        }, "시간순"))));
+        }, "받은 순"))));
 
   const filterRow = el("div", { class: "filter-row" },
     ["전체", "승인 요청", "물음", "처리", "침묵"].map(f => el("button", {
@@ -2432,7 +2438,7 @@ function renderInboxHead(s) {
       class: "filter-btn",
       "aria-pressed": String(actionFilter === f),
       onclick: () => { actionFilter = f; renderInbox(state); },
-    }, f === "전체" ? `전체 ${counts[f]}` : `${f} ${counts[f]}`)));
+    }, f === "전체" ? `전체 ${counts[f]}` : `${actionText(f)} ${counts[f]}`)));
 
   const searchWrap = el("div", { class: "search-wrap" }, searchIn);
   const hadFocus = document.activeElement === searchIn;
@@ -2464,7 +2470,7 @@ function buildMsgRow(e, compact) {
       el("div", { style: "display:flex;align-items:center;gap:6px;flex-wrap:wrap" },
         compact ? el("strong", { style: "font-size:13px" }, e.label) : null,
         badge(act),
-        e.direct ? el("span", { class: "tag direct-tag" }, "직접 넣음") : null),
+        e.direct ? el("span", { class: "tag direct-tag" }, "사장님이 넣은 문자") : null),
       el("span", { class: "msg-row-time" }, when(e.received_at))),
     !compact ? el("div", { class: "msg-row-meta" }, el("span", {}, `${e.label} · ${e.customer}`)) : null,
     el("div", { class: "msg-row-preview" }, e.text),
@@ -2484,7 +2490,7 @@ function renderInboxList(s) {
       el("p", {}, !s.plan
         ? "위쪽 [계획서 만들기]를 누르면 AI가 사장님 문장으로 계획서 초안을 만들어요."
         : s.has_prepared
-          ? "위쪽 [준비된 문자 받기]를 누르거나 아래에서 손님 문자를 직접 넣어 보세요."
+          ? "위쪽 [시연 문자 받기]를 누르거나 아래에서 손님 문자를 직접 넣어 보세요."
           : "아래 [손님 문자 직접 넣기]로 첫 요청을 넣어 보세요.")));
     return;
   }
@@ -2527,9 +2533,9 @@ function renderInboxList(s) {
     }
     const pills = [];
     if (counts["승인 요청"]) pills.push(el("span", { class: "badge b-승인요청" }, `승인 ${counts["승인 요청"]}`));
-    if (counts["물음"]) pills.push(el("span", { class: "badge b-물음" }, `물음 ${counts["물음"]}`));
+    if (counts["물음"]) pills.push(el("span", { class: "badge b-물음" }, `AI 질문 ${counts["물음"]}`));
     if (counts["처리"] && !pills.length) pills.push(el("span", { class: "badge b-처리" }, `처리 ${counts["처리"]}`));
-    if (counts["침묵"] && pills.length < 2) pills.push(el("span", { class: "badge b-침묵" }, `침묵 ${counts["침묵"]}`));
+    if (counts["침묵"] && pills.length < 2) pills.push(el("span", { class: "badge b-침묵" }, `답 안 함 ${counts["침묵"]}`));
 
     const initial = g.customer.trim().slice(0, 1) || "손";
     const card = el("div", { class: "cust-group" + (isOpen ? " is-open" : "") },
@@ -2678,15 +2684,15 @@ function renderRightTabs(s) {
   const tabs = document.getElementById("right-tabs");
   const sh = s.shared || { schedules: [], ledger: { items: [] } };
   const sharedCount = (sh.schedules || []).length + ((sh.ledger && sh.ledger.items) || []).length;
-  const planBadge = s.plan ? (s.plan.stale ? "낡음" : `${s.plan.version}안`) : "미승인";
+  const planBadge = s.plan ? (s.plan.stale ? "다시 만들기" : `${s.plan.version}번째`) : "승인 전";
   const canSend = (s.owner.capabilities || []).includes("send_message");
   const curSet = s.settings || { tone_note: "", thanks_reply: false };
   const hasCustomSet = canSend && (!!curSet.tone_note || !!curSet.thanks_reply);
-  const setBadge = !canSend ? "미사용" : hasCustomSet ? "설정됨" : "기본";
+  const setBadge = !canSend ? "안 씀" : hasCustomSet ? "바꿈" : "바꾼 것 없음";
   const items = [
     ["detail", "요청 상세", s.events.length ? String(s.events.length) : null, ""],
     ["plan", "계획서", planBadge, s.plan && s.plan.stale ? "warn" : ""],
-    ["prec", "판례", String(s.precedents.length), ""],
+    ["prec", "사장님 결정", String(s.precedents.length), ""],
     ["shared", "가게 공유 기록", String(sharedCount), ""],
     ["settings", "직원 설정", setBadge, hasCustomSet ? "on" : ""],
   ];
@@ -2720,7 +2726,7 @@ function renderDetailTab(s, body) {
       el("h3", {}, `${s.owner.shop_name} · ${empDisplayName(s.owner)}`),
       el("p", {}, !s.plan
         ? "아직 승인된 계획서가 없어요. [계획서] 탭에서 사장님 문장을 확인하고 [계획서 만들기]를 눌러 시작해 주세요."
-        : "왼쪽 고객 목록에서 요청을 누르거나 [준비된 문자 받기]로 새 요청을 처리하면 판단 근거와 실행 결과가 여기 크게 보여요."),
+        : "왼쪽 손님 목록에서 문자를 누르거나 [시연 문자 받기]로 새 문자를 받으면 AI 판단 근거와 한 일이 여기 크게 보여요."),
       rows.length ? el("div", { class: "profile-grid" }, rows) : null));
     return;
   }
@@ -2731,7 +2737,7 @@ function renderDetailTab(s, body) {
     : s.events;
   const navIdx = navPool.findIndex(x => x.id === e.id);
   const navLabel = inboxView === "grouped"
-    ? `${e.customer} 대화 ${navIdx + 1} / ${navPool.length}`
+    ? `${e.customer} 문자 ${navPool.length}통 중 ${navIdx + 1}번째`
     : `전체 ${navIdx + 1} / ${navPool.length}`;
 
   const act = eventAction(e);
@@ -2761,7 +2767,7 @@ function renderDetailTab(s, body) {
         el("div", { class: "cust-name" }, `${e.customer}`),
         el("div", { class: "cust-sub" },
           el("span", {}, e.label), "·", el("span", { class: "num" }, when(e.received_at)),
-          e.direct ? el("span", { class: "tag direct-tag" }, "직접 넣음") : null))),
+          e.direct ? el("span", { class: "tag direct-tag" }, "사장님이 넣은 문자") : null))),
     el("div", { class: "nav-arrows" },
       badge(act),
       el("span", { class: "thread-pos" }, navLabel),
@@ -2773,7 +2779,7 @@ function renderDetailTab(s, body) {
 
   if (e.running) {
     body.append(el("div", { class: "reason-card", style: "border-color:var(--sky);background:var(--sky-bg)" },
-      el("div", { class: "reason-card-head" }, el("h3", {}, icon("spark", 16), "AI 직원이 계획서·이력·판례를 확인하고 있어요…"))));
+      el("div", { class: "reason-card-head" }, el("h3", {}, icon("spark", 16), "AI 직원이 계획서·지난 기록·사장님 결정을 확인하고 있어요…"))));
   }
 
   const d = e.decision;
@@ -2783,13 +2789,13 @@ function renderDetailTab(s, body) {
     const evRow = (clauses.length || precs.length)
       ? el("div", { class: "evidence-row" },
           clauses.map(cid => el("button", {
-            type: "button", class: "ev-chip", title: "눌러서 계획서 조항 보기",
+            type: "button", class: "ev-chip", title: "눌러서 계획서 규칙 보기",
             onclick: () => jumpToEvidence("plan", "clause-" + cid),
           }, `근거: ${clauseName(cid)}`)),
           precs.map(pid => el("button", {
-            type: "button", class: "ev-chip prec", title: "눌러서 판례 보기",
+            type: "button", class: "ev-chip prec", title: "눌러서 사장님 결정 보기",
             onclick: () => jumpToEvidence("prec", "prec-" + pid),
-          }, `근거 판례 ${lab(pid)}`)))
+          }, `근거: ${lab(pid)}`)))
       : null;
 
     body.append(el("div", { class: "reason-card" },
@@ -2807,7 +2813,7 @@ function renderDetailTab(s, body) {
     body.append(el("div", { class: "exec-card t-" + tool },
       el("div", { class: "exec-card-head" },
         el("span", { class: "exec-card-title" }, icon("check", 15), titleText),
-        el("span", { class: "tag exec" }, "사장님 승인 완료")),
+        el("span", { class: "tag exec" }, "사장님이 승인함")),
       el("div", { class: "exec-card-body" }, a.summary || ""),
       pEntries.length ? el("div", { class: "payload-grid", style: "margin-top:10px" },
         pEntries.map(([k, v]) => el("div", { class: "payload-cell" },
@@ -2833,7 +2839,7 @@ function renderDetailTab(s, body) {
     }
     if (o.promotions && o.promotions.length) {
       body.append(el("div", { class: "promo-note" },
-        icon("spark", 16), `규칙으로 반영됨: ${o.promotions.join(", ")}`));
+        icon("spark", 16), `규칙이 됐어요: ${o.promotions.join(", ")}`));
     }
   }
 
@@ -2849,7 +2855,7 @@ function renderDetailTab(s, body) {
       }
     }
     body.append(el("details", { class: "trace-box", open: !!e.running },
-      el("summary", {}, icon("spark", 14), steps.length ? `AI가 거친 단계 보기 (${steps.length}단계)` : `실행 기록 보기 (${rawLines.length}줄)`),
+      el("summary", {}, icon("spark", 14), steps.length ? `AI가 거친 단계 보기 (${steps.length}단계)` : `기록 보기 (${rawLines.length}줄)`),
       steps.length ? el("div", { class: "step-pills" }, steps.map((st, i) => el("span", { class: "step-pill" }, `${i + 1}. ${st}`))) : null,
       el("div", { class: "trace-raw" }, rawLines.join("\n"))));
   }
@@ -2857,7 +2863,7 @@ function renderDetailTab(s, body) {
 
 // --- 탭 2: 계획서 (지난 계획서 상단 이동 + 원문 열람 + 선택 적용 + 조항 필터)
 function restorePlanVersion(ver) {
-  if (!confirm(`계획서 ${ver}안을 새 승인본으로 다시 적용할까요?\n기존 계획서 버전 기록은 지워지지 않고 그대로 남아요.`)) return;
+  if (!confirm(`${ver}번째 계획서로 다시 일할까요?\n지난 계획서 기록은 지워지지 않고 그대로 남아요.`)) return;
   clientError = "";
   api("/api/plan/restore", { version: ver })
     .then(() => {
@@ -2885,7 +2891,7 @@ function renderPlanTab(s, body) {
   if (plan && plan.stale) {
     body.append(el("div", { class: "stale-banner" },
       el("div", {}, el("strong", {}, "사장님 문장이 바뀌어 계획서가 낡았어요. "),
-        "다시 승인받기 전까지 처리와 실행이 안전하게 멈춰 있어요."),
+        "다시 승인받기 전까지 문자 처리가 안전하게 멈춰 있어요."),
       el("button", { type: "button", class: "primary sm", disabled: !!s.busy, onclick: () => press("/api/plan") }, "계획서 다시 만들기")));
   }
 
@@ -2895,16 +2901,16 @@ function renderPlanTab(s, body) {
   if (!plan) {
     body.append(el("div", { class: "empty-box", style: "margin-bottom:14px" },
       el("h3", {}, "아직 승인된 계획서가 없어요"),
-      el("p", {}, "위의 사장님 문장을 바탕으로 [계획서 만들기]를 누르면 AI가 조항 초안과 빈틈 질문을 만들어 드려요."),
+      el("p", {}, "위의 사장님 문장을 바탕으로 [계획서 만들기]를 누르면 AI가 규칙 초안과 질문을 만들어 드려요."),
       el("div", { style: "margin-top:14px" },
         el("button", { type: "button", class: "primary", disabled: !!s.busy, onclick: () => press("/api/plan") }, TEXT.makePlan))));
   } else {
     body.append(el("div", { class: "plan-summary-box" },
       el("div", { class: "plan-summary-meta" },
-        el("span", { class: "badge b-처리" }, `현재 적용 · 계획서 ${plan.version}안`),
-        plan.promoted_from ? el("span", { class: "tag from-p" }, `${lab(plan.promoted_from)}에서 규칙 승격`) : null,
-        plan.restored_from ? el("span", { class: "tag lilac-tag" }, `${plan.restored_from}안에서 되돌림`) : null,
-        el("span", { class: "tag" }, `조항 ${plan.clauses.length}개`)),
+        el("span", { class: "badge b-처리" }, `지금 쓰는 계획서 · ${plan.version}번째`),
+        plan.promoted_from ? el("span", { class: "tag from-p" }, `${lab(plan.promoted_from)}이 규칙이 됨`) : null,
+        plan.restored_from ? el("span", { class: "tag lilac-tag" }, `${plan.restored_from}번째 계획서에서 되돌림`) : null,
+        el("span", { class: "tag" }, `규칙 ${plan.clauses.length}개`)),
       el("p", { class: "plan-summary-text" }, plan.summary)));
   }
   if (s.workflow) body.append(workflowBox(s.workflow));
@@ -2913,11 +2919,11 @@ function renderPlanTab(s, body) {
   if (versions.length > 1 || (!plan && versions.length > 0)) {
     const verPanel = el("div", { class: "ver-panel" },
       el("div", { class: "ver-top" },
-        el("span", { class: "ver-title" }, icon("history", 15), `계획서 버전 기록 (${versions.length}개) · 원문 보기 / 다시 적용`),
+        el("span", { class: "ver-title" }, icon("history", 15), `지난 계획서 ${versions.length}개 · 보기 / 다시 쓰기`),
         el("div", { class: "ver-pills" }, [...versions].reverse().map(v => {
           const isCurrent = !!plan && v.version === plan.version;
           const isViewing = activeView ? activeView.version === v.version : isCurrent;
-          const suffix = isCurrent ? " (현재)" : v.status === "approved" ? " (승인)" : " (거절)";
+          const suffix = isCurrent ? " (지금)" : v.status === "approved" ? " (예전에 씀)" : " (고쳐 달라고 한 것)";
           return el("button", {
             type: "button",
             class: "vp" + (isCurrent ? " is-now" : "") + (isViewing ? " is-viewing" : ""),
@@ -2927,32 +2933,32 @@ function renderPlanTab(s, body) {
               last.right = "";
               renderRight(state);
             },
-          }, `${v.version}안${suffix}`);
+          }, `${v.version}번째${suffix}`);
         }))));
 
     if (activeView) {
       const infoBits = [
-        activeView.status === "approved" ? "승인됐던 안" : "거절됐던 안",
-        `조항 ${(activeView.clauses || []).length}개`,
+        activeView.status === "approved" ? "예전에 썼던 계획서" : "고쳐 달라고 했던 계획서",
+        `규칙 ${(activeView.clauses || []).length}개`,
       ];
-      if (activeView.promoted_from) infoBits.push(`${lab(activeView.promoted_from)} 승격`);
-      if (activeView.restored_from) infoBits.push(`${activeView.restored_from}안에서 되돌림`);
+      if (activeView.promoted_from) infoBits.push(`${lab(activeView.promoted_from)}이 규칙이 됨`);
+      if (activeView.restored_from) infoBits.push(`${activeView.restored_from}번째 계획서에서 되돌림`);
       if (activeView.reason) infoBits.push(`사유: ${activeView.reason}`);
-      if (activeView.stale) infoBits.push("현재 사장님 문장과 다름(적용 시 낡음 표시)");
+      if (activeView.stale) infoBits.push("지금 사장님 문장과 다름(다시 쓰면 계획서를 다시 만들어야 해요)");
 
       verPanel.append(el("div", { class: "ver-preview-bar" },
         el("div", { class: "ver-preview-info" },
-          el("strong", {}, `${activeView.version}안 원문 미리보기 중`),
+          el("strong", {}, `${activeView.version}번째 계획서를 보는 중`),
           " · " + infoBits.join(" · ")),
         el("div", { class: "ver-preview-actions" },
           plan ? el("button", {
             type: "button", class: "sm",
             onclick: () => { viewingPlanVer = null; last.right = ""; renderRight(state); },
-          }, `현재 ${plan.version}안 보기`) : null,
+          }, "지금 계획서 보기") : null,
           el("button", {
             type: "button", class: "lilac sm", disabled: !!s.busy,
             onclick: () => restorePlanVersion(activeView.version),
-          }, `이 ${activeView.version}안으로 다시 적용하기`))));
+          }, `이 ${activeView.version}번째 계획서로 다시 일하기`))));
     }
     body.append(verPanel);
   }
@@ -2963,7 +2969,7 @@ function renderPlanTab(s, body) {
     if (activeView) {
       body.append(el("div", { class: "plan-summary-box viewing-old" },
         el("div", { class: "plan-summary-meta" },
-          el("span", { class: "badge b-물음" }, `미리보기 · 계획서 ${activeView.version}안 원문`),
+          el("span", { class: "badge b-물음" }, `${activeView.version}번째 계획서 그대로 보기`),
           activeView.saved_at ? el("span", { class: "small muted num" }, when(activeView.saved_at)) : null),
         el("p", { class: "plan-summary-text" }, activeView.summary || "(요약 없음)")));
     }
@@ -2975,10 +2981,10 @@ function renderPlanTab(s, body) {
     // 추가 제안 1: 조항 필터 칩
     body.append(el("div", { class: "clause-filter-row" },
       [
-        ["all", `전체 조항 ${clauses.length}`],
-        ["approval", `사장님 승인 필요 ${approvalCnt}`],
+        ["all", `전체 ${clauses.length}`],
+        ["approval", `내 승인이 필요한 것 ${approvalCnt}`],
         ["plain", `계획서대로 처리 ${clauses.length - approvalCnt}`],
-        ["precedent", `판례 승격 ${precCnt}`],
+        ["precedent", `내 결정에서 온 것 ${precCnt}`],
       ].map(([key, label]) => el("button", {
         type: "button",
         class: "filter-btn",
@@ -2995,7 +3001,7 @@ function renderPlanTab(s, body) {
         : clauses;
 
     if (!filteredClauses.length) {
-      body.append(el("p", { class: "small muted" }, "해당 조건에 맞는 조항이 없어요."));
+      body.append(el("p", { class: "small muted" }, "해당 조건에 맞는 규칙이 없어요."));
     } else {
       const names = shown.clause_labels || s.clause_labels;
       body.append(el("ol", { class: "clauses" }, filteredClauses.map(c => clauseItem(c, c.source === "판례", names))));
@@ -3003,7 +3009,7 @@ function renderPlanTab(s, body) {
 
     if (activeView && activeView.open_questions && activeView.open_questions.length) {
       body.append(el("details", { class: "trace-box", style: "margin-top:12px" },
-        el("summary", {}, `${activeView.version}안의 아직 모르는 것 (${activeView.open_questions.length}개)`),
+        el("summary", {}, `${activeView.version}번째 계획서의 아직 정하지 않은 것 (${activeView.open_questions.length}개)`),
         el("ul", { class: "small muted", style: "margin:8px 0 0;padding-left:18px" },
           activeView.open_questions.map(q => el("li", {}, q)))));
     }
@@ -3063,7 +3069,7 @@ function clauseItem(c, highlight, names) {
       el("span", { class: "cid" }, clauseName(c.id, names)),
       el("div", { class: "clause-tags" },
         c.owner_approval ? el("span", { class: "tag approval" }, "사장님 승인") : null,
-        el("span", { class: "tag" + (c.source === "판례" ? " from-p" : "") }, c.source))),
+        el("span", { class: "tag" + (c.source === "판례" ? " from-p" : "") }, SOURCE_SHOW[c.source] || c.source))),
     el("div", { class: "clause-body" },
       el("span", { class: "clause-when" }, c.when),
       el("span", { class: "clause-arrow" }, "→"),
@@ -3131,7 +3137,7 @@ function renderSettingsTab(s, body) {
       el("div", { class: "settings-head" },
         el("div", {},
           el("h3", {}, "직원 설정"),
-          el("p", {}, "계획서를 다시 승인받지 않고 바로 바꿀 수 있어요. 둘 다 기본값이면 지금과 똑같이 일해요.")),
+          el("p", {}, "계획서를 다시 승인받지 않고 바로 바꿀 수 있어요. 둘 다 비워 두면 지금처럼 일해요.")),
         el("button", {
           type: "button",
           class: "primary sm",
@@ -3204,7 +3210,7 @@ function renderSettingsTab(s, body) {
     el("div", { class: "settings-head" },
       el("div", {},
         el("h3", {}, "직원 설정 고치기"),
-        el("p", {}, "저장하면 계획서를 다시 승인받지 않고 다음 문자부터 바로 반영돼요."))),
+        el("p", {}, "저장하면 계획서를 다시 승인받지 않고 다음 문자부터 바로 써요."))),
     el("div", { class: "setting-item" },
       el("div", { class: "setting-item-head" },
         el("label", { for: "setting-tone-note", class: "setting-item-title" }, "말투 메모"),
@@ -3227,8 +3233,8 @@ function renderPrecTab(s, body) {
   body.replaceChildren();
   if (!s.precedents.length) {
     body.append(el("div", { class: "empty-box" },
-      el("h3", {}, "아직 쌓인 판례가 없어요"),
-      el("p", {}, "승인 카드에서 거절·취소하거나 AI 물음에 답하면 여기 판례로 남고, 다음 요청부터 AI가 근거로 써요.")));
+      el("h3", {}, "아직 사장님 결정이 없어요"),
+      el("p", {}, "승인 카드에서 거절·취소하거나 AI 질문에 답하면 여기 사장님 결정으로 남고, 다음 문자부터 AI가 근거로 써요.")));
     return;
   }
   const eventSet = new Set((s.events || []).map(e => e.id));
@@ -3238,9 +3244,9 @@ function renderPrecTab(s, body) {
     const sc = x.scope || { kind: "once" };
     let up = "규칙으로 올릴지 아직 안 물었어요";
     let isPromoted = false;
-    if (pr.answer === "아니요") up = sc.kind === "limited" ? "한정해서 적용 (판례로만 유지)" : "이번 한 번만 적용 (판례로만 유지)";
-    else if (pr.result === "승인") { up = `규칙으로 승격 완료 → 계획서 ${pr.plan_version}안`; isPromoted = true; }
-    else if (pr.result) up = `규칙 승격 시도 후 ${pr.result} (기존 계획서 유지)`;
+    if (pr.answer === "아니요") up = sc.kind === "limited" ? "정해 둔 범위에서만 써요" : "이번 한 번만 써요";
+    else if (pr.result === "승인") { up = `규칙이 됐어요 → ${pr.plan_version}번째 계획서`; isPromoted = true; }
+    else if (pr.result) up = `규칙으로 올리려다 ${pr.result} (지금 계획서 그대로)`;
     else if (pr.answer === "네") up = "규칙으로 올리는 중이에요";
 
     const origEid = x.event_id && eventSet.has(x.event_id) ? x.event_id : (x.case_id && eventSet.has(x.case_id) ? x.case_id : null);
@@ -3261,7 +3267,7 @@ function renderPrecTab(s, body) {
           if (precClause) jumpToEvidence("plan", "clause-" + precClause.id);
           else { rightTab = "plan"; viewingPlanVer = pr.plan_version || null; last.right = ""; renderRight(state); }
         },
-      }, icon("spark", 13), `승격된 계획서 보기 (${pr.plan_version}안) →`));
+      }, icon("spark", 13), `규칙이 된 계획서 보기 (${pr.plan_version}번째) →`));
     }
 
     const sitShort = x.situation ? String(x.situation).split(" / ")[0] : "";
@@ -3295,11 +3301,11 @@ function renderPrecTab(s, body) {
         el("div", { class: "prec-lesson-text" }, x.lesson)) : null,
       // 3) 적용 범위 딱지 + 어느 조항의 예외인지
       el("div", { class: "prec-meta-row" },
-        el("span", { class: "scope-pill " + scopeCls }, `적용 범위: ${scopeLabel(x)}`),
+        el("span", { class: "scope-pill " + scopeCls }, `어디까지: ${scopeLabel(x)}`),
         clauseIds.length ? clauseIds.map(cid => el("button", {
           type: "button",
           class: "ev-chip",
-          title: "눌러서 계획서 조항 보기",
+          title: "눌러서 계획서 규칙 보기",
           onclick: () => jumpToEvidence("plan", "clause-" + cid),
         }, `예외: ${clauseName(cid)}`)) : null),
       sitShort ? el("div", { class: "prec-sit" }, sitShort) : null,
@@ -3323,7 +3329,7 @@ function renderSharedTab(s, body) {
   const mates = myGroup ? myGroup.employees.filter(emp => emp.id !== s.owner.id) : [];
   if (!lItems.length && !sItems.length && mates.length) {
     body.append(el("div", { class: "mate-banner" },
-      el("p", {}, `${s.owner.shop_name}의 동료 AI 직원이 일정·장부를 승인받아 반영하면 여기 자동으로 모이고, 모든 직원이 함께 근거로 써요.`),
+      el("p", {}, `${s.owner.shop_name}의 동료 AI 직원이 일정·장부를 승인받아 넣으면 여기 자동으로 모이고, 모든 직원이 함께 근거로 써요.`),
       el("div", { class: "mate-btns" }, mates.map(emp => {
         const [icoName] = empIconKind(emp.capabilities);
         return el("button", {
@@ -3340,7 +3346,7 @@ function renderSharedTab(s, body) {
       el("div", { class: "kpi-card k-sales" }, el("div", { class: "kpi-lbl" }, "매출"), el("div", { class: "kpi-val" }, won(sum["매출"]))),
       el("div", { class: "kpi-card k-buy" }, el("div", { class: "kpi-lbl" }, "매입"), el("div", { class: "kpi-val" }, won(sum["매입"]))),
       el("div", { class: "kpi-card k-refund" }, el("div", { class: "kpi-lbl" }, "환불"), el("div", { class: "kpi-val" }, won(sum["환불"]))),
-      el("div", { class: "kpi-card k-net" }, el("div", { class: "kpi-lbl" }, "순합계"), el("div", { class: "kpi-val" }, won(sum["순합계"])))));
+      el("div", { class: "kpi-card k-net" }, el("div", { class: "kpi-lbl" }, "남은 돈 (매출 − 매입 − 환불)"), el("div", { class: "kpi-val" }, won(sum["순합계"])))));
 
   if (!lItems.length) {
     ledgerSec.append(el("p", { class: "small muted" }, TEXT.none));
@@ -3501,13 +3507,13 @@ function sendCard(c, modal) {
       el("span", { class: "zone-badge" }, icon("spark", 14), "AI가 쓴 내용"),
       el("span", { class: "zone-sub" }, "초안과 판단 이유는 AI가 작성했어요")),
     row("AI 판단", el("div", { style: "display:flex;align-items:flex-start;gap:8px" }, badge(c.action), el("span", {}, c.reason))),
-    c.clause_lines.length ? row("근거 조항", ...(c.clause_lines_label || c.clause_lines).map(x => el("div", { class: "small" }, x))) : null,
-    c.precedents.length ? row("근거 판례", ...c.precedents.map(x =>
+    c.clause_lines.length ? row("근거 규칙", ...(c.clause_lines_label || c.clause_lines).map(x => el("div", { class: "small" }, x))) : null,
+    c.precedents.length ? row("근거 사장님 결정", ...c.precedents.map(x =>
       el("div", { class: "small" }, `${lab(x.id)} ${x.customer} · 사장님 ${x.decision}: ${x.reason}`))) : null,
-    row("계획서상 사장님 승인 조항", el("div", { class: "small muted" },
+    row("내 승인이 필요하다고 정한 규칙", el("div", { class: "small muted" },
       c.approval_clauses.length ? (c.approval_clause_labels || c.approval_clauses.map(x => clauseName(x))).join(", ") : T.noApproval)),
     row(T.body, el("div", { class: "draft t-" + tool }, c.draft)),
-    pEntries.length ? row("반영될 세부 내용", el("div", { class: "payload-grid" },
+    pEntries.length ? row("들어갈 세부 내용", el("div", { class: "payload-grid" },
       pEntries.map(([k, v]) => el("div", { class: "payload-cell" },
         el("div", { class: "payload-k" }, PAYLOAD_KO[k] || k),
         el("div", { class: "payload-v" + (k === "amount" ? " is-won" : "") }, payloadText(k, v)))))) : null);
@@ -3515,8 +3521,8 @@ function sendCard(c, modal) {
   // 2) 코드가 확인한 것 구역 (서버가 준 줄을 순서·문구 그대로 표시. 마지막 '문장·말투'는 통과 체크 없이 별도 안내)
   const codeZone = checks.length ? el("div", { class: "card-zone code-zone" },
     el("div", { class: "zone-head" },
-      el("span", { class: "zone-badge" }, icon("shield", 14), "코드가 확인한 것"),
-      el("span", { class: "zone-sub" }, "이 화면을 띄우기 전에 코드가 직접 돌려 확인한 줄이에요")),
+      el("span", { class: "zone-badge" }, icon("shield", 14), "프로그램이 확인한 것"),
+      el("span", { class: "zone-sub" }, "이 화면을 띄우기 전에 프로그램이 직접 확인한 줄이에요")),
     el("div", { class: "checks-list" }, checks.map(x => {
       const unchecked = x.label === "문장·말투";
       return el("div", { class: "check-row" + (unchecked ? " is-unchecked" : "") },
@@ -3541,21 +3547,21 @@ function sendCard(c, modal) {
     mode = m;
     box.hidden = false;
     box.replaceChildren(
-      el("h4", {}, m === "reject" ? T.why : "왜 이 건을 끝내나요?"),
+      el("h4", {}, m === "reject" ? T.why : "이 문자 일은 여기서 끝낼까요?"),
       el("p", {}, m === "reject"
         ? T.help
-        : "건을 닫는 이유를 적어 주세요. 같은 요청이 다시 오면 AI는 조용히 넘겨요. 예: 그 주는 휴강이라 보강 안 잡음"),
+        : "끝내는 이유를 적어 주세요. 같은 요청이 다시 오면 AI는 답하지 않고 넘겨요. 예: 그 주는 휴강이라 보강 안 잡음"),
       area,
       el("div", { class: "actions" },
         el("button", { type: "button", class: "danger", onclick: () => answer({ decision: mode, reason: area.value }, modal) },
-          m === "reject" ? "거절하고 판례로 남겨요" : "이 건을 끝내요"),
+          m === "reject" ? "거절하고 이유를 남겨요" : "이 문자 일을 끝내요"),
         el("button", { type: "button", class: "ghost", onclick: () => { box.hidden = true; mode = null; } }, "돌아가기")));
     area.focus();
   };
   put(modal, el("div", { class: "actions" },
     el("button", { type: "button", class: "primary", onclick: () => answer({ decision: "approve" }, modal) }, T.approve),
     el("button", { type: "button", class: "soft-peach", onclick: () => open("reject") }, T.reject),
-    el("button", { type: "button", onclick: () => open("cancel") }, "취소 · 이 건을 끝내요")), box);
+    el("button", { type: "button", onclick: () => open("cancel") }, "취소 · 이 문자 일을 끝내요")), box);
 }
 
 function questionCard(c, modal) {
@@ -3564,17 +3570,17 @@ function questionCard(c, modal) {
     el("h3", {}, "AI가 여쭤봐요"),
     el("div", { class: "sub" }, `${lab(c.event.id)} · ${c.event.customer}` + (c.case_id ? ` · ${caseText(c.case_id)}` : "")),
     row("손님 요청", el("div", { class: "bubble-in", style: "margin-bottom:0" }, c.event.text)),
-    row("AI 물음", el("div", { style: "display:flex;align-items:flex-start;gap:8px" }, badge("물음"), el("strong", {}, c.question))),
+    row("AI 질문", el("div", {}, el("strong", {}, c.question))),
     c.detail ? el("details", { class: "trace-box", open: true },
       el("summary", {}, "왜 묻나요"),
       el("div", { class: "small", style: "margin-top:8px;line-height:1.58;color:var(--ink)" }, c.detail)) : null,
-    c.clause_lines.length ? row("근거 조항", ...(c.clause_lines_label || c.clause_lines).map(x => el("div", { class: "small" }, x))) : null,
-    c.precedents.length ? row("근거 판례", ...c.precedents.map(x =>
+    c.clause_lines.length ? row("근거 규칙", ...(c.clause_lines_label || c.clause_lines).map(x => el("div", { class: "small" }, x))) : null,
+    c.precedents.length ? row("근거 사장님 결정", ...c.precedents.map(x =>
       el("div", { class: "small" }, `${lab(x.id)} ${x.customer} · 사장님 ${x.decision}: ${x.reason}`))) : null);
   const area = el("textarea", { id: "reason" });
   put(modal, el("div", { class: "reason-box" },
     el("h4", {}, "어떻게 할까요?"),
-    el("p", {}, "고객에게 보낼 문장이 아니라 사장님 판단을 적어 주세요. 판례로 남아 다음 메시지부터 AI가 근거로 써요. 예: 수진 님 같은 단골은 당일 취소해도 선금 반액 환불해 줘"),
+    el("p", {}, "손님에게 보낼 문장이 아니라 사장님 판단을 적어 주세요. 사장님 결정으로 남아 다음 문자부터 AI가 근거로 써요. 예: 수진 님 같은 단골은 당일 취소해도 선금 반액 환불해 줘"),
     area,
     el("div", { class: "actions" },
       ...(/몇|얼마|언제|어디|무엇|뭐|어떻게|어느/.test(c.question) ? [] : [
@@ -3585,7 +3591,7 @@ function questionCard(c, modal) {
 }
 
 // 사장님 결정 낱말 옆의 짧은 풀이 (runner.DECISION_GLOSS 와 같은 말)
-const DECISION_GLOSS = { "거절": "이 초안은 보내지 않음", "취소": "이 건을 끝냄", "답": "AI 물음에 답함" };
+const DECISION_GLOSS = { "거절": "이 초안은 보내지 않음", "취소": "이 문자 일을 끝냄", "답": "AI 질문에 답함" };
 const glossOf = (decision, isSend) => decision === "거절" && !isSend ? "이 일은 하지 않음" : (DECISION_GLOSS[decision] || "");
 const withGloss = (decision, isSend) => glossOf(decision, isSend) ? `${decision}(${glossOf(decision, isSend)})` : decision;
 
@@ -3646,7 +3652,7 @@ function scopeCard(c, modal) {
     untilCards.forEach(({ card, val }) => card.classList.toggle("is-picked", val === pickedUntil));
   };
 
-  const kindList = el("div", { class: "scope-choices", role: "radiogroup", "aria-label": "적용 범위" },
+  const kindList = el("div", { class: "scope-choices", role: "radiogroup", "aria-label": "어디까지 쓸지" },
     o.kinds.map(k => {
       const inp = el("input", {
         type: "radio",
@@ -3706,9 +3712,9 @@ function scopeCard(c, modal) {
     el("div", {}, el("div", { class: "label" }, "기한"), untilList, day));
 
   put(modal,
-    el("span", { class: "modal-top-pill t-question" }, icon("spark", 14), "판례 적용 범위"),
+    el("span", { class: "modal-top-pill t-question" }, icon("spark", 14), "이번 결정을 어디까지 쓸까요?"),
     el("h3", {}, c.scope_question),
-    el("div", { class: "sub" }, `${lab(c.event.id)} · ${c.event.customer}에서 생긴 ${lab(c.precedent_id)}예요`),
+    el("div", { class: "sub" }, `${lab(c.event.id)} · ${c.event.customer}에서 생긴 ${lab(c.precedent_id)}이에요`),
     el("div", { class: "scope-compare" },
       el("div", { class: "scope-box" },
         el("div", { class: "scope-box-lbl" }, "AI가 하려던 일"),
@@ -3719,7 +3725,7 @@ function scopeCard(c, modal) {
     row("AI가 이해한 것 (배운 것)", lesson, c.lesson
       ? el("div", { class: "small muted", style: "margin-top:5px" }, "고쳐 쓰면 사장님 문장으로 남아요. 그대로 두면 AI가 이해한 문장으로 남아요.")
       : el("div", { class: "small muted", style: "margin-top:5px" }, c.lesson_note || "")),
-    row("어디까지 적용할까요?", kindList, limitedBox),
+    row("어디까지 쓸까요?", kindList, limitedBox),
     el("p", { class: "small muted", style: "margin:8px 0 0" }, "처음에는 가장 좁은 '이번만'이 골라져 있어요. AI 추천은 참고만 하시고, 범위는 사장님이 직접 골라 주세요."),
     el("div", { class: "actions" },
       el("button", {
@@ -3729,17 +3735,17 @@ function scopeCard(c, modal) {
           ? { decision: "limited", who: pickedWho, until: pickedUntil === "date" ? (day.value.trim() || "date") : pickedUntil,
               lesson: lesson.value }
           : { decision: pickedKind, lesson: lesson.value }, modal),
-      }, "이렇게 적용해요")));
+      }, "이렇게 쓸게요")));
   sync();
 }
 
 function promoteCard(c, modal) {
   if (c.scope_options) return scopeCard(c, modal);
   put(modal,
-    el("span", { class: "modal-top-pill t-question" }, icon("spark", 14), "판례 → 규칙 승격"),
+    el("span", { class: "modal-top-pill t-question" }, icon("spark", 14), "이걸 규칙으로 만들까요?"),
     el("h3", {}, c.question),
-    el("div", { class: "sub" }, `${lab(c.event.id)} · ${c.event.customer}에서 생긴 판례예요`),
-    el("p", { class: "small muted" }, "네를 고르면 AI가 이 판례를 넣은 새 계획서 안을 만들고, 바뀐 조항만 보여드려요. 고르는 건 사장님이에요."),
+    el("div", { class: "sub" }, `${lab(c.event.id)} · ${c.event.customer}에서 생긴 사장님 결정이에요`),
+    el("p", { class: "small muted" }, "네를 고르면 AI가 이 결정을 넣은 새 계획서를 만들고, 바뀐 규칙만 보여드려요. 고르는 건 사장님이에요."),
     el("div", { class: "actions" },
       el("button", { type: "button", class: "primary", onclick: () => answer({ yes: true }, modal) }, "네, 앞으로도 이렇게 해요"),
       el("button", { type: "button", onclick: () => answer({ yes: false }, modal) }, "아니요, 이번 한 번만이에요")));
@@ -3749,11 +3755,11 @@ function promotionCard(c, modal) {
   const p = c.precedent;
   put(modal,
     el("span", { class: "modal-top-pill t-plan" }, icon("spark", 14), "새 계획서 변경점 확인"),
-    el("h3", {}, `${lab(p.id)}를 규칙으로`),
+    el("h3", {}, `${lab(p.id)}을 규칙으로`),
     el("div", { class: "sub" }, `${p.customer} · 사장님 ${p.decision}: ${p.reason}`),
-    el("p", { class: "small" }, `지금 계획서 ${c.base_version}안에서 바뀌는 조항만 보여드려요. 나머지 조항은 그대로예요.`));
-  for (const x of c.added) put(modal, row("새 조항", el("ol", { class: "clauses" }, clauseItem(x, true, c.clause_labels))));
-  for (const x of c.changed) put(modal, row("바뀌는 조항",
+    el("p", { class: "small" }, `지금 ${c.base_version}번째 계획서에서 바뀌는 규칙만 보여드려요. 나머지 규칙은 그대로예요.`));
+  for (const x of c.added) put(modal, row("새 규칙", el("ol", { class: "clauses" }, clauseItem(x, true, c.clause_labels))));
+  for (const x of c.changed) put(modal, row("바뀌는 규칙",
     el("div", { class: "diff-old" }, `${clauseName(x.before.id, c.base_clause_labels)} · ${x.before.when} → ${x.before.then}`),
     el("ol", { class: "clauses" }, clauseItem(x.after, true, c.clause_labels))));
   put(modal, el("div", { class: "actions" },
@@ -3763,11 +3769,11 @@ function promotionCard(c, modal) {
 
 function casesCard(c, modal) {
   put(modal,
-    el("span", { class: "modal-top-pill t-plan" }, icon("spark", 14), "계획서 빈틈 확인"),
+    el("span", { class: "modal-top-pill t-plan" }, icon("spark", 14), "계획서 AI 질문"),
     el("h3", {}, "계획서 초안이 나왔어요. 몇 가지만 여쭤볼게요"),
-    el("div", { class: "sub" }, "사장님 문장만으로는 답이 안 나오는 상황이에요. 답하신 내용은 계획서 조항이 돼요."),
+    el("div", { class: "sub" }, "사장님 문장만으로는 답이 안 나오는 상황이에요. 답하신 내용은 계획서 규칙이 돼요."),
     el("details", { class: "trace-box", style: "margin-bottom:12px" },
-      el("summary", {}, `초안 조항 ${c.draft.clauses.length}개 보기`),
+      el("summary", {}, `초안 규칙 ${c.draft.clauses.length}개 보기`),
       el("ol", { class: "clauses", style: "margin-top:10px" }, c.draft.clauses.map(x => clauseItem(x, false, c.clause_labels)))));
   const areas = c.cases.map((q, i) => {
     const a = el("textarea", { "aria-label": `${i + 1}번 답` });
@@ -3786,10 +3792,10 @@ function planReviewCard(c, modal) {
   put(modal,
     el("span", { class: "modal-top-pill t-plan" }, icon("check", 14), "계획서 최종 승인"),
     el("h3", {}, "이 계획서로 일해도 될까요?"),
-    el("div", { class: "sub" }, "승인하면 이 계획서대로만 일해요. 거절하면 고칠 점을 반영해 다시 만들어요."),
+    el("div", { class: "sub" }, "승인하면 이 계획서대로만 일해요. 거절하면 고칠 점을 넣어 다시 만들어요."),
     el("p", { class: "small muted" }, c.plan.summary),
     el("ol", { class: "clauses" }, c.plan.clauses.map(x => clauseItem(x, false, c.clause_labels))),
-    c.plan.open_questions.length ? row("아직 모르는 것", el("ul", { class: "small" }, c.plan.open_questions.map(q => el("li", {}, q)))) : null);
+    c.plan.open_questions.length ? row("아직 정하지 않은 것", el("ul", { class: "small" }, c.plan.open_questions.map(q => el("li", {}, q)))) : null);
   const box = el("div", { class: "reason-box", hidden: true });
   const area = el("textarea");
   box.append(
