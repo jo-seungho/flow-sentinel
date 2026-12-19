@@ -113,7 +113,7 @@ def test_루브릭_문서와_채점_AI_기준_글이_한_글자도_같다():
 
 
 def test_quality_는_저장된_결과를_한_바이트도_안_바꾸고_새_파일_둘만_쓴다(tmp_path, monkeypatch):
-    src = ROOT / "results" / "testset" / "20261216-093547"
+    src = ROOT / "tests" / "fixtures" / "testset-20261216-093547"
     work = tmp_path / "run"
     shutil.copytree(src, work, ignore=shutil.ignore_patterns("work"))
     before = {f.name: f.read_bytes() for f in work.iterdir()}
