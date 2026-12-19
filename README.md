@@ -151,6 +151,14 @@ flow-sentinel 은 여기에 둘을 더합니다. 사장님이 답할 때마다 �
 
 </details>
 
+## 어떻게 움직이나
+
+사장님이 쓴 글과 손님 문자는 Deep Agents 세 에이전트를 거치고, 프로그램 확인과 사장님 승인을 지나야 밖으로 나갑니다.
+
+<p align="center">
+  <img src="docs/images/architecture.png" alt="flow-sentinel 구조: 사장님이 쓰는 것, Deep Agents 세 에이전트, 프로그램 확인과 사장님 승인, 남는 것" width="100%">
+</p>
+
 ## 직접 써 보기
 
 키가 없어도 테스트는 돕니다. 가짜 모델로 실제 승인 대기와 재개를 돌려 봅니다.
