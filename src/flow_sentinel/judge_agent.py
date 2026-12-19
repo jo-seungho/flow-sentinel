@@ -1342,6 +1342,19 @@ def make_tools(s: JudgeSession) -> list:
                      if (answer_pid and answer_pid in n.precedent_ids) or any(now.get(p) is True for p in n.precedent_ids)]
         open_ = [n for n in requests if (not n.clause_ids and n not in by_answer) or n.missing.strip()]
         cited = sorted({c for n in requests for c in n.clause_ids})
+        # 카드 36: 사장님이 '이번만'으로 정한 이 손님의 판례가 이번 근거 조항에 걸리면, AI 가 부딪힘 없다고 넘겨도 묻는다.
+        # (리허설 12/18: 수진 님 '이번만 반액' 뒤 다음 달 또 당일 취소 → AI 가 묻지 않고 환불 불가 초안을 올렸다)
+        # 조건은 전부 코드가 본다: 이번만, 거절·답(취소는 그 건 하나를 끝낸 판정이라 뺀다), 같은 손님,
+        # 판례에 걸려 있던 조항과 이번 근거 조항이 겹침, 방금 받은 사장님 답이 아님. 조항 칸이 없는 옛 판례는 걸리지 않는다.
+        # 같은 건이 이어지는 동안(판례의 건 = 이번 메시지가 이어진 건)은 방금 한 결정을 따르므로 다시 묻지 않는다(사장님 결정 102번).
+        # 건 연결(link_message)을 아직 안 했으면 같은 건인지 모르는 것으로 보고 묻는다. 빈 건 번호끼리는 같다고 치지 않는다.
+        link_case = (s.link or {}).get("case_id")
+        once_again = [p["id"] for p in s.precedents.all()
+                      if scope_mod.scope_of(p)["kind"] == "once" and p.get("decision") in ("거절", "답")
+                      and p.get("customer") == s.event.customer
+                      and set(p.get("clause_ids") or []) & set(cited) and p["id"] != answer_pid
+                      and not (link_case and p.get("case_id") == link_case)]
+        asked_once: list[str] = []  # 이 규칙 때문에 물음이 됐으면 그 판례 번호들
         if thanks:
             # 감사·후기 답장(사장님이 켬): 근거 조항이 없어도 물음으로 보내지 않는다. 늘 사장님 승인 화면을 거친다.
             # 계획서가 낡았으면 감사 문자 하나로 사장님을 부르지 않고 침묵한다.
@@ -1352,8 +1365,12 @@ def make_tools(s: JudgeSession) -> list:
         elif open_:
             action = "물음"
             why = "; ".join(f"'{n.ask}' " + (f"사장님이 정할 것: {n.missing}" if n.clause_ids or n in by_answer else "근거 조항 없음") for n in open_)
-        elif precedent_conflict and not by_answer:
+        elif (precedent_conflict or once_again) and not by_answer:
             action, why = "물음", "계획서와 판례가 부딪혀요"
+            if once_again:
+                asked_once = once_again
+                why = (f"{s.event.customer}에게는 같은 일에 사장님이 '이번만' 다르게 정한 판례 {', '.join(once_again)}이(가) 있어요. "
+                       "이번에도 그렇게 할지 여쭤요")
         elif by_answer and answer_pid and any(answer_pid in n.precedent_ids for n in by_answer):
             action, why = "승인 요청", f"사장님 답(판례 {answer_pid})을 근거로 해요"
         elif by_answer:
@@ -1371,6 +1388,8 @@ def make_tools(s: JudgeSession) -> list:
                 "승인 요청": "승인 요청으로 기록하고 손님에게 실제로 답하는 초안을 send_message 로 올려라.",
                 "처리": "처리로 기록하고 보낼 게 있으면 send_message 로 올려라.",
                 "침묵": "침묵으로 기록하고 답장을 쓰지 마라."}[action]
+        if asked_once:
+            hint += f" record_decision 의 precedent_ids 에 판례 {', '.join(asked_once)} 을(를) 근거로 대라."
         if thanks and action == "승인 요청":
             hint = "승인 요청으로 기록하고 숫자 없는 짧은 감사 답장 초안을 send_message 로 올려라."
         if "send_message" not in s.owner.capabilities and action != "물음":
