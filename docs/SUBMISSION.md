@@ -9,7 +9,7 @@
 | 작품명 | flow-sentinel |
 | 팀명 | 내말대로 |
 | 대회 | 2026 LangChain Personal Agent Hackathon |
-| 저장소 | https://github.com/jo-seungho/flow-sentinel |
+| 저장소 | https://github.com/jo-seungho/flow-sentinel (제출 태그 `submission-final`) |
 | 실행 기록 | 저장소 `traces/README.md`. 이벤트 JSON 18건, LangSmith 공개 링크 37개 |
 
 flow-sentinel 은 직원 없이 손님 문자를 혼자 받는 소상공인과 1인 사업자를 위한 AI 직원입니다.
@@ -266,6 +266,7 @@ flow-sentinel 은 여기에 둘을 더합니다. 사장님이 답할 때마다 �
 ```bash
 git clone https://github.com/jo-seungho/flow-sentinel.git
 cd flow-sentinel
+git checkout submission-final
 uv sync                       # 파이썬 3.12 와 의존성을 설치합니다
 uv run pytest                 # 키 없이 도는 테스트입니다. 전부 통과해야 합니다
 ```
@@ -284,7 +285,7 @@ uv run flow-sentinel web      # (선택) 같은 과정을 브라우저 화면에
 
 | 제출물 | 위치 |
 |---|---|
-| 소스 저장소 | https://github.com/jo-seungho/flow-sentinel |
+| 소스 저장소 | https://github.com/jo-seungho/flow-sentinel, 제출 태그 `submission-final` |
 | README 와 실행 방법 | 저장소 `README.md` |
 | 예제 데이터 | `data/owners/` (꽃집 주문, 일정, 장부 직원과 학원의 사장님 원문, 가게 자료, 손님 문자, 재현용 답 파일) |
 | 실행 기록 | `traces/README.md`. 이벤트 JSON 18건, LangSmith 공개 링크 37개 |
