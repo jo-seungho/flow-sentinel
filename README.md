@@ -235,7 +235,6 @@ uv run flow-sentinel traces --owner flower          --events F1,F2,F3,F4,F5,F6
 uv run flow-sentinel traces --owner flower_schedule --events FS1,FS3,FS4,FS5
 uv run flow-sentinel traces --owner flower_ledger   --events FL1,FL3,FL4,FL5
 uv run flow-sentinel traces --owner academy         --events A2,A3,A4
-uv run flow-sentinel traces --owner new4            --events M1
 
 # 상태 보기, 가게 매뉴얼(AI 를 부르지 않음), 직원 설정
 uv run flow-sentinel status
