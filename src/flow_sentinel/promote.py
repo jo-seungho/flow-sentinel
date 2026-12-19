@@ -40,6 +40,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from .history import PrecedentStore
+from .labels import clause_labels, precedent_label
 from .schemas import Plan
 from .storage import Owner, PlanStore, plan_status
 
@@ -57,6 +58,9 @@ SYSTEM_PROMPT = """너는 작은 가게 사장님의 계획서를 고치는 보�
    - 사장님 사유와 그때 상황에 있는 숫자·조건만 쓴다. 없는 숫자·조건을 지어내지 않는다.
    - 돈이나 고객 관계가 걸리거나 사장님이 '내가 보고'라고 한 일이면 owner_approval=true.
    - 새로 붙이거나 고친 조항만 source='판례'. 나머지 조항은 글자 하나 바꾸지 않고 그대로 둔다. 조항을 지우지 않는다.
+   - 조항마다 title 에 사장님이 부를 만한 짧은 이름이 있어야 한다. 2~5낱말의 사장님 말로(예: '선금 받기', '당일 취소').
+     이미 이름이 있는 조항은 그 이름을 그대로 두고, 이름이 없는 조항과 새로 붙이는 조항에 이름을 붙인다.
+     번호·영어·기호는 넣지 않고, 한 계획서 안에서 겹치지 않게 한다.
 3. submit_plan 으로 낸다. '코드 거부'로 돌아오면 이유대로 고쳐 다시 낸다.
    사장님이 거절하면 다시 내지 말고 끝낸다. 승인되면 짧게 끝낸다.
 
@@ -113,28 +117,31 @@ class PromotionView:
     base_version: int
     added: list[dict]
     changed: list[tuple[dict, dict]]
+    # 사람 눈에 보이는 조항 이름 (카드 35): 새 안 기준(labels)과 지금 계획서 기준(base_labels). 없으면 번호 대신 '규칙 N'
+    labels: dict[str, str] = field(default_factory=dict)
+    base_labels: dict[str, str] = field(default_factory=dict)
 
 
-def _clause(c: dict) -> str:
+def _clause(c: dict, labels: dict[str, str]) -> str:
     mark = " [사장님 승인]" if c.get("owner_approval") else ""
-    return f"{c['id']}. {c['when']} → {c['then']}{mark}"
+    return f"{labels.get(c['id'], c['id'])}: {c['when']} → {c['then']}{mark}"
 
 
 def render_promotion(v: PromotionView) -> str:
     p = v.precedent
     lines = [
         "",
-        f"┌─ 판례를 규칙으로 · {p['id']} · {p['customer']}",
+        f"┌─ 사장님 결정을 규칙으로 · {precedent_label(p['id'])} · {p['customer']}",
         f"│ 사장님 {p['decision']}: {p['reason']}",
-        f"│ 지금 계획서 {v.base_version}안에서 바뀌는 조항만 보여드려요.",
+        f"│ 지금 {v.base_version}번째 계획서에서 바뀌는 규칙만 보여드려요.",
     ]
     for c in v.added:
-        lines.append(f"│ + 새 조항  {_clause(c)}")
+        lines.append(f"│ + 새 규칙  {_clause(c, v.labels)}")
     for old, new in v.changed:
-        lines.append(f"│ ~ 바뀜  전: {_clause(old)}")
-        lines.append(f"│         후: {_clause(new)}")
-    lines.append("│ 나머지 조항은 그대로예요.")
-    lines.append("└─ [y] 이 안을 새 계획서로 써요  [n] 지금 계획서 그대로 둬요(판례로만 남아요)")
+        lines.append(f"│ ~ 바뀜  전: {_clause(old, v.base_labels)}")
+        lines.append(f"│         후: {_clause(new, v.labels)}")
+    lines.append("│ 나머지 규칙은 그대로예요.")
+    lines.append("└─ [y] 이 안을 새 계획서로 써요  [n] 지금 계획서 그대로 둬요(사장님 결정으로만 남아요)")
     return "\n".join(lines)
 
 
@@ -280,7 +287,8 @@ def promote_precedent(
                     continue
                 d = plan_diff(s.base["plan"], plan)
                 view = PromotionView(event_id=event_id, precedent=precedent, base_version=s.base["version"],
-                                     added=d["added"], changed=d["changed"])
+                                     added=d["added"], changed=d["changed"],
+                                     labels=clause_labels(plan), base_labels=clause_labels(s.base["plan"]))
                 answer = reviewer.review_promotion(view)
                 if answer == "approve":
                     decisions.append({"type": "approve"})

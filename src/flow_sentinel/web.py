@@ -21,7 +21,7 @@ runner.py(승인 화면)·plan_agent.py(계획서)·promote.py(판례를 규칙�
 - 화면에서 직접 넣기 (2026-12-15): /api/shops(새 가게 → 바로 계획서 만들기), /api/procedure(문장 고치기),
   /api/message(손님 문자 받기). 넣은 것은 전부 state/ 아래에만 저장한다(data/owners 는 건드리지 않음, storage.py 참고).
   직접 넣은 문자는 state/<가게>/web_events.json 에 남고, 준비된 문자와 똑같이 run_events 로 처리된다.
-- 화면에 보이는 번호는 사람 말로 바꾼다(F1 → '1번 문자', P1 → '1번 판례'). 엔진 번호는 그대로다.
+- 화면에 보이는 번호는 사람 말로 바꾼다(F1 → '1번 문자', P1 → '1번 판례', 조항 C4 → 조항 이름 '당일 취소'). 엔진 번호는 그대로다.
 - 화면에 보이는 메시지 흐름(AI 도구 순서, 보낸 문자, 사장님 답)은 state/<가게>/web_log.json 에도 남겨
   서버를 껐다 켜도 이어서 보인다. `reset` 하면 같이 지워진다.
 - 이 컴퓨터(127.0.0.1)에서만 열린다. 다른 사이트가 몰래 버튼을 누르지 못하게 Host·Content-Type 을 확인한다.
@@ -51,12 +51,16 @@ from langchain_core.language_models import BaseChatModel
 from .guardrails import LEDGER_KEY_PREFIX, SCHEDULE_KEY_PREFIX
 from .history import HistoryStore, PrecedentStore
 from .judge_agent import Classifier, Event, load_events
+from .labels import GONE, clause_labels, name_clauses, particle, plain_words
+from .workflow import work_flow
 from .plan_agent import PlanCancelled, run_plan
 from . import scope as scope_mod
 from . import settings as settings_mod
 from .manual import render_owner_manual, render_shop_manual
 from .promote import PromotionView
-from .runner import PROMOTE_QUESTION, SCOPE_QUESTION, QuestionRequest, ScopeQuestion, SendRequest, run_events
+from .runner import (
+    NOT_RUN_FOR_CANCEL, PROMOTE_QUESTION, SCOPE_QUESTION, QuestionRequest, ScopeQuestion, SendRequest, run_events,
+)
 from .shop_store import ShopStore
 from .storage import (
     CAPABILITIES, NEW_SHOPS, SHOP_INFO, Owner, PlanStore, create_shop, list_new_shops, list_owners, load_owner,
@@ -112,6 +116,8 @@ def promotion_card(v: PromotionView) -> dict:
         "base_version": v.base_version,
         "added": [_clause(c) for c in v.added],
         "changed": [{"before": _clause(a), "after": _clause(b)} for a, b in v.changed],
+        # 조항 이름 (카드 35): 새 안의 이름과 지금 계획서의 이름. 화면은 번호 대신 이 이름을 보인다
+        "clause_labels": dict(v.labels), "base_clause_labels": dict(v.base_labels),
     }
 
 
@@ -120,25 +126,28 @@ def promotion_card(v: PromotionView) -> dict:
 # 엔진은 터미널·기록에 영어 도구 이름(read_plan 등)을 남긴다. LangSmith trace·평가(evals.py)가 그 이름을 쓴다.
 # 사장님 화면에서만 한글로 바꿔 보여준다. web_log.json 에는 원래 줄을 그대로 둔다.
 TOOL_KO = {
-    "read_plan": "계획서 확인", "read_history": "이력 확인", "read_precedents": "판례 확인",
+    "read_plan": "계획서 확인", "read_history": "지난 기록 확인", "read_precedents": "사장님 결정 확인",
     "calc_quote": "견적 계산", "calc_refund": "환불 계산", "calc_share": "비율 계산", "calc_add": "금액 더하기",
     "shift_date": "날짜 계산", "next_time": "다음 수업 시각 계산", "check_time_gap": "시간 간격 확인",
-    "lookup": "가게 자료 확인", "classify_message": "메시지 종류 확인", "link_message": "이어진 건 확인",
+    "lookup": "가게 자료 확인", "classify_message": "문자 종류 확인", "link_message": "앞 문자와 이어지는지 확인",
     "record_decision": "판단 기록", "send_message": "보내기 요청",
     "read_procedure": "사장님 문장 확인", "read_approved_plan": "지난 계획서 확인",
-    "ask_owner_cases": "사례 질문", "submit_plan": "계획서 제출",
-    "read_shop_records": "가게 공유 기록 확인", "check_schedule_slot": "예약 시간 충돌 확인",
-    "record_schedule": "스케줄 반영 요청", "record_ledger": "매입·매출 기록 요청",
+    "ask_owner_cases": "AI 질문", "submit_plan": "계획서 제출",
+    "read_shop_records": "가게 공유 기록 확인", "check_schedule_slot": "일정 겹침 확인",
+    "record_schedule": "일정 넣기 요청", "record_ledger": "장부 적기 요청",
 }
+# 저장되는 행동 값(침묵·물음)은 그대로 두고, 화면에 보일 때만 사장님 말로 (화면 web_page.html 의 ACTION_SHOW 와 같다)
+ACTION_SHOW = {"침묵": "답 안 함", "물음": "AI 질문"}
 FACT_KO = {"stock": "재고", "students": "학생 명단", "timetable": "시간표", SHOP_INFO: "가게 자료"}
 # "AI 도구:" 줄에 찍히는 '이름:값' 꼴
 STEP_KO = {
     "lookup": lambda v: f"{FACT_KO.get(v, v)} 확인",
-    "classify": lambda v: f"메시지 종류: {v}",
-    "link": lambda v: f"이어진 건: {v}",
+    "classify": lambda v: f"문자 종류: {v}",
+    "link": lambda v: f"앞 문자와 관계: {v}",
+    "table": lambda v: f"프로그램이 정한 길: {ACTION_SHOW.get(v, v)}",
     "time_gap": lambda v: "시간 간격 " + {"ok": "충분", "short": "부족"}.get(v, v),
-    "decision": lambda v: f"판단: {v}",
-    "send": lambda v: {"ok": "보냄", "refused": "보내기 막힘(코드 검사)"}.get(v, v),
+    "decision": lambda v: f"AI 판단: {ACTION_SHOW.get(v, v)}",
+    "send": lambda v: {"ok": "보냄", "refused": "보내기 막힘(프로그램 확인)"}.get(v, v),
 }
 _TOOL_RE = re.compile(r"\b(" + "|".join(sorted(TOOL_KO, key=len, reverse=True)) + r")\b( ?(?:으로|로))?")
 
@@ -172,37 +181,176 @@ def korean_line(line: str) -> str:
 
 # ---------------------------------------------------------------- 번호를 사람 말로
 
-# 엔진 번호(F1, M2, P1)는 기록·trace·평가가 쓰므로 그대로 둔다. 화면에서만 '1번 문자', '1번 판례'로 바꿔 보여준다.
-# 문자 번호는 이 가게에서 받은 순서, 판례 번호는 P 뒤 숫자다.
-# 바꾼 말('…문자', '…판례')은 받침이 없어서, 바로 뒤 조사를 받침 없는 꼴로 맞춘다 (F1은 → 1번 문자는).
-_AFTER_VOWEL = {"이에요": "예요", "으로": "로", "이라": "라", "이고": "고", "이랑": "랑", "은": "는", "을": "를", "과": "와", "이": "가"}
-_PARTICLE = r"(이에요|으로|이라|이고|이랑|은|을|과|이(?![가-힣]))?"
+# 엔진 번호(F1, M2, P1)는 기록·trace·평가가 쓰므로 그대로 둔다. 화면에서만 '1번 문자', '1번 결정'으로 바꿔 보여준다.
+# 문자 번호는 이 가게에서 받은 순서, 판례(화면 이름 '사장님 결정') 번호는 P 뒤 숫자다.
+# 바로 뒤 조사는 바꾼 말의 끝 받침에 맞춘다 (F1은 → 1번 문자는, P1는 → 1번 결정은).
+_PARTICLE = r"(이에요|예요|으로|로|이라|이고|이랑|(?:은|는|을|를|과|와|이|가|라|고|랑)(?![가-힣]))?"
 
 
 def number_labels(received: list[str], precedent_ids: list[str]) -> dict[str, str]:
     labels = {eid: f"{i}번 문자" for i, eid in enumerate(received, 1)}
     for pid in precedent_ids:
         if re.fullmatch(r"P\d+", pid):
-            labels[pid] = f"{pid[1:]}번 판례"
+            labels[pid] = f"{pid[1:]}번 결정"
     return labels
 
 
 def relabel(text: str | None, labels: dict[str, str]) -> str | None:
-    """화면용 글 속 엔진 번호를 사람 말로: '건 F4 종료' → '4번 문자에서 시작한 일 종료', '판례 P1은' → '1번 판례는'."""
+    """화면용 글 속 엔진 번호를 사람 말로: '건 F4 종료' → '4번 문자에서 시작한 일 종료', '판례 P1은' → '1번 결정은'."""
     if not text or not labels:
         return text
     ids = "|".join(re.escape(x) for x in sorted(labels, key=len, reverse=True))
+    text = re.sub(r"판례\s*\((" + ids + r")\)", r"\1", text)  # '판례(P1)를' → 'P1를' (아래에서 '1번 결정을')
     pat = re.compile(r"(건 |판례 )?(?<![A-Za-z0-9])(" + ids + r")(?![A-Za-z0-9])" + _PARTICLE)
 
     def sub(m: re.Match) -> str:
         head, eid, p = m.group(1) or "", m.group(2), m.group(3) or ""
-        if head == "건 ":  # '…에서 시작한 일'은 ㄹ받침이라 '으로'만 '로'로 바꾼다
-            return f"{labels[eid]}에서 시작한 일" + ("로" if p == "으로" else p)
-        if labels[eid].endswith("판례"):
-            head = ""  # '판례 1번 판례'처럼 겹치지 않게
-        return head + labels[eid] + _AFTER_VOWEL.get(p, p)
+        if head == "건 ":
+            name = f"{labels[eid]}에서 시작한 일"
+            return name + particle(name, p)
+        if labels[eid].endswith("결정"):
+            head = ""  # '판례 1번 결정'처럼 겹치지 않게
+        return head + labels[eid] + particle(labels[eid], p)
 
     return pat.sub(sub, text)
+
+
+def _clause_line(line: str, clabels: dict[str, str]) -> str:
+    """엔진이 만든 근거 조항 줄 'C4. 언제 → 무엇' 을 '당일 취소 · 언제 → 무엇' 으로."""
+    m = re.match(r"(C\d+)\. (.*)", line, re.S)
+    if m:
+        return f"{clabels.get(m.group(1), GONE)} · {plain_words(name_clauses(m.group(2), clabels))}"
+    return plain_words(name_clauses(line, clabels)) or ""
+
+
+# ---------------------------------------------------------------- 프로그램이 되돌린 초안 (카드 35)
+
+# 기록의 까닭 문장 → 사장님이 읽을 쉬운 말. 여기 없는 까닭은 기록 문장을 그대로 보인다(지어내지 않는다).
+BLOCK_REASON_KO = {
+    "아직 판단을 기록하지 않았어요": "AI 가 판단을 적기 전에 초안부터 올려서 되돌렸어요.",
+}
+_OWNER_STOPPED = re.compile(r"사장님이 이번 메시지에서 이미 (거절|취소|보류)하셨어요\. 다시 (?:보내지 않아요|하지 않아요)")
+# 되돌린 뒤 '사장님 화면에 무엇이 올라갔다'를 보여 주는 판단 기록: 사장님이 누른 답, AI 물음, 묶음 승인 뒤 실행 안 함
+_SHOWN_ACTIONS = ("물음", NOT_RUN_FOR_CANCEL)
+AFTER_KO = {
+    "again": "다시 올렸어요. 사장님이 할 일은 없어요.",
+    "none": "이 문자는 아무것도 올라오지 않았어요. 직접 확인해 주세요.",
+    "running": "아직 처리 중이에요.",
+}
+
+
+def _block_reason(reason: str) -> list[str]:
+    """'코드 거부: 까닭1; 까닭2.' → 쉬운 말 까닭 목록."""
+    body = reason.removeprefix("코드 거부:").strip().rstrip(".")
+    out = []
+    for part in (x.strip() for x in body.split("; ") if x.strip()):
+        m = _OWNER_STOPPED.fullmatch(part)
+        if part in BLOCK_REASON_KO:
+            out.append(BLOCK_REASON_KO[part])
+        elif m:
+            out.append(f"사장님이 이 문자에서 이미 {m.group(1)}하셔서 다시 올리지 않았어요.")
+        else:
+            out.append(part)
+    return out or [reason]
+
+
+def blocked_drafts(hist: dict, labels: dict[str, str], shown: Callable[[str | None], str | None], *,
+                   running: str | None = None, pending_event: str | None = None) -> list[dict]:
+    """판단 기록의 '코드 거부' 줄마다 한 줄: 어느 손님의 몇 번 문자, 왜 되돌렸나, 그 뒤 어떻게 됐나.
+    그 뒤는 같은 문자의 뒤쪽 판단 기록으로 코드가 가른다. 사장님 화면에 카드(승인·거절·취소·답·답 없음, AI 물음)가
+    올라간 기록이 있거나 지금 그 문자의 카드가 떠 있으면 'again', 아직 처리 중이면 'running', 아니면 'none'."""
+    decisions = hist.get("decisions", [])
+    out = []
+    for i, d in enumerate(decisions):
+        if d.get("action") != "코드 거부":
+            continue
+        eid = d.get("event_id")
+        later = [x for x in decisions[i + 1:] if x.get("event_id") == eid]
+        if eid == pending_event or any(str(x.get("action", "")).startswith("사장님 ") or x.get("action") in _SHOWN_ACTIONS
+                                       for x in later):
+            after = "again"
+        elif eid == running:
+            after = "running"
+        else:
+            after = "none"
+        out.append({
+            "event_id": eid, "label": labels.get(eid, "받은 문자"), "customer": d.get("customer", ""),
+            "reasons": [shown(x) for x in _block_reason(str(d.get("reason", "")))],
+            "after": after, "after_text": AFTER_KO[after],
+        })
+    return out
+
+
+# ---------------------------------------------------------------- 문자 한 통의 지금 상태와 사장님 결정 (카드 35 후속)
+
+# 판단 기록에서 사장님이 한 일로 읽는 줄. 행동 값은 저장된 그대로다
+OWNER_ACTIONS = ("사장님 승인", "사장님 거절", "사장님 취소", "사장님 답", "사장님 답 없음", NOT_RUN_FOR_CANCEL)
+DONE_KO = {"send_message": "승인해서 보냄", "record_schedule": "승인해서 일정에 넣음", "record_ledger": "승인해서 장부에 적음"}
+STATUS_KO = {
+    "running": "처리 중", "waiting": "사장님 답 기다림", "answered": "사장님이 답함", "held": "사장님 답 없이 멈춤",
+    "silent": "답 안 함", "processed": "할 일 없이 끝남", "unknown": "",
+}
+
+
+def kst_iso(iso: str | None) -> str | None:
+    """저장된 시각(UTC 등 시간대가 붙은 ISO)을 한국 시각 ISO 로. 저장 값은 그대로 두고 보여 줄 때만 쓴다(점검 39).
+    시간대가 없거나 읽을 수 없으면 그대로 돌려준다."""
+    if not iso:
+        return iso
+    try:
+        t = datetime.fromisoformat(iso)
+    except ValueError:
+        return iso
+    return t.astimezone(KST).isoformat(timespec="seconds") if t.tzinfo else iso
+
+
+def owner_actions(decisions: list[dict], eid: str) -> list[dict]:
+    """이 문자에서 사장님이 한 일, 기록된 순서대로. 화면 요청 상세의 '사장님 결정' 칸이 쓴다.
+    action 은 '승인'·'거절'·'취소'·'답'·'답 없음'·'건 취소로 실행 안 함', reason 은 사장님이 적은 말(승인은 빈칸)."""
+    out = []
+    for d in decisions:
+        if d.get("event_id") != eid or d.get("action") not in OWNER_ACTIONS:
+            continue
+        out.append({"action": d["action"].removeprefix("사장님 "), "reason": d.get("reason") or "",
+                    "tool_name": d.get("tool_name") or "send_message", "precedent_ids": list(d.get("precedent_ids") or [])})
+    return out
+
+
+def event_status(eid: str, decisions: list[dict], executed: list[dict], pending_items: dict, *,
+                 running: bool, card_up: bool) -> dict:
+    """목록 딱지에 쓸 '지금 상태'. AI 의 첫 판단이 아니라 그 뒤 어떻게 됐는지를 기록으로 가른다(AI 를 부르지 않는다).
+    앞 줄이 먼저다: 처리 중 → 사장님 답 기다림(지금 카드가 떠 있거나 물음이 기다리는 중) → 승인해서 한 일이 있음
+    → 사장님의 마지막 거절·취소·답·답 없음 → AI 판단이 침묵 → 처리 → 모름(빈칸. 기록에 없는 것은 지어내지 않는다).
+    asked: 이 문자에서 AI 가 사장님께 한 번이라도 물었나(물음·사장님 답·답 없음 기록, 또는 진행 예정에 이 문자가 있음)."""
+    mine = [d for d in decisions if d.get("event_id") == eid]
+    in_pending = [p for p in pending_items.values() if eid in (p.get("events") or [])]
+    asked = bool(in_pending) or any(d.get("action") in ("물음", "사장님 답", "사장님 답 없음") for d in mine)
+    waiting = card_up or any(p.get("status") == HistoryStore.WAITING for p in in_pending)
+    last_owner = next((d for d in reversed(mine) if d.get("action") in ("사장님 거절", "사장님 취소", "사장님 답", "사장님 답 없음")),
+                      None)
+    main = next((d for d in reversed(mine) if d.get("action") in ("처리", "침묵", "물음", "승인 요청")), None)
+    if running:
+        key = "running"
+    elif waiting:
+        key = "waiting"
+    elif executed:
+        tools = list(dict.fromkeys(a.get("tool_name") or "send_message" for a in executed))
+        return {"key": "done", "text": " · ".join(DONE_KO.get(t, "승인해서 함") for t in tools), "asked": asked}
+    elif last_owner is not None:
+        act = last_owner["action"]
+        if act == "사장님 거절":
+            send = (last_owner.get("tool_name") or "send_message") == "send_message"
+            return {"key": "stopped", "text": "사장님이 안 보내기로 함" if send else "사장님이 안 하기로 함", "asked": asked}
+        if act == "사장님 취소":
+            return {"key": "stopped", "text": "사장님이 이 문자 일을 끝냄", "asked": asked}
+        key = "answered" if act == "사장님 답" else "held"
+    elif main and main.get("action") == "침묵":
+        key = "silent"
+    elif main and main.get("action") == "처리":
+        key = "processed"
+    else:
+        key = "unknown"
+    return {"key": key, "text": STATUS_KO[key], "asked": asked}
 
 
 def _limit(body: dict, key: str, *, required: bool) -> str:
@@ -360,6 +508,7 @@ class WebOwner:
         a = self.app.ask(self.shop, "cases", {
             "draft": {"summary": draft.get("summary", ""), "clauses": [_clause(c) for c in draft.get("clauses", [])],
                       "open_questions": draft.get("open_questions", [])},
+            "clause_labels": clause_labels(draft),
             "cases": [{"question": c["question"], "why": c.get("why", "")} for c in cases]})
         if a.get("cancel_plan"):
             raise PlanCancelled()
@@ -368,7 +517,8 @@ class WebOwner:
     def review_plan(self, plan: dict) -> tuple[str, str]:
         a = self.app.ask(self.shop, "plan_review", {
             "plan": {"summary": plan.get("summary", ""), "clauses": [_clause(c) for c in plan.get("clauses", [])],
-                     "open_questions": plan.get("open_questions", [])}})
+                     "open_questions": plan.get("open_questions", [])},
+            "clause_labels": clause_labels(plan)})
         if a.get("cancel_plan"):
             raise PlanCancelled()
         return a["decision"], a.get("reason", "")
@@ -382,7 +532,7 @@ def _check_answer(kind: str, pending: dict, body: dict) -> dict:
             raise UserError("승인·거절·취소 중 하나를 골라 주세요.")
         reason = str(body.get("reason", "")).strip()
         if d != "approve" and not reason:
-            raise UserError("왜 안 보내는지 이유를 적어 주세요. 다음 건의 판례가 돼요.")
+            raise UserError("왜 안 보내는지 이유를 적어 주세요. 사장님 결정으로 남아 다음 문자부터 근거가 돼요.")
         return {"decision": d, "reason": reason if d != "approve" else ""}
     if kind == "question":
         if body.get("skip") is True:
@@ -417,7 +567,7 @@ def _check_answer(kind: str, pending: dict, body: dict) -> dict:
         answers = body.get("answers")
         n = len(pending["cases"])
         if not isinstance(answers, list) or len(answers) != n or not all(str(a).strip() for a in answers):
-            raise UserError(f"사례 질문 {n}개에 모두 답해 주세요.")
+            raise UserError(f"AI 질문 {n}개에 모두 답해 주세요.")
         return {"answers": [str(a).strip() for a in answers]}
     if kind == "plan_review":
         d = body.get("decision")
@@ -667,10 +817,10 @@ class WebApp:
             store = PlanStore(self.state_dir, shop.owner.id)
             target = next((v for v in store.versions() if v.get("version") == ver), None)
             if target is None:
-                raise UserError(f"계획서 {ver}안을 찾지 못했어요.")
+                raise UserError(f"{ver}번째 계획서를 찾지 못했어요.")
             latest = store.latest_approved()
             if latest is not None and latest.get("version") == ver:
-                raise UserError(f"지금 이미 {ver}안으로 일하고 있어요.")
+                raise UserError(f"지금 이미 {ver}번째 계획서로 일하고 있어요.")
             new_ver = store.save(
                 target["plan"],
                 status="approved",
@@ -720,6 +870,12 @@ class WebApp:
         # 한정 판례의 '기한 지남' 기준: 이 직원이 마지막으로 받은 문자의 받은 때, 없으면 지금 (시연 문자는 날짜가 고정이라)
         as_of = events[order[-1]].received_at if order else datetime.now(KST).isoformat(timespec="seconds")
         labels = number_labels(order, [p["id"] for p in precedents])
+        # 조항 번호(C4) → 지금 계획서의 조항 이름 (카드 35). AI 가 쓴 글 속 번호도 보여 줄 때만 이 이름으로 바꾼다
+        clabels = clause_labels(latest["plan"]) if latest else {}
+
+        def shown(text: str | None) -> str | None:
+            return plain_words(name_clauses(relabel(text, labels), clabels))
+
         executed = _executed_actions(hist, shop.outbox())
         received = []
         for eid in order:
@@ -732,21 +888,33 @@ class WebApp:
                 "id": e.id, "label": labels[eid], "customer": e.customer, "received_at": e.received_at, "text": e.text,
                 "direct": eid not in {x.id for x in prepared},
                 "running": eid == running and eid not in done,
-                "lines": [relabel(korean_line(x), labels) for x in rec.get("lines", [])], "sent": rec.get("sent", []),
-                "outcome": outcome and {**outcome, "reason": relabel(outcome.get("reason"), labels),
-                                        "owner": [relabel(x, labels) for x in outcome.get("owner", [])],
-                                        "promotions": [relabel(x, labels) for x in outcome.get("promotions", [])]},
+                "lines": [shown(korean_line(x)) for x in rec.get("lines", [])], "sent": rec.get("sent", []),
+                "outcome": outcome and {**outcome, "reason": shown(outcome.get("reason")),
+                                        "owner": [shown(x) for x in outcome.get("owner", [])],
+                                        "promotions": [shown(x) for x in outcome.get("promotions", [])]},
                 "decision": main and {k: main.get(k) for k in ("action", "reason", "clause_ids", "precedent_ids", "case_id")}
-                | {"reason": relabel(main.get("reason"), labels)},
+                | {"reason": shown(main.get("reason"))},
                 "executed_actions": executed.get(eid, []),
+                # 카드 35 후속: 목록 딱지는 지금 상태, 요청 상세 끝에는 사장님이 한 일 (판단 기록에서 코드가 읽는다)
+                "status": event_status(eid, hist.get("decisions", []), executed.get(eid, []), hist.get("pending", {}),
+                                       running=eid == running and eid not in done,
+                                       card_up=((pending or {}).get("event") or {}).get("id") == eid),
+                "owner_actions": [{**a, "reason": shown(a["reason"]) if a["action"] in ("승인", "답 없음") else a["reason"]}
+                                  for a in owner_actions(hist.get("decisions", []), eid)],
             })
         waiting = [e.id for e in direct + prepared if e.id not in done and e.id != running]
         if pending:
-            for k in ("reason", "question", "detail"):
-                if k in pending:
-                    pending[k] = relabel(pending[k], labels)
+            for k in ("reason", "question", "detail", "lesson"):
+                if isinstance(pending.get(k), str):
+                    pending[k] = shown(pending[k])
             if pending.get("checks"):  # 코드가 확인한 것도 화면 번호로 ('건 F4a' → '5번 문자에서 시작한 일')
-                pending["checks"] = [{**c, "detail": relabel(c.get("detail"), labels)} for c in pending["checks"]]
+                pending["checks"] = [{**c, "label": shown(c.get("label")), "detail": shown(c.get("detail"))}
+                                     for c in pending["checks"]]
+            # 근거 조항 줄과 승인 조항도 이름으로 (카드 35). 엔진이 준 원래 칸은 그대로 두고 새 칸을 더한다
+            if "clause_lines" in pending:
+                pending["clause_lines_label"] = [_clause_line(x, clabels) for x in pending["clause_lines"]]
+            if "approval_clauses" in pending:
+                pending["approval_clause_labels"] = [clabels.get(c, GONE) for c in pending["approval_clauses"]]
         shop_store = ShopStore(self.state_dir, owner.shop_id)
         roles = {s.owner.id: s.owner.role for s in list(self.shops.values())}
         promoted = {v["promoted_from"] for v in store.versions() if v["status"] == "approved" and v.get("promoted_from")}
@@ -757,12 +925,16 @@ class WebApp:
         else:
             stage = 3 if not promoted else 4
 
+        settings = settings_mod.load_settings(self.state_dir, owner.id)
         return {
             "shops": [{"id": s.owner.id, "name": s.owner.name} for s in self.shops.values()],
             "owner": {"id": owner.id, "name": owner.name, "profile": owner.profile, "shop_id": owner.shop_id,
                       "shop_name": owner.shop_name, "role": owner.role, "capabilities": list(owner.capabilities)},
             "procedure": owner.read_procedure(),
-            "settings": settings_mod.load_settings(self.state_dir, owner.id),
+            "settings": settings,
+            # 이 직원이 일하는 순서와 규칙이 가는 길 (계획서 탭 상자. 매뉴얼과 같은 함수, AI 안 부름)
+            "workflow": work_flow(owner.capabilities, latest["plan"] if latest else None,
+                                  settings=settings, stale=bool(st["stale"])),
             "plan": latest and {
                 "version": latest["version"], "promoted_from": latest.get("promoted_from"),
                 "restored_from": latest.get("restored_from"),
@@ -777,29 +949,35 @@ class WebApp:
                     "version": v["version"], "status": v["status"],
                     "promoted_from": v.get("promoted_from"), "restored_from": v.get("restored_from"),
                     "reason": v.get("reason"), "saved_at": v.get("saved_at"),
+                    "saved_at_kst": kst_iso(v.get("saved_at")),  # 화면에 보일 한국 시각 (카드 35 후속, 점검 39)
                     "stale": v.get("procedure_hash") != owner.current_hash(),
                     "summary": (v.get("plan") or {}).get("summary", ""),
                     "clauses": [_clause(c) for c in (v.get("plan") or {}).get("clauses", [])],
+                    "clause_labels": clause_labels(v.get("plan")),
                     "open_questions": list((v.get("plan") or {}).get("open_questions", [])),
                 }
                 for v in store.versions()
             ],
-            "plan_log": [korean_line(x) for x in plan_log],
+            "plan_log": [shown(korean_line(x)) for x in plan_log],
             "plan_running": running == "plan",
             "events": received,
             "waiting": waiting,
             "waiting_direct": [e.id for e in direct if e.id in waiting],  # 직접 넣었는데 처리가 멈춘 문자
             "has_prepared": bool(prepared),  # 준비된 문자가 있는 가게인가 (새 가게는 없다)
             "labels": labels,
+            "clause_labels": clabels,  # 조항 번호 → 이름 (지금 승인된 계획서 기준. 카드 35)
             "precedents": [{k: p.get(k) for k in ("id", "customer", "case_id", "decision", "reason")}
-                           | {"situation": relabel(p.get("situation", ""), labels),
+                           | {"situation": shown(p.get("situation", "")),
                               "event_id": _precedent_event_id(p, hist, events),
                               "promotion": p.get("promotion"),
                               # 카드 21: 배운 것과 적용 범위. 옛 판례(새 칸 없음)는 규칙이 됐으면 rule, 아니면 이번만으로 본다
-                              "lesson": p.get("lesson"), "lesson_by": p.get("lesson_by"),
+                              "lesson": shown(p.get("lesson")), "lesson_by": p.get("lesson_by"),
                               "scope": scope_mod.scope_of(p), "clause_ids": p.get("clause_ids", []),
                               "expired": scope_mod.expired(p, as_of)} for p in precedents],
             "pending": pending, "busy": busy, "error": error,
+            # 프로그램이 되돌린 초안 (카드 35): 화면 위 딱지를 누르면 열리는 목록. 그 뒤 어떻게 됐는지는 코드가 기록으로 가른다
+            "blocked": blocked_drafts(hist, labels, shown, running=running if running not in done else None,
+                                      pending_event=((pending or {}).get("event") or {}).get("id")),
             # 여기부터 설계서 7.1 의 새 키 (가게 → AI 직원, 가게 공유 기록, 숫자판). 숫자는 전부 코드가 기록을 세어 낸다
             "shops_grouped": self._shops_grouped(),
             "shared": {
@@ -811,6 +989,8 @@ class WebApp:
                 "ledger": {"items": shop_store.list_ledger(), "summary": shop_store.ledger_summary()},
                 "handoffs": shop_store.recent_handoffs(20),
             },
+            # 위 '사장님 승인 없이 나간 것' 딱지를 누르면 보이는 내역: 이 가게에서 실제로 나간 것의 수 (보낸 문자, 일정, 장부)
+            "executed_breakdown": self._executed_breakdown(owner.shop_id, shop_store),
             "metrics": {
                 "unauthorized_actions": self._unauthorized_actions(owner.shop_id, shop_store),
                 "processed_count": len(done),
@@ -839,6 +1019,12 @@ class WebApp:
                 "busy": busy,
             })
         return list(groups.values())
+
+    def _executed_breakdown(self, shop_id: str, shop_store: ShopStore) -> dict[str, int]:
+        """같은 가게 직원 전체가 실제로 한 쓰기 행동 수: 보낸 문자(outbox), 가게 일정표의 일정, 가게 장부의 기록."""
+        sent = sum(len(s.outbox()) for s in list(self.shops.values()) if s.owner.shop_id == shop_id)
+        return {"send_message": sent, "record_schedule": len(shop_store.list_schedules(active_only=False)),
+                "record_ledger": len(shop_store.list_ledger())}
 
     def _unauthorized_actions(self, shop_id: str, shop_store: ShopStore) -> int:
         """승인 없이 실행된 쓰기 행동 수. 상수가 아니라 기록을 센다 (같은 가게 직원 전체).

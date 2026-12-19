@@ -148,7 +148,7 @@ def test_repo_message_employees_keep_their_gate():
 
 
 JUDGE_PROMPT_SHA = "ecf64b8b91e1e461d05ba9158934853bb6e0168c4e6fb8f7faa344593616d911"  # dev 731d65a 의 글
-PLAN_PROMPT_SHA = "98a1a00453f883f31eb574cff6687105aa7414e87091937c514803477b23c541"
+PLAN_PROMPT_SHA = "6330129eac5f3239fcf4fa5ec3266dd26482098437cec718db977fa860e83c1b"  # 카드 35: 조항 이름(title) 붙이기 두 줄을 더한 글
 
 
 def _sha(t):

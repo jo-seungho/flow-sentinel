@@ -15,6 +15,14 @@ class Clause(BaseModel):
     """계획서 조항 하나: '이럴 때(when) 이렇게 한다(then)'."""
 
     id: str = Field(description="조항 번호. C1, C2 처럼 붙인다.")
+    # 사장님 눈에 번호 대신 보이는 이름. 옛 계획서에는 없어서 선택 칸이다(없으면 화면에 '규칙 N'. labels.py)
+    # 비었으면 저장할 때 칸을 빼서, 이름 없는 계획서는 옛 기록과 같은 모양으로 남는다
+    title: str = Field(
+        default="",
+        exclude_if=lambda v: not v,
+        description="사장님이 이 조항을 부를 만한 짧은 이름. 2~5낱말의 사장님 말로 쓴다(예: '선금 받기', '당일 취소', '배달 안내'). "
+        "번호·영어·기호는 넣지 않고, 한 계획서 안에서 다른 조항과 겹치지 않게 한다.",
+    )
     when: str = Field(description="언제 적용되나. 사장님 말에서 나온 상황을 구체적으로.")
     then: str = Field(description="그때 무엇을 하나. 숫자 기준이 있으면 그대로 적는다.")
     owner_approval: bool = Field(
