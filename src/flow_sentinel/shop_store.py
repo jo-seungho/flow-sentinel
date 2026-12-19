@@ -16,8 +16,11 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timezone
+from functools import wraps
 from pathlib import Path
 from typing import Any, Iterable
+
+from .history import _JsonFile
 
 SHOPS = "_shops"  # state/ 아래 가게 공유 기록 폴더 이름
 ENTRY_TYPES = ("매출", "매입", "환불")
@@ -59,6 +62,17 @@ def _parse_when(text: str, *, need_time: bool = False, date_only: bool = False) 
         raise ValueError(f"없는 날짜·시각이에요: {text!r}") from None
 
 
+def _locked(name: str):
+    """읽고-번호 정하고-쓰는 메서드 하나를 그 파일의 잠금 안에서 돌린다. 그 사이 다른 스레드의 쓰기가 끼어들지 않게."""
+    def wrap(method):
+        @wraps(method)
+        def run(self, *args, **kwargs):
+            with self._lock(name):
+                return method(self, *args, **kwargs)
+        return run
+    return wrap
+
+
 class ShopStore:
     """가게 하나의 공유 기록. 같은 shop_id 를 쓰는 직원들이 같은 파일을 읽고 쓴다."""
 
@@ -70,18 +84,24 @@ class ShopStore:
 
     # ------------------------------------------------------------ 파일 읽고 쓰기
 
+    def _lock(self, name: str):
+        return _JsonFile(self.dir / name, None).lock  # history.py 의 파일마다 잠금 하나를 같이 쓴다
+
     def _load(self, name: str) -> dict[str, Any]:
         path = self.dir / name
-        if not path.exists():
-            return {"next_seq": 1, "items": []}
-        return json.loads(path.read_text(encoding="utf-8"))
+        with self._lock(name):  # 다른 스레드가 쓰는 중이면 다 쓸 때까지 기다렸다 읽는다
+            if not path.exists():
+                return {"next_seq": 1, "items": []}
+            return json.loads(path.read_text(encoding="utf-8"))
 
     def _save(self, name: str, data: dict[str, Any]) -> None:
-        self.dir.mkdir(parents=True, exist_ok=True)
-        (self.dir / name).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        with self._lock(name):
+            self.dir.mkdir(parents=True, exist_ok=True)
+            (self.dir / name).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # ------------------------------------------------------------ 일정표 (schedules.json)
 
+    @_locked("schedules.json")
     def add_schedule(self, *, title: str, scheduled_at: str, customer: str, detail: str = "",
                      clause_ids: Iterable[str] = (), source_employee: str = "", source_event_id: str = "") -> dict:
         """확정 일정 하나를 넣고 그 일정을 돌려준다. 번호(S1 ...)는 코드가 매긴다."""
@@ -115,6 +135,7 @@ class ShopStore:
                 return item
         raise ValueError(f"{schedule_id} 라는 일정이 없어요")
 
+    @_locked("schedules.json")
     def update_schedule(self, schedule_id: str, *, title: str, scheduled_at: str, customer: str, detail: str = "",
                         clause_ids: Iterable[str] = (), source_employee: str = "",
                         source_event_id: str = "") -> dict:
@@ -136,6 +157,7 @@ class ShopStore:
         self._save("schedules.json", data)
         return item
 
+    @_locked("schedules.json")
     def cancel_schedule(self, schedule_id: str, *, clause_ids: Iterable[str] = (), source_employee: str = "",
                         source_event_id: str = "") -> dict:
         """확정 일정을 '취소'로 바꾼다. 지우지 않고 남겨 두되, 겹침 세기에서는 빠진다."""
@@ -186,6 +208,7 @@ class ShopStore:
 
     # ------------------------------------------------------------ 장부 (ledger.json)
 
+    @_locked("ledger.json")
     def add_ledger(self, *, entry_type: str, amount: int, counterparty: str, occurred_at: str, summary: str,
                    clause_ids: Iterable[str] = (), ref_id: str = "", source_employee: str = "",
                    source_event_id: str = "") -> dict:
@@ -230,10 +253,12 @@ class ShopStore:
 
     def _handoffs(self) -> list[dict]:
         path = self.dir / "handoffs.jsonl"
-        if not path.exists():
-            return []
-        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        with self._lock("handoffs.jsonl"):  # 덧붙이는 중인 줄을 읽지 않게
+            if not path.exists():
+                return []
+            return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
+    @_locked("handoffs.jsonl")
     def add_handoff(self, record: dict[str, Any]) -> dict:
         """인계 기록 한 줄을 덧붙인다. 번호(H1 ...)와 시각은 코드가 붙이고, 나머지는 받은 그대로 적는다."""
         done = self._handoffs()
