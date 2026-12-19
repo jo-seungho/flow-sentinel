@@ -114,6 +114,7 @@ def render_index(index: dict) -> str:
     rows = sorted(index.values(), key=lambda r: (KIND_ORDER.index(r["kind"]) if r["kind"] in KIND_ORDER else 99, r["owner"], r["event"]))
     kinds = {r["kind"] for r in rows}
     need = ["정상", "침묵", "물음", "거절", "취소"]
+    label = {"침묵": "답 안 함"}  # 기록의 kind 값은 그대로 두고, 목록에 보여 줄 때만 독자 말로 바꾼다
     lines = [
         "# 제출용 LangSmith trace",
         "",
@@ -121,14 +122,14 @@ def render_index(index: dict) -> str:
         "사장님 승인을 기다리느라 멈췄다 이어진 기록은 링크가 두 개(멈추기 전·후)다. 각 JSON 에는 AI가 부른 도구 순서와 결과가 있다.",
         "판단 종류는 AI 말이 아니라 실행 기록(`state/<가게>/history.json`)에서 읽었다.",
         "",
-        "필수 다섯 가지: " + " · ".join(f"{k} {'✓' if k in kinds else '✗'}" for k in need),
+        "필수 다섯 가지: " + " · ".join(f"{label.get(k, k)} {'✓' if k in kinds else '✗'}" for k in need),
         "",
-        "| 판단 | 가게 · 이벤트 | 고객 메시지 | 이유 | 링크 |",
+        "| 판단 | 가게 · 이벤트 | 손님 문자 | 이유 | 링크 |",
         "|---|---|---|---|---|",
     ]
     for r in rows:
         links = " ".join(f"[{i}]({u})" for i, u in enumerate(r["links"], 1))
         msg = r["customer_message"].replace("|", "/")
         reason = (r["reason"] or "").replace("|", "/").replace("\n", " ")
-        lines.append(f"| {r['kind']} | {r['owner']} {r['event']} ([JSON]({r['owner']}-{r['event']}.json)) | {msg} | {reason} | {links} |")
+        lines.append(f"| {label.get(r['kind'], r['kind'])} | {r['owner']} {r['event']} ([JSON]({r['owner']}-{r['event']}.json)) | {msg} | {reason} | {links} |")
     return "\n".join(lines) + "\n"
