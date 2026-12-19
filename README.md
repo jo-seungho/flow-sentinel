@@ -158,6 +158,7 @@ flow-sentinel 은 여기에 둘을 더합니다. 사장님이 답할 때마다 �
 ```bash
 git clone https://github.com/jo-seungho/flow-sentinel.git
 cd flow-sentinel
+git checkout submission-final  # 심사용으로 고정한 판입니다
 uv sync                       # 파이썬 3.12 와 의존성을 설치합니다
 uv run pytest                 # 키 없이 도는 테스트입니다. 전부 통과해야 합니다
 ```
