@@ -181,7 +181,7 @@ def test_script_runs_to_the_end_and_writes_table(run):
     }
     for left, right in rows.items():
         assert f"| {left} | {right} |" in summary
-    assert "가짜 모델(대본)" in summary and "## 한계" in summary and "시험 문자가 7통뿐" in summary
+    assert "가짜 모델(대본)" in summary and "## 한계" in summary and "주문 문자를 빼면 시험 문자가 6통뿐" in summary
     assert "| LA2 | 최유나 어머님 | 같은 주, 또 다른 손님 | 물음→답→승인 요청→승인 [P3] | 승인 요청→승인 [P1] |" in summary
 
 
