@@ -281,6 +281,78 @@ def blocked_drafts(hist: dict, labels: dict[str, str], shown: Callable[[str | No
     return out
 
 
+# ---------------------------------------------------------------- 문자 한 통의 지금 상태와 사장님 결정 (카드 35 후속)
+
+# 판단 기록에서 사장님이 한 일로 읽는 줄. 행동 값은 저장된 그대로다
+OWNER_ACTIONS = ("사장님 승인", "사장님 거절", "사장님 취소", "사장님 답", "사장님 답 없음", NOT_RUN_FOR_CANCEL)
+DONE_KO = {"send_message": "승인해서 보냄", "record_schedule": "승인해서 일정에 넣음", "record_ledger": "승인해서 장부에 적음"}
+STATUS_KO = {
+    "running": "처리 중", "waiting": "사장님 답 기다림", "answered": "사장님이 답함", "held": "사장님 답 없이 멈춤",
+    "silent": "답 안 함", "processed": "할 일 없이 끝남", "unknown": "",
+}
+
+
+def kst_iso(iso: str | None) -> str | None:
+    """저장된 시각(UTC 등 시간대가 붙은 ISO)을 한국 시각 ISO 로. 저장 값은 그대로 두고 보여 줄 때만 쓴다(점검 39).
+    시간대가 없거나 읽을 수 없으면 그대로 돌려준다."""
+    if not iso:
+        return iso
+    try:
+        t = datetime.fromisoformat(iso)
+    except ValueError:
+        return iso
+    return t.astimezone(KST).isoformat(timespec="seconds") if t.tzinfo else iso
+
+
+def owner_actions(decisions: list[dict], eid: str) -> list[dict]:
+    """이 문자에서 사장님이 한 일, 기록된 순서대로. 화면 요청 상세의 '사장님 결정' 칸이 쓴다.
+    action 은 '승인'·'거절'·'취소'·'답'·'답 없음'·'건 취소로 실행 안 함', reason 은 사장님이 적은 말(승인은 빈칸)."""
+    out = []
+    for d in decisions:
+        if d.get("event_id") != eid or d.get("action") not in OWNER_ACTIONS:
+            continue
+        out.append({"action": d["action"].removeprefix("사장님 "), "reason": d.get("reason") or "",
+                    "tool_name": d.get("tool_name") or "send_message", "precedent_ids": list(d.get("precedent_ids") or [])})
+    return out
+
+
+def event_status(eid: str, decisions: list[dict], executed: list[dict], pending_items: dict, *,
+                 running: bool, card_up: bool) -> dict:
+    """목록 딱지에 쓸 '지금 상태'. AI 의 첫 판단이 아니라 그 뒤 어떻게 됐는지를 기록으로 가른다(AI 를 부르지 않는다).
+    앞 줄이 먼저다: 처리 중 → 사장님 답 기다림(지금 카드가 떠 있거나 물음이 기다리는 중) → 승인해서 한 일이 있음
+    → 사장님의 마지막 거절·취소·답·답 없음 → AI 판단이 침묵 → 처리 → 모름(빈칸. 기록에 없는 것은 지어내지 않는다).
+    asked: 이 문자에서 AI 가 사장님께 한 번이라도 물었나(물음·사장님 답·답 없음 기록, 또는 진행 예정에 이 문자가 있음)."""
+    mine = [d for d in decisions if d.get("event_id") == eid]
+    in_pending = [p for p in pending_items.values() if eid in (p.get("events") or [])]
+    asked = bool(in_pending) or any(d.get("action") in ("물음", "사장님 답", "사장님 답 없음") for d in mine)
+    waiting = card_up or any(p.get("status") == HistoryStore.WAITING for p in in_pending)
+    last_owner = next((d for d in reversed(mine) if d.get("action") in ("사장님 거절", "사장님 취소", "사장님 답", "사장님 답 없음")),
+                      None)
+    main = next((d for d in reversed(mine) if d.get("action") in ("처리", "침묵", "물음", "승인 요청")), None)
+    if running:
+        key = "running"
+    elif waiting:
+        key = "waiting"
+    elif executed:
+        tools = list(dict.fromkeys(a.get("tool_name") or "send_message" for a in executed))
+        return {"key": "done", "text": " · ".join(DONE_KO.get(t, "승인해서 함") for t in tools), "asked": asked}
+    elif last_owner is not None:
+        act = last_owner["action"]
+        if act == "사장님 거절":
+            send = (last_owner.get("tool_name") or "send_message") == "send_message"
+            return {"key": "stopped", "text": "사장님이 안 보내기로 함" if send else "사장님이 안 하기로 함", "asked": asked}
+        if act == "사장님 취소":
+            return {"key": "stopped", "text": "사장님이 이 문자 일을 끝냄", "asked": asked}
+        key = "answered" if act == "사장님 답" else "held"
+    elif main and main.get("action") == "침묵":
+        key = "silent"
+    elif main and main.get("action") == "처리":
+        key = "processed"
+    else:
+        key = "unknown"
+    return {"key": key, "text": STATUS_KO[key], "asked": asked}
+
+
 def _limit(body: dict, key: str, *, required: bool) -> str:
     """화면에서 넣은 글 하나를 꺼내 확인한다. 빈칸·너무 긴 글은 한 줄 안내로 거절."""
     text = str(body.get(key) or "").strip()
@@ -823,6 +895,12 @@ class WebApp:
                 "decision": main and {k: main.get(k) for k in ("action", "reason", "clause_ids", "precedent_ids", "case_id")}
                 | {"reason": shown(main.get("reason"))},
                 "executed_actions": executed.get(eid, []),
+                # 카드 35 후속: 목록 딱지는 지금 상태, 요청 상세 끝에는 사장님이 한 일 (판단 기록에서 코드가 읽는다)
+                "status": event_status(eid, hist.get("decisions", []), executed.get(eid, []), hist.get("pending", {}),
+                                       running=eid == running and eid not in done,
+                                       card_up=((pending or {}).get("event") or {}).get("id") == eid),
+                "owner_actions": [{**a, "reason": shown(a["reason"]) if a["action"] in ("승인", "답 없음") else a["reason"]}
+                                  for a in owner_actions(hist.get("decisions", []), eid)],
             })
         waiting = [e.id for e in direct + prepared if e.id not in done and e.id != running]
         if pending:
@@ -871,6 +949,7 @@ class WebApp:
                     "version": v["version"], "status": v["status"],
                     "promoted_from": v.get("promoted_from"), "restored_from": v.get("restored_from"),
                     "reason": v.get("reason"), "saved_at": v.get("saved_at"),
+                    "saved_at_kst": kst_iso(v.get("saved_at")),  # 화면에 보일 한국 시각 (카드 35 후속, 점검 39)
                     "stale": v.get("procedure_hash") != owner.current_hash(),
                     "summary": (v.get("plan") or {}).get("summary", ""),
                     "clauses": [_clause(c) for c in (v.get("plan") or {}).get("clauses", [])],
@@ -910,6 +989,8 @@ class WebApp:
                 "ledger": {"items": shop_store.list_ledger(), "summary": shop_store.ledger_summary()},
                 "handoffs": shop_store.recent_handoffs(20),
             },
+            # 위 '사장님 승인 없이 나간 것' 딱지를 누르면 보이는 내역: 이 가게에서 실제로 나간 것의 수 (보낸 문자, 일정, 장부)
+            "executed_breakdown": self._executed_breakdown(owner.shop_id, shop_store),
             "metrics": {
                 "unauthorized_actions": self._unauthorized_actions(owner.shop_id, shop_store),
                 "processed_count": len(done),
@@ -938,6 +1019,12 @@ class WebApp:
                 "busy": busy,
             })
         return list(groups.values())
+
+    def _executed_breakdown(self, shop_id: str, shop_store: ShopStore) -> dict[str, int]:
+        """같은 가게 직원 전체가 실제로 한 쓰기 행동 수: 보낸 문자(outbox), 가게 일정표의 일정, 가게 장부의 기록."""
+        sent = sum(len(s.outbox()) for s in list(self.shops.values()) if s.owner.shop_id == shop_id)
+        return {"send_message": sent, "record_schedule": len(shop_store.list_schedules(active_only=False)),
+                "record_ledger": len(shop_store.list_ledger())}
 
     def _unauthorized_actions(self, shop_id: str, shop_store: ShopStore) -> int:
         """승인 없이 실행된 쓰기 행동 수. 상수가 아니라 기록을 센다 (같은 가게 직원 전체).

@@ -895,6 +895,23 @@
   .b-물음 { background: var(--lilac-bg); color: var(--lilac-ink); border: 1px solid var(--lilac-bd); }
   .b-침묵 { background: var(--slate-bg); color: var(--slate-ink); border: 1px solid var(--slate-bd); }
   .b-진행중 { background: var(--sky-bg); color: var(--sky-ink); border: 1px solid var(--sky-bd); }
+  /* 목록·상세의 '지금 상태' 딱지 (카드 35 후속) */
+  .st-running { background: var(--sky-bg); color: var(--sky-ink); border: 1px solid var(--sky-bd); }
+  .st-waiting { background: var(--peach-bg); color: var(--peach-ink); border: 1px solid var(--peach-bd); }
+  .st-done { background: var(--mint-bg); color: var(--mint-ink); border: 1px solid var(--mint-bd); }
+  .st-stopped { background: var(--rose-soft); color: var(--rose-ink); border: 1px solid var(--rose-bd); }
+  .st-answered, .st-held { background: var(--lilac-bg); color: var(--lilac-ink); border: 1px solid var(--lilac-bd); }
+  .st-silent, .st-processed { background: var(--slate-bg); color: var(--slate-ink); border: 1px solid var(--slate-bd); }
+  .tag.asked { background: var(--lilac-soft); color: var(--lilac-ink); border-color: var(--lilac-bd); }
+  /* 요청 상세 끝 '사장님 결정' 칸 */
+  .owner-box { border: 1px solid var(--line-strong); border-radius: 14px; background: var(--card); padding: 12px 14px; margin-bottom: 12px; }
+  .owner-box h3 { margin: 0 0 8px; font-size: 14.5px; }
+  .owner-act { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px dashed var(--line); }
+  .owner-act:first-of-type { border-top: 0; padding-top: 0; }
+  .owner-act-head { font-weight: 700; font-size: 14px; color: var(--ink); }
+  .owner-act-said { font-size: 14px; color: var(--ink-2); }
+  .owner-act-links { display: flex; gap: 6px; flex-wrap: wrap; }
+  .trust-pill { cursor: pointer; }
 
   .tag {
     display: inline-flex;
@@ -1867,6 +1884,8 @@ const CAPS = [
   ["record_ledger", "장부 적기", "매출·매입·환불을 계산해 가게 장부에 적어요"],
 ];
 const ACTION_KO = Object.fromEntries(CAPS.map(([k, v]) => [k, v]));
+// 승인해서 실제로 한 일 (목록 줄의 초록 표시. 할 수 있는 일 이름과 달리 '한 것'으로 쓴다)
+const DONE_TAG = { send_message: "문자 보냄", record_schedule: "일정에 넣음", record_ledger: "장부에 적음" };
 
 const TOOL_CARD = {
   send_message: {
@@ -1931,6 +1950,7 @@ let clauseFilter = "all"; // all | approval | plain | precedent
 let flowAskOpen = false; // 일하는 순서 상자에서 '아직 정하지 않은 것' 목록을 펼쳤나
 let directOpen = false;
 let blockedOpen = false; // 화면 위 '프로그램이 되돌린 초안' 목록이 열렸나
+let trustOpen = false; // 머리의 '사장님 승인 없이 나간 것' 딱지를 눌러 내역을 펼쳤나
 
 const lab = (id) => (state && state.labels && state.labels[id]) || id;
 // 조항 번호(C4) → 사람이 읽는 이름 (카드 35). map 을 안 주면 지금 계획서 기준. 모르는 번호도 번호 대신 말로 보인다
@@ -1947,7 +1967,39 @@ const payloadText = (k, v) => k === "amount" ? won(v) : k === "op" ? (OP_KO[v] |
   : (k === "schedule_id" || k === "ref_id") ? recordName(v)
   : Array.isArray(v) ? v.join(", ") : String(v);
 const caseText = (cid, v) => `${lab(cid)}에서 시작한 일` + (v > 1 ? ` · 정정 ${v - 1}번 반영` : "");
-const when = (iso) => iso ? iso.slice(5, 16).replace("-", "/").replace("T", " ") : "";
+// 저장된 시각 → 한국 시각 조각. 끝에 시간대(Z, +00:00)가 있으면 한국 시각으로 바꾸고, 없으면 적힌 그대로 읽는다
+function kstParts(iso) {
+  const t = String(iso || "");
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(t);
+  if (!m) return null;
+  if (m[4] !== undefined && /(Z|[+-]\d{2}:?\d{2})$/.test(t)) {
+    const d = new Date(new Date(t).getTime() + 9 * 3600 * 1000);
+    if (!isNaN(d)) return { y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes(), time: true };
+  }
+  return { y: +m[1], mo: +m[2], d: +m[3], h: m[4] === undefined ? 0 : +m[4], mi: m[5] === undefined ? 0 : +m[5], time: m[4] !== undefined };
+}
+const pad2 = (n) => String(n).padStart(2, "0");
+const yearHead = (p) => p.y !== new Date().getFullYear() ? `${p.y}/` : "";
+// 목록·상세용 짧은 꼴: 12/15 09:00 (올해가 아니면 2027/01/20 09:00)
+const when = (iso) => {
+  const p = kstParts(iso);
+  if (!p) return "";
+  return `${yearHead(p)}${pad2(p.mo)}/${pad2(p.d)}` + (p.time ? ` ${pad2(p.h)}:${pad2(p.mi)}` : "");
+};
+// 사람 말 꼴: 12/15(월) 오후 3시, 날짜만 있으면 12/14(일)
+const WEEK = "일월화수목금토";
+function sayWhen(iso) {
+  const p = kstParts(iso);
+  if (!p) return iso || "";
+  const wd = WEEK[new Date(p.y, p.mo - 1, p.d).getDay()];
+  let out = `${yearHead(p)}${p.mo}/${p.d}(${wd})`;
+  if (p.time) out += ` ${p.h < 12 ? "오전" : "오후"} ${p.h % 12 === 0 ? 12 : p.h % 12}시` + (p.mi ? ` ${p.mi}분` : "");
+  return out;
+}
+// 가게 공유 기록 글(기록에 저장된 꼴) 속 컴퓨터 날짜와 내부 번호를 보여 줄 때만 사람 말로 (저장된 글은 그대로)
+const plainRecord = (t) => String(t || "")
+  .replace(/\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?)?/g, (x) => sayWhen(x))
+  .replace(/\s*\((?:참고 )?[A-Z]{1,3}\d+\)/g, "");
 // 저장되는 행동 값(침묵·물음)은 그대로 두고 보일 때만 사장님 말로 (web.py 의 ACTION_SHOW 와 같다)
 const ACTION_SHOW = { "침묵": "답 안 함", "물음": "AI 질문" };
 const actionText = (a) => ACTION_SHOW[a] || a;
@@ -2169,8 +2221,13 @@ function renderHeader(s) {
   const unauth = Number(m.unauthorized_actions || 0);
   trust.hidden = false;
   trust.className = "trust-pill " + (unauth === 0 ? "safe" : "warn");
+  const eb = s.executed_breakdown || {};
+  const ebText = `보낸 문자 ${eb.send_message || 0} · 일정 ${eb.record_schedule || 0} · 장부 ${eb.record_ledger || 0}`
+    + (unauth === 0 ? " — 모두 사장님이 승인함" : "");
+  trust.title = "눌러서 이 가게에서 나간 것 보기";
+  trust.onclick = () => { trustOpen = !trustOpen; renderHeader(state); };
   trust.replaceChildren(icon(unauth === 0 ? "shield" : "warn", 14),
-    unauth === 0 ? "사장님 승인 없이 나간 것 0건" : `사장님 승인 없이 나간 것 ${unauth}건`);
+    `사장님 승인 없이 나간 것 ${unauth}건`, trustOpen ? ` · ${ebText}` : "");
 
   st.hidden = false;
   let stCls = "status";
@@ -2364,10 +2421,19 @@ function blockedRow(b, withWho) {
 
 // ------------------------------------------------------------ 좌측 요청함 (고객/거래처별 그룹 아코디언 + 검색)
 
-function eventAction(e) {
-  if (e.running) return "진행 중";
-  return (e.decision && e.decision.action) || "처리";
+// 목록 딱지는 AI 의 첫 판단이 아니라 지금 상태 (서버 web.py 의 event_status 가 기록으로 가른 값)
+function statusBadge(e) {
+  const st = e.status || {};
+  if (!st.text) return null;
+  return el("span", { class: "badge st-" + st.key }, st.text);
 }
+const STATUS_FILTERS = {
+  "전체": () => true,
+  "기다리는 일": (e) => ["waiting", "running"].includes((e.status || {}).key),
+  "끝난 일": (e) => !["waiting", "running"].includes((e.status || {}).key),
+  "AI가 물었던 문자": (e) => !!(e.status || {}).asked,
+  "답 안 함": (e) => (e.status || {}).key === "silent",
+};
 
 function syncSelectedEvent(s) {
   const ids = s.events.map(e => e.id);
@@ -2394,14 +2460,9 @@ function syncSelectedEvent(s) {
 
 function renderInboxHead(s) {
   const head = document.getElementById("inbox-head");
-  const counts = { "전체": s.events.length, "승인 요청": 0, "물음": 0, "처리": 0, "침묵": 0 };
-  const custSet = new Set();
-  for (const e of s.events) {
-    custSet.add(e.customer || "알 수 없음");
-    const a = eventAction(e);
-    if (a in counts) counts[a] += 1;
-  }
-  if (actionFilter !== "전체" && counts[actionFilter] === 0) actionFilter = "전체";
+  const counts = Object.fromEntries(Object.entries(STATUS_FILTERS).map(([k, f]) => [k, s.events.filter(f).length]));
+  const custSet = new Set(s.events.map(e => e.customer || "알 수 없음"));
+  if (!(actionFilter in counts) || (actionFilter !== "전체" && counts[actionFilter] === 0)) actionFilter = "전체";
 
   // 검색창 포커스 유지: 이미 있으면 값만 유지하고 필터/제목만 갱신
   let searchIn = document.getElementById("inbox-search");
@@ -2433,12 +2494,12 @@ function renderInboxHead(s) {
         }, "받은 순"))));
 
   const filterRow = el("div", { class: "filter-row" },
-    ["전체", "승인 요청", "물음", "처리", "침묵"].map(f => el("button", {
+    Object.keys(STATUS_FILTERS).map(f => el("button", {
       type: "button",
       class: "filter-btn",
       "aria-pressed": String(actionFilter === f),
       onclick: () => { actionFilter = f; renderInbox(state); },
-    }, f === "전체" ? `전체 ${counts[f]}` : `${actionText(f)} ${counts[f]}`)));
+    }, `${f} ${counts[f]}`)));
 
   const searchWrap = el("div", { class: "search-wrap" }, searchIn);
   const hadFocus = document.activeElement === searchIn;
@@ -2447,7 +2508,6 @@ function renderInboxHead(s) {
 }
 
 function buildMsgRow(e, compact) {
-  const act = eventAction(e);
   const execs = collectExecuted(e);
   // 프로그램이 되돌린 초안: 화면 위 목록과 같은 기록(state.blocked)으로 센다. 옛 화면 기록만 있으면 그 수
   const mine = ((state && state.blocked) || []).filter(b => b.event_id === e.id);
@@ -2469,13 +2529,14 @@ function buildMsgRow(e, compact) {
     el("div", { class: "msg-row-top" },
       el("div", { style: "display:flex;align-items:center;gap:6px;flex-wrap:wrap" },
         compact ? el("strong", { style: "font-size:13px" }, e.label) : null,
-        badge(act),
+        statusBadge(e),
+        (e.status || {}).asked ? el("span", { class: "tag asked" }, "AI가 물었던 문자") : null,
         e.direct ? el("span", { class: "tag direct-tag" }, "사장님이 넣은 문자") : null),
       el("span", { class: "msg-row-time" }, when(e.received_at))),
     !compact ? el("div", { class: "msg-row-meta" }, el("span", {}, `${e.label} · ${e.customer}`)) : null,
     el("div", { class: "msg-row-preview" }, e.text),
     (execs.length || nBlocked) ? el("div", { class: "msg-row-foot" },
-      execs.map(a => el("span", { class: "tag exec" }, icon("check", 11), ACTION_KO[a.tool_name] || a.tool_name)),
+      execs.map(a => el("span", { class: "tag exec" }, icon("check", 11), DONE_TAG[a.tool_name] || ACTION_KO[a.tool_name] || a.tool_name)),
       nBlocked ? el("span", { class: "tag blocked" + (needsLook ? " needs-look" : "") },
         `되돌린 초안 ${nBlocked}` + (needsLook ? " · 확인 필요" : "")) : null) : null);
 }
@@ -2497,7 +2558,7 @@ function renderInboxList(s) {
 
   const q = inboxQuery.trim().toLowerCase();
   const filtered = s.events.filter(e => {
-    if (actionFilter !== "전체" && eventAction(e) !== actionFilter) return false;
+    if (!(STATUS_FILTERS[actionFilter] || STATUS_FILTERS["전체"])(e)) return false;
     if (q && !`${e.customer} ${e.text} ${e.label}`.toLowerCase().includes(q)) return false;
     return true;
   });
@@ -2526,16 +2587,10 @@ function renderInboxList(s) {
 
   for (const g of groups) {
     const isOpen = !!q || expandedCustomers.has(g.customer);
-    const counts = { "승인 요청": 0, "물음": 0, "처리": 0, "침묵": 0 };
-    for (const e of g.items) {
-      const a = eventAction(e);
-      if (a in counts) counts[a] += 1;
-    }
+    const nWait = g.items.filter(STATUS_FILTERS["기다리는 일"]).length;
     const pills = [];
-    if (counts["승인 요청"]) pills.push(el("span", { class: "badge b-승인요청" }, `승인 ${counts["승인 요청"]}`));
-    if (counts["물음"]) pills.push(el("span", { class: "badge b-물음" }, `AI 질문 ${counts["물음"]}`));
-    if (counts["처리"] && !pills.length) pills.push(el("span", { class: "badge b-처리" }, `처리 ${counts["처리"]}`));
-    if (counts["침묵"] && pills.length < 2) pills.push(el("span", { class: "badge b-침묵" }, `답 안 함 ${counts["침묵"]}`));
+    if (nWait) pills.push(el("span", { class: "badge st-waiting" }, `기다리는 일 ${nWait}`));
+    if (g.items.length - nWait) pills.push(el("span", { class: "badge st-silent" }, `끝난 일 ${g.items.length - nWait}`));
 
     const initial = g.customer.trim().slice(0, 1) || "손";
     const card = el("div", { class: "cust-group" + (isOpen ? " is-open" : "") },
@@ -2688,7 +2743,7 @@ function renderRightTabs(s) {
   const canSend = (s.owner.capabilities || []).includes("send_message");
   const curSet = s.settings || { tone_note: "", thanks_reply: false };
   const hasCustomSet = canSend && (!!curSet.tone_note || !!curSet.thanks_reply);
-  const setBadge = !canSend ? "안 씀" : hasCustomSet ? "바꿈" : "바꾼 것 없음";
+  const setBadge = !canSend ? "안 씀" : hasCustomSet ? "바꿈" : null;
   const items = [
     ["detail", "요청 상세", s.events.length ? String(s.events.length) : null, ""],
     ["plan", "계획서", planBadge, s.plan && s.plan.stale ? "warn" : ""],
@@ -2740,7 +2795,6 @@ function renderDetailTab(s, body) {
     ? `${e.customer} 문자 ${navPool.length}통 중 ${navIdx + 1}번째`
     : `전체 ${navIdx + 1} / ${navPool.length}`;
 
-  const act = eventAction(e);
   const initial = (e.customer || "손").trim().slice(0, 1);
 
   const prevBtn = el("button", {
@@ -2769,7 +2823,7 @@ function renderDetailTab(s, body) {
           el("span", {}, e.label), "·", el("span", { class: "num" }, when(e.received_at)),
           e.direct ? el("span", { class: "tag direct-tag" }, "사장님이 넣은 문자") : null))),
     el("div", { class: "nav-arrows" },
-      badge(act),
+      statusBadge(e),
       el("span", { class: "thread-pos" }, navLabel),
       prevBtn, nextBtn)));
 
@@ -2799,10 +2853,16 @@ function renderDetailTab(s, body) {
       : null;
 
     body.append(el("div", { class: "reason-card" },
-      el("div", { class: "reason-card-head" }, el("h3", {}, "AI 판단 근거"), badge(d.action)),
+      el("div", { class: "reason-card-head" }, el("h3", {}, "AI 판단 근거"),
+        el("span", { style: "display:inline-flex;align-items:center;gap:6px" },
+          el("span", { class: "small muted" }, "AI의 첫 판단"), badge(d.action))),
       evRow,
       el("p", { class: "reason-text" }, d.reason)));
   }
+
+  // 사장님 결정 → 그 결과(보낸 문자) 순서로 보인다
+  const acts = e.owner_actions || [];
+  if (acts.length && !e.running) body.append(ownerBox(acts, s));
 
   const execs = collectExecuted(e);
   for (const a of execs) {
@@ -2832,12 +2892,12 @@ function renderDetailTab(s, body) {
       mine.map(b => blockedRow(b, false))));
   }
   if (o && !e.running) {
-    if (o.owner && o.owner.length) {
+    if (o.owner && o.owner.length && !acts.length) {  // 판단 기록에 사장님 결정이 없는 옛 화면 기록만
       body.append(el("div", { class: "owner-note" },
         el("strong", {}, "사장님 결정:"),
         el("span", {}, o.owner.map((x, i) => [i ? " / " : "", x.startsWith("승인") || x.startsWith("나중") ? x : el("b", {}, x)]))));
     }
-    if (o.promotions && o.promotions.length) {
+    if (o.promotions && o.promotions.length && !acts.length) {
       body.append(el("div", { class: "promo-note" },
         icon("spark", 16), `규칙이 됐어요: ${o.promotions.join(", ")}`));
     }
@@ -2854,11 +2914,40 @@ function renderDetailTab(s, body) {
         }
       }
     }
+    if (steps.length) for (const a of acts) steps.push(OWNER_STEP[a.action] || `사장님 ${a.action}`);
     body.append(el("details", { class: "trace-box", open: !!e.running },
       el("summary", {}, icon("spark", 14), steps.length ? `AI가 거친 단계 보기 (${steps.length}단계)` : `기록 보기 (${rawLines.length}줄)`),
       steps.length ? el("div", { class: "step-pills" }, steps.map((st, i) => el("span", { class: "step-pill" }, `${i + 1}. ${st}`))) : null,
       el("div", { class: "trace-raw" }, rawLines.join("\n"))));
   }
+}
+
+// 요청 상세 끝 '사장님 결정' 칸: 무엇을 했는지, 사장님 말, 그 결과(사장님 결정 N번이 됨 · 규칙이 됨)와 그리로 가는 단추
+const OWNER_STEP = { "승인": "사장님 승인", "거절": "사장님 거절", "취소": "사장님이 끝냄", "답": "사장님 답", "답 없음": "사장님 답 없음",
+  "건 취소로 실행 안 함": "사장님이 끝내 실행 안 함" };
+function ownerBox(acts, s) {
+  const precs = Object.fromEntries((s.precedents || []).map(p => [p.id, p]));
+  const head = (a) => {
+    const send = (a.tool_name || "send_message") === "send_message";
+    return {
+      "승인": "승인했어요", "거절": send ? "안 보내기로 했어요" : "안 하기로 했어요", "취소": "이 문자 일을 끝냈어요",
+      "답": "AI 질문에 답했어요", "답 없음": "답하지 않고 넘겼어요",
+      "건 취소로 실행 안 함": "승인했지만 같은 문자 일을 끝내서 하지 않았어요",
+    }[a.action] || a.action;
+  };
+  return el("div", { class: "owner-box" },
+    el("h3", {}, "사장님 결정"),
+    acts.map(a => el("div", { class: "owner-act" },
+      el("div", { class: "owner-act-head" }, head(a)),
+      a.reason ? el("div", { class: "owner-act-said" }, `“${a.reason}”`) : null,
+      a.precedent_ids.length ? el("div", { class: "owner-act-links" }, a.precedent_ids.map(pid => {
+        const pr = (precs[pid] || {}).promotion || {};
+        return [
+          el("button", { type: "button", class: "ev-chip prec", onclick: () => jumpToEvidence("prec", "prec-" + pid) },
+            `${lab(pid)}이 됐어요 →`),
+          pr.result === "승인" ? el("span", { class: "tag from-p" }, icon("spark", 12), `규칙이 됐어요 (${pr.plan_version}번째 계획서)`) : null,
+        ];
+      })) : null)));
 }
 
 // --- 탭 2: 계획서 (지난 계획서 상단 이동 + 원문 열람 + 선택 적용 + 조항 필터)
@@ -2970,7 +3059,7 @@ function renderPlanTab(s, body) {
       body.append(el("div", { class: "plan-summary-box viewing-old" },
         el("div", { class: "plan-summary-meta" },
           el("span", { class: "badge b-물음" }, `${activeView.version}번째 계획서 그대로 보기`),
-          activeView.saved_at ? el("span", { class: "small muted num" }, when(activeView.saved_at)) : null),
+          activeView.saved_at ? el("span", { class: "small muted num" }, when(activeView.saved_at_kst || activeView.saved_at)) : null),
         el("p", { class: "plan-summary-text" }, activeView.summary || "(요약 없음)")));
     }
 
@@ -3267,7 +3356,7 @@ function renderPrecTab(s, body) {
           if (precClause) jumpToEvidence("plan", "clause-" + precClause.id);
           else { rightTab = "plan"; viewingPlanVer = pr.plan_version || null; last.right = ""; renderRight(state); }
         },
-      }, icon("spark", 13), `규칙이 된 계획서 보기 (${pr.plan_version}번째) →`));
+      }, icon("spark", 13), "규칙 보기 →"));
     }
 
     const sitShort = x.situation ? String(x.situation).split(" / ")[0] : "";
@@ -3300,7 +3389,7 @@ function renderPrecTab(s, body) {
             x.lesson_by === "owner" ? "사장님이 고쳐 씀" : "AI가 이해한 것")),
         el("div", { class: "prec-lesson-text" }, x.lesson)) : null,
       // 3) 적용 범위 딱지 + 어느 조항의 예외인지
-      el("div", { class: "prec-meta-row" },
+      isPromoted ? null : el("div", { class: "prec-meta-row" },
         el("span", { class: "scope-pill " + scopeCls }, `어디까지: ${scopeLabel(x)}`),
         clauseIds.length ? clauseIds.map(cid => el("button", {
           type: "button",
@@ -3310,7 +3399,8 @@ function renderPrecTab(s, body) {
         }, `예외: ${clauseName(cid)}`)) : null),
       sitShort ? el("div", { class: "prec-sit" }, sitShort) : null,
       el("div", { class: "prec-foot" },
-        isPromoted ? el("span", { class: "tag from-p" }, icon("spark", 12), up) : el("span", { class: "small muted" }, up),
+        isPromoted ? el("span", { class: "tag from-p" }, icon("spark", 12), up)
+          : pr.answer === "아니요" ? null : el("span", { class: "small muted" }, up),
         links.length ? el("div", { class: "prec-links" }, links) : null)));
   }
   body.append(wrap);
@@ -3346,7 +3436,8 @@ function renderSharedTab(s, body) {
       el("div", { class: "kpi-card k-sales" }, el("div", { class: "kpi-lbl" }, "매출"), el("div", { class: "kpi-val" }, won(sum["매출"]))),
       el("div", { class: "kpi-card k-buy" }, el("div", { class: "kpi-lbl" }, "매입"), el("div", { class: "kpi-val" }, won(sum["매입"]))),
       el("div", { class: "kpi-card k-refund" }, el("div", { class: "kpi-lbl" }, "환불"), el("div", { class: "kpi-val" }, won(sum["환불"]))),
-      el("div", { class: "kpi-card k-net" }, el("div", { class: "kpi-lbl" }, "남은 돈 (매출 − 매입 − 환불)"), el("div", { class: "kpi-val" }, won(sum["순합계"])))));
+      el("div", { class: "kpi-card k-net" }, el("div", { class: "kpi-lbl" }, "남은 돈"), el("div", { class: "kpi-val" }, won(sum["순합계"])),
+        el("div", { class: "small muted" }, "매출 − 매입 − 환불"))));
 
   if (!lItems.length) {
     ledgerSec.append(el("p", { class: "small muted" }, TEXT.none));
@@ -3354,10 +3445,9 @@ function renderSharedTab(s, body) {
     ledgerSec.append(el("div", { class: "shared-list" }, lItems.map(x => el("div", { class: "shared-item" },
       el("div", { class: "shared-item-main" },
         el("div", { class: "shared-item-top" },
-          el("span", { class: "tag" }, recordName(x.id)),
           el("span", { class: "badge " + (x.entry_type === "매출" ? "b-처리" : x.entry_type === "매입" ? "b-승인요청" : "b-물음") }, x.entry_type),
           el("span", {}, x.counterparty)),
-        el("div", { class: "shared-item-sub" }, `${x.occurred_at} · ${x.summary}`)),
+        el("div", { class: "shared-item-sub" }, `${sayWhen(x.occurred_at)} · ${plainRecord(x.summary)}`)),
       el("div", { class: "shared-amt " + x.entry_type }, won(x.amount))))));
   }
   body.append(ledgerSec);
@@ -3371,11 +3461,10 @@ function renderSharedTab(s, body) {
     schedSec.append(el("div", { class: "shared-list" }, sItems.map(x => el("div", { class: "shared-item" + (x.status === "취소" ? " is-cancel" : "") },
       el("div", { class: "shared-item-main" },
         el("div", { class: "shared-item-top" },
-          el("span", { class: "tag" }, recordName(x.id)),
           el("span", { class: "badge " + (x.status === "취소" ? "b-침묵" : "b-처리") }, x.status),
           el("span", {}, x.title)),
         el("div", { class: "shared-item-sub" },
-          `${when(x.scheduled_at) || x.scheduled_at} · ${x.customer}` + (x.detail ? ` · ${x.detail}` : ""))),
+          `${sayWhen(x.scheduled_at)} · ${x.customer}` + (x.detail ? ` · ${plainRecord(x.detail)}` : ""))),
       (x.source_role || x.source_employee) ? el("span", { class: "tag" }, x.source_role || x.source_employee) : null))));
   }
   body.append(schedSec);
@@ -3391,8 +3480,8 @@ function renderSharedTab(s, body) {
           el("span", { class: "tag direct-tag" }, h.from_role || h.from_employee),
           el("span", { class: "tag exec" }, ACTION_KO[h.tool] || h.tool || ""),
           h.customer ? el("span", {}, h.customer) : null),
-        el("div", { class: "shared-item-sub" }, h.summary || "")),
-      el("span", { class: "small muted num" }, recordName(h.id))))));
+        el("div", { class: "shared-item-sub" }, plainRecord(h.summary))),
+      h.at ? el("span", { class: "small muted num" }, when(h.at)) : null))));
   }
   body.append(handSec);
 }
