@@ -29,16 +29,16 @@ def work_flow(capabilities: list[str] | tuple[str, ...], plan: dict | None, *, s
     caps = [c for c in _DOES if c in capabilities]
     makes = " 또는 ".join(_DOES[c][0] for c in caps) or "할 일"
     does = " ".join([_DOES[c][2] for c in caps[:-1]] + [_DOES[c][1] for c in caps[-1:]]) or "할 일을 해요"
-    first = "문자가 오면 계획서, 지난 기록, 판례(사장님이 전에 정한 것)부터 읽어요."
+    first = "문자가 오면 계획서, 지난 기록, 사장님 결정(사장님이 전에 정한 것)부터 읽어요."
     if "record_schedule" in caps or "record_ledger" in caps:
-        first = "문자가 오면 계획서, 지난 기록, 판례(사장님이 전에 정한 것), 가게 공유 기록(일정·장부)부터 읽어요."
+        first = "문자가 오면 계획서, 지난 기록, 사장님 결정(사장님이 전에 정한 것), 가게 공유 기록(일정·장부)부터 읽어요."
     steps = [
         first,
         "어떤 문자인지(새 요청·정정·취소·감사) 가르고, 앞서 온 문자와 같은지·이어지는지 확인해요.",
         "금액과 날짜가 필요하면 AI 가 셈하지 않고 프로그램이 계산해요.",
         "손님 요청마다 근거 규칙을 대면, 어느 길로 갈지는 프로그램이 정해요.",
         f"{makes}을 올리면 프로그램이 숫자와 근거를 한 번 더 맞춰 보고, 안 맞으면 되돌려요.",
-        f"사장님이 승인하면 {does}. 거절·취소하거나 물음에 답하시면 판례로 남아요.",
+        f"사장님이 승인하면 {does}. 거절·취소하거나 AI 질문에 답하시면 사장님 결정으로 남아요.",
     ]
 
     clauses = (plan or {}).get("clauses", []) if plan else []
@@ -54,7 +54,7 @@ def work_flow(capabilities: list[str] | tuple[str, ...], plan: dict | None, *, s
          "note": f"{makes}을 만들어요. 그래도 {'내보내기' if send else '반영하기'} 전에 사장님 승인 화면을 거쳐요.",
          "count": len(clauses) - n_approval if plan else None},
         {"key": "ask", "title": "사장님께 먼저 묻기",
-         "note": "맞는 규칙이 없거나, 사장님이 정할 것이 남았거나, 계획서와 판례가 다를 때예요. 계획서에 아직 정하지 않은 것으로 남은 일이 여기로 와요.",
+         "note": "맞는 규칙이 없거나, 사장님이 정할 것이 남았거나, 계획서와 사장님 결정이 다를 때예요. 계획서에 아직 정하지 않은 것으로 남은 일이 여기로 와요.",
          "count": len(open_q) if plan else None, "items": open_q},
         {"key": "silent", "title": "답하지 않기" if send else "할 일 없음",
          "note": ("같은 문자가 또 왔을 때예요. 감사 문자에는 짧은 답장 초안을 올려요(사장님이 켬)." if thanks
