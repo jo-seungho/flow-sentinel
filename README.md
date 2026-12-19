@@ -17,7 +17,7 @@ AI 직원은 이 말을 계획서로 바꾸고, 그 계획서대로 손님 문�
 </p>
 
 <p align="center">
-  <a href="#직접-써-보기">직접 써 보기</a> &nbsp;|&nbsp; <a href="docs/SUBMISSION.md">10쪽 설명서</a>
+  <a href="https://youtu.be/GpQM7ZMCSCU">3분 영상 보기</a> &nbsp;|&nbsp; <a href="#직접-써-보기">직접 써 보기</a> &nbsp;|&nbsp; <a href="docs/SUBMISSION.md">10쪽 설명서</a>
 </p>
 
 ---
